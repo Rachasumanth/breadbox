@@ -58,6 +58,7 @@ export class SimRenderer {
   private ro: ResizeObserver | null = null;
   private disposed = false;
   private backend: 'webgpu' | 'webgl2' = 'webgl2';
+  private lowPower = false;
   private cameraMode: CameraMode = 'orbit';
   private lastFrameTime = performance.now();
   private gpuRaycast: GpuRaycastBatch | null = null;
@@ -234,6 +235,16 @@ export class SimRenderer {
       this.tick();
     };
     this.raf = requestAnimationFrame(loop);
+  }
+
+  setLowPower(enabled: boolean): void {
+    try {
+      this.renderer.setPixelRatio(enabled ? 0.75 : Math.min(window.devicePixelRatio || 1, 2));
+      if (this.renderer.shadowMap) this.renderer.shadowMap.enabled = !enabled;
+      this.lowPower = enabled;
+    } catch {
+      /* ignore renderer capability differences */
+    }
   }
 
   getBackend(): 'webgpu' | 'webgl2' {

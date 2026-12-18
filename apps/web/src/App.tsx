@@ -2887,6 +2887,7 @@ export default function App() {
           {mode === 'simulate' && (
             <>
               <SimulateLayer
+                doc={doc}
                 engine={simEngine}
                 subMode={simSubMode}
                 onSubMode={setSimSubMode}
@@ -3021,6 +3022,10 @@ export default function App() {
       onSnap={setSnapOn}
       wireColorId={wireColorId}
       onWireColor={setWireColorId}
+      wireSnap={wireSnap}
+      wireOrthogonal={wireOrthogonal}
+      wireAutoRoute={wireAutoRoute}
+      onDocChange={(fn) => updateDoc(fn)}
     />
   );
 

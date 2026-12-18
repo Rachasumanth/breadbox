@@ -35,8 +35,8 @@ function identifyUsb(vid?: number, pid?: number): { name: string; family: string
 }
 
 export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash, onDownloadBinary, onToast }: Props) {
-  const serialSupported = typeof navigator !== 'undefined' && 'serial' in navigator;
-  const usbSupported = typeof navigator !== 'undefined' && 'usb' in navigator;
+  const serialSupported = typeof navigator !== 'undefined' && !!(navigator as any).serial;
+  const usbSupported = typeof navigator !== 'undefined' && !!(navigator as any).usb;
   const [baud, setBaud] = useState(115200);
   const [connected, setConnected] = useState(false);
   const [info, setInfo] = useState<{ vid?: number; pid?: number; name: string; family: string } | null>(null);

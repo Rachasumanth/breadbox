@@ -163,7 +163,7 @@ export class LocalFallbackProvider implements ModelProvider {
   readonly name = 'local-fallback';
   async complete(req: ModelRequest): Promise<ModelResponse> {
     const toolNames = new Set(req.tools.map((t) => t.name));
-    const lastUser = [...req.messages].reverse().find((m) => m.role === 'user')?.content ?? '';
+    const lastUser = req.messages.find((m) => m.role === 'user')?.content ?? '';
     const toolMessages = req.messages.filter((m) => m.role === 'tool');
     const parsedResults: Array<{ name: string; json: any }> = [];
     for (const m of toolMessages) {
@@ -198,7 +198,7 @@ export class LocalFallbackProvider implements ModelProvider {
     const wantsRL = /\brl\b|reinforcement|train.*(policy|agent|model)|policy_weights|onnx|reward/.test(lower);
     const wantsFull = /build.*(complete|full|entire|robot|rover|from scratch)|zero.to.one|from scratch|end.to.end/.test(lower);
     const wantsCode = /\bcode\b|firmware|pid|compile|comment|refactor|patch|main\.cpp|sketch|arduino|\.ino|\.cpp|\.py|library|vfs/.test(lower);
-    const wantsSim = /\bsim\b|simulat|stall|brownout|crash|drift|rollout|telemetry|stress|physics/.test(lower);
+    const wantsSim = /\bsim\b|simulat|stall|brownout|crash|drift|rollout|telemetry|stress|physics|reset|wheel|spin|bump|weak|overheat|restart/.test(lower);
     const wantsCad = /mount|chassis|enclosure|bracket|standoff|3d.?print|stl|3mf|printab|cad|box|lid|cutout/.test(lower);
 
     const planSteps = (done: boolean) => {
@@ -370,9 +370,12 @@ export class LocalFallbackProvider implements ModelProvider {
         return finish('');
       }
       const diagErrors: string[] = last('get_diagnostics')?.data?.errors ?? [];
+      const summaryComps = (last('get_project_summary')?.data?.components ?? []) as Array<{ id?: string; partId?: string }>;
+      const hasBattery = summaryComps.length === 0 || summaryComps.some((c) => /battery/i.test(`${c.id ?? ''} ${c.partId ?? ''}`));
       const hasPowerFault =
-        diagErrors.some((e: string) => /PWR_|brownout|rail|regulator|sag/i.test(e)) ||
-        toolMessages.some((m) => /PWR_REGULATOR_OVERLOAD|PWR_MOTOR_STALL|brownout/i.test(m.content ?? ''));
+        hasBattery &&
+        (diagErrors.some((e: string) => /PWR_|brownout|rail|regulator|sag/i.test(e)) ||
+          toolMessages.some((m) => /PWR_REGULATOR_OVERLOAD|PWR_MOTOR_STALL|brownout/i.test(m.content ?? '')));
       if (hasPowerFault && toolNames.has('disconnect_net') && toolNames.has('connect_pins')) {
         if (!has('disconnect_net')) {
           calls.push(mk('disconnect_net', { pin: 'driver.12V' }, calls.length));

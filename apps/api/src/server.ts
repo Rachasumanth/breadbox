@@ -406,6 +406,29 @@ app.post('/cad/generate', async (req, reply) => {
   return generateCad(body.doc, activeCatalog, kind, body.options ?? {});
 });
 
+app.post('/api/sim/cloud', async (req, reply) => {
+  const body = (req.body ?? {}) as { doc?: ProjectDoc };
+  if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
+  const started = Date.now();
+  const report = verifyProject(body.doc, activeCatalog);
+  const power = report.power as any;
+  const scenarios: Array<{ name: string; railV?: number; currentA?: number }> = [];
+  if (power?.scenarios && typeof power.scenarios === 'object') {
+    for (const [name, sc] of Object.entries<any>(power.scenarios)) {
+      scenarios.push({ name, railV: sc?.railV ?? sc?.minRailV, currentA: sc?.currentA ?? sc?.peakCurrentA });
+    }
+  }
+  return {
+    ok: report.errors === 0,
+    errors: report.errors,
+    warnings: report.warnings,
+    diagnostics: report.diagnostics.slice(0, 12).map((d) => ({ code: d.code, severity: d.severity, title: d.title, message: d.message })),
+    scenarios,
+    durationMs: Date.now() - started,
+    engine: 'cloud-fastapi',
+  };
+});
+
 app.post('/cosim', async (req, reply) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc; options?: Record<string, unknown> };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });

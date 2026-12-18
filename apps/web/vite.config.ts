@@ -1,13 +1,50 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
+import { createReadStream, existsSync, mkdirSync, copyFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+
+const ORT_FILES = [
+  'ort-wasm-simd-threaded.asyncify.wasm',
+  'ort-wasm-simd-threaded.asyncify.mjs',
+  'ort-wasm-simd-threaded.wasm',
+  'ort-wasm-simd-threaded.mjs',
+];
+const ORT_SRC_DIR = fileURLToPath(new URL('../../node_modules/onnxruntime-web/dist', import.meta.url));
+
+/** Serve ONNX Runtime wasm/mjs assets outside /public so Vite dev does not reject dynamic imports. */
+function ortAssetsPlugin() {
+  return {
+    name: 'breadbox-ort-assets',
+    configureServer(server: any) {
+      server.middlewares.use('/ort-assets', (req: any, res: any, next: any) => {
+        const name = decodeURIComponent(String(req.url ?? '').split('?')[0]).replace(/^\/+/, '');
+        if (!ORT_FILES.includes(name)) return next();
+        const file = resolve(ORT_SRC_DIR, name);
+        if (!existsSync(file)) return next();
+        res.setHeader('Content-Type', name.endsWith('.wasm') ? 'application/wasm' : 'text/javascript');
+        res.setHeader('Cache-Control', 'no-cache');
+        createReadStream(file).pipe(res);
+      });
+    },
+    closeBundle() {
+      const outDir = fileURLToPath(new URL('./dist/ort-assets', import.meta.url));
+      mkdirSync(outDir, { recursive: true });
+      for (const f of ORT_FILES) {
+        const src = resolve(ORT_SRC_DIR, f);
+        if (existsSync(src)) copyFileSync(src, resolve(outDir, f));
+      }
+    },
+  };
+}
 
 const API = process.env.BREADBOX_API ?? 'http://localhost:4311';
 const RL_API = process.env.BREADBOX_RL_API ?? 'http://localhost:8000';
 const apiPaths = ['/health', '/catalog', '/templates', '/projects', '/verify', '/power', '/compile', '/simulate', '/bom', '/fix', '/agent', '/proposals', '/artifacts', '/share', '/classroom', '/comments', '/cad', '/sourcing', '/collab', '/cosim'];
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), ortAssetsPlugin()],
   resolve: {
     alias: {
       'monaco-editor/esm/vs/editor/editor.api.js': fileURLToPath(new URL('../../node_modules/monaco-editor/esm/vs/editor/editor.api.js', import.meta.url)),

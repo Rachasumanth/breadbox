@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 
 export function useIsMobile(breakpoint = 768): boolean {
-  const query = `(max-width: ${breakpoint - 1}px)`;
+  const query = breakpoint === 768 ? `(max-width: ${breakpoint - 1}px), (max-height: 500px)` : `(max-width: ${breakpoint - 1}px)`;
   const [isMobile, setIsMobile] = useState<boolean>(() => (typeof window !== 'undefined' ? window.matchMedia(query).matches : false));
   useEffect(() => {
     const mq = window.matchMedia(query);

@@ -219,8 +219,8 @@ export function RLStudio({
           n_envs: nEnvs,
           seed,
           domain_randomization: domainRand,
-          checkpoint_every: Math.max(2048, Math.round(totalSteps / 4)),
-          eval_every: Math.max(1024, Math.round(totalSteps / 6)),
+          checkpoint_every: Math.max(256, Math.round(totalSteps / 4)),
+          eval_every: Math.max(256, Math.round(totalSteps / 6)),
         },
         name: `${manifest.meta.name} · ${presets.find((p) => p.id === preset)?.name ?? preset}`,
       });
@@ -471,7 +471,7 @@ export function RLStudio({
         <label>
           <span>Timesteps</span>
           <select value={totalSteps} onChange={(e) => setTotalSteps(Number(e.target.value))}>
-            {[6000, 12000, 20000, 30000, 60000, 120000].map((n) => (
+            {[1024, 2048, 6000, 12000, 20000, 30000, 60000, 120000].map((n) => (
               <option key={n} value={n}>
                 {n.toLocaleString('en-US')}
               </option>

@@ -25,7 +25,7 @@ export class PolicyRuntime {
   static async create(onnx: ArrayBuffer, spec: PolicySpec): Promise<{ runtime: PolicyRuntime; warning?: string }> {
     const ort: any = await import('onnxruntime-web/webgpu');
     try {
-      ort.env.wasm.wasmPaths = '/ort/';
+      ort.env.wasm.wasmPaths = '/ort-assets/';
       ort.env.wasm.numThreads = 1;
       ort.env.wasm.proxy = false;
       if (ort.env.webgpu) {

@@ -75,6 +75,11 @@ export function SimArena({ engine, cameraMode = 'orbit' }: { engine: SimEngineCl
     if (readyRef.current) rendererRef.current?.setCameraMode(cameraMode);
   }, [cameraMode]);
 
+  // Performance / low-power mode sync (reduced pixel ratio + no shadow pass)
+  useEffect(() => {
+    if (readyRef.current) rendererRef.current?.setLowPower(!!state.lowPower);
+  }, [state.lowPower]);
+
   // Reset selection when leaving the component
   useEffect(() => {
     return () => {

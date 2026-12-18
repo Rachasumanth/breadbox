@@ -1273,6 +1273,7 @@ a {
 .pin-ref-stage > .scene,
 .wiring-scene > .scene,
 .m-stage > .scene,
+.m-stage > .w2d-wrap,
 .wm-viewport > .scene {
   position: absolute;
   inset: 0;
@@ -8228,5 +8229,35 @@ input[type='range']::-moz-range-thumb {
   }
   .history-btns {
     display: none;
+  }
+}
+
+.sim-cloud-btn {
+  cursor: pointer;
+  font: inherit;
+}
+.sim-cloud-btn:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+.sim-badge.is-warn {
+  color: #9a6206;
+  border-color: #f0d39b;
+  background: #fff8ea;
+}
+
+/* Mobile touch-target accessibility (portrait phones + landscape phones) */
+@media (max-width: 767px), (max-height: 500px) {
+  .m-mode-btn {
+    min-height: 44px;
+  }
+  .m-tool {
+    min-height: 44px;
+  }
+  .m-sheet-tabs button {
+    min-height: 44px;
+  }
+  .m-nav-btn {
+    min-height: 48px;
   }
 }

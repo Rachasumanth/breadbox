@@ -31,6 +31,7 @@ export interface SimUiState {
   timeScale: number;
   initialSoc: number;
   randomization: boolean;
+  lowPower: boolean;
   controllerMode: ControllerMode;
   arena: ArenaSpec | null;
   manifest: DigitalTwinManifest | null;
@@ -83,6 +84,7 @@ export class SimEngineClient {
     timeScale: 1,
     initialSoc: 0.85,
     randomization: false,
+    lowPower: false,
     controllerMode: 'firmware',
     arena: null,
     manifest: null,
@@ -143,10 +145,11 @@ export class SimEngineClient {
 
   // ── Lifecycle / manifest ───────────────────────────────────────────────────
 
-  init(manifest: DigitalTwinManifest, doc: any, catalogParts: any[], options: { initialSoc?: number; timeScale?: number; paused?: boolean; randomization?: boolean } = {}): void {
+  init(manifest: DigitalTwinManifest, doc: any, catalogParts: any[], options: { initialSoc?: number; timeScale?: number; paused?: boolean; randomization?: boolean; lowPower?: boolean } = {}): void {
     const soc = options.initialSoc ?? this.state.initialSoc;
     const scale = options.timeScale ?? this.state.timeScale;
     const rand = options.randomization ?? this.state.randomization;
+    const lowPower = options.lowPower ?? this.state.lowPower;
     this.latestFrame = null;
     this.telemetry = [];
     this.serial = [];
@@ -160,6 +163,7 @@ export class SimEngineClient {
       initialSoc: soc,
       timeScale: scale,
       randomization: rand,
+      lowPower,
       arena: manifest.arena,
       manifest,
       baseManifest: manifest,
@@ -173,7 +177,7 @@ export class SimEngineClient {
       arena: manifest.arena,
       doc,
       catalogParts,
-      options: { initialSoc: soc, timeScale: scale, paused: !!options.paused, domainRandomization: rand, seed: 1 },
+      options: { initialSoc: soc, timeScale: scale, paused: !!options.paused, domainRandomization: rand, seed: 1, lowPower },
     });
   }
 
@@ -241,6 +245,11 @@ export class SimEngineClient {
   setRandomization(enabled: boolean, seed?: number): void {
     this.setState({ randomization: enabled });
     this.post({ type: 'setRandomization', enabled, ...(seed !== undefined ? { seed } : {}) });
+  }
+
+  setLowPower(enabled: boolean): void {
+    this.setState({ lowPower: enabled });
+    this.post({ type: 'setLowPower', enabled });
   }
 
   setFirmware(payload: { hexBase64?: string; board: string; entry?: string; error?: string }): void {

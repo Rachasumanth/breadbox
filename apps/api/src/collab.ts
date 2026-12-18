@@ -120,6 +120,20 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
 
   function handleConnection(ws: WebSocket, projectId: string, auth: { user?: { id: string; email?: string | null; name?: string | null }; role: 'owner' | 'editor' | 'viewer' }) {
     const room = getRoom(projectId);
+    // If the same verified user reconnects while a zombie socket is still registered,
+    // replace the stale connection so presence never inflates with duplicates.
+    if (auth.user?.id) {
+      for (const [oldWs, oldPeer] of [...room.clients.entries()]) {
+        if (oldWs !== ws && oldPeer.userId === auth.user.id) {
+          room.clients.delete(oldWs);
+          try {
+            oldWs.close(4000, 'replaced-by-reconnect');
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
     const peer: PeerInfo = {
       id: Math.random().toString(36).slice(2, 10),
       name: auth.user?.name ?? auth.user?.email?.split('@')[0] ?? 'Student',

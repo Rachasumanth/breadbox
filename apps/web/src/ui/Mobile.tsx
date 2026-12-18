@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Part, ProjectDoc, Proposal, VerifyResponse } from '../types';
 import type { PinRef } from '../wiring';
 import { Scene3D } from '../Scene3D';
+import { Wire2D } from '../wire2d/Wire2D';
 import { Icon, type IconName } from './icons';
 import { Spinner, StatusDot } from './controls';
 import { FaultCallouts, type Tool } from './CanvasOverlays';
@@ -124,6 +125,10 @@ export interface MobileAppProps {
   onSnap: (v: boolean) => void;
   wireColorId: string;
   onWireColor: (id: string) => void;
+  wireSnap?: boolean;
+  wireOrthogonal?: boolean;
+  wireAutoRoute?: boolean;
+  onDocChange?: (fn: (d: ProjectDoc) => ProjectDoc) => void;
 }
 
 const MODES: Array<{ id: MobileMode; label: string; icon: IconName }> = [
@@ -237,6 +242,35 @@ export function MobileApp(p: MobileAppProps) {
         <div className={`m-stage ${isCode ? 'is-code' : ''}`}>
           {isSim ? (
             <SimArena engine={p.simEngine} cameraMode="follow" />
+          ) : p.mode === 'wire' ? (
+            <Wire2D
+              doc={p.sceneDoc}
+              catalog={p.catalog}
+              readOnly={p.readOnly || p.previewing}
+              selectedId={p.previewing ? null : p.selectedId}
+              selectedNetId={p.selectedNetId}
+              pendingPin={p.previewing || p.readOnly ? null : p.pendingPin}
+              tool={p.tool}
+              snapOn={p.snapOn}
+              wireColorId={p.wireColorId}
+              wireSnap={p.wireSnap ?? true}
+              wireOrthogonal={p.wireOrthogonal ?? true}
+              wireAutoRoute={p.wireAutoRoute ?? false}
+              leftInset={0}
+              rightInset={0}
+              onSelectComponent={(id) => {
+                if (!p.previewing) p.onSelect(id);
+              }}
+              onSelectNet={(nid) => {
+                if (nid) p.onSelectNet(nid);
+              }}
+              onPinClick={(ref) => {
+                if (!p.previewing && !p.readOnly) p.onPinClick(ref);
+              }}
+              onCommitDoc={(fn) => p.onDocChange?.(fn)}
+              onCancelPending={() => {}}
+              onToast={p.onToast}
+            />
           ) : (
             <Scene3D
               doc={p.sceneDoc}

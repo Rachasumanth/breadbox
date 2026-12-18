@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ProjectDoc } from '../../types';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
 import type { CameraMode } from '../../sim/render/SimRenderer';
 import { useSimState, useSimTick } from '../../sim/useSimEngine';
@@ -31,14 +32,19 @@ export function SimSubBar({
   subMode,
   onSubMode,
   rlBackend,
+  cloudSim,
+  onCloudSim,
 }: {
   engine: SimEngineClient;
   subMode: 'sandbox' | 'rl';
   onSubMode: (m: 'sandbox' | 'rl') => void;
   rlBackend: RlBackendBadge;
+  cloudSim?: { status: 'idle' | 'busy' | 'ok' | 'err'; label: string };
+  onCloudSim?: () => void;
 }) {
   const state = useSimState(engine);
   const clientBadge = state.clientBackend === 'webgpu' ? 'Client: WebGPU' : state.clientBackend === 'webgl2' ? 'Client: WebGL2 Fallback' : 'Client: loading…';
+  const sabUnavailable = typeof SharedArrayBuffer === 'undefined';
   return (
     <div className="sim-subbar">
       <div className="sim-subswitch" role="tablist" aria-label="Simulation mode">
@@ -56,6 +62,23 @@ export function SimSubBar({
         <span className={`sim-badge ${rlBackend.connected ? 'is-gpu' : ''}`} title="Backend VM RL training service">
           <i className="sim-badge-dot" /> {rlBackend.label}
         </span>
+        {sabUnavailable && (
+          <span className="sim-badge" data-testid="sim-sab-fallback" title="SharedArrayBuffer unavailable — using single-threaded WASM physics worker">
+            <i className="sim-badge-dot" /> WASM single-thread fallback
+          </span>
+        )}
+        {onCloudSim && (
+          <button
+            type="button"
+            className={`sim-badge sim-cloud-btn ${cloudSim?.status === 'ok' ? 'is-gpu' : cloudSim?.status === 'err' ? 'is-warn' : ''}`}
+            onClick={onCloudSim}
+            disabled={cloudSim?.status === 'busy'}
+            data-testid="cloud-sim-btn"
+            title="Offload the deterministic power/ERC rollout to the server when local physics is too heavy"
+          >
+            <i className="sim-badge-dot" /> {cloudSim?.label ?? 'Cloud Sim offload'}
+          </button>
+        )}
         {rlBackend.training && (
           <span className="sim-badge is-training" title="Detached RL training progress (keeps running if you close this tab)">
             <i className="sim-badge-dot" /> {rlBackend.training}
@@ -133,6 +156,16 @@ export function SandboxToolbar({
         title="Domain Randomization Preview: mass ±10%, floor friction ±25%, motor torque ±15%, sensor noise"
       >
         Domain Rand
+      </button>
+
+      <button
+        type="button"
+        className={`sim-toggle ${state.lowPower ? 'is-on' : ''}`}
+        onClick={() => engine.setLowPower(!state.lowPower)}
+        title="Performance / Low-Power Mode: lower render resolution, disable shadows, 30 Hz telemetry frames"
+        data-testid="sim-low-power-btn"
+      >
+        Low-Power
       </button>
 
       <span className={`sim-controller-chip ${state.firmware.error ? 'is-warn' : ''}`} title={state.firmware.error ?? controllerLabel}>
@@ -264,6 +297,7 @@ export function ArenaPanel({ engine }: { engine: SimEngineClient }) {
 }
 
 export function SimulateLayer({
+  doc,
   engine,
   subMode,
   onSubMode,
@@ -275,6 +309,7 @@ export function SimulateLayer({
   verified,
   onRequireAuth,
 }: {
+  doc: ProjectDoc | null;
   engine: SimEngineClient;
   subMode: 'sandbox' | 'rl';
   onSubMode: (m: 'sandbox' | 'rl') => void;
@@ -288,9 +323,25 @@ export function SimulateLayer({
 }) {
   const state = useSimState(engine);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [cloudSim, setCloudSim] = useState<{ status: 'idle' | 'busy' | 'ok' | 'err'; label: string }>({ status: 'idle', label: 'Cloud Sim offload' });
+  const runCloudSim = async () => {
+    if (!doc) return;
+    setCloudSim({ status: 'busy', label: 'Cloud Sim…' });
+    try {
+      const res = await fetch('/api/sim/cloud', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc }) });
+      const j = await res.json();
+      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
+      const label = j.ok ? `Cloud Sim: OK (${j.durationMs} ms)` : `Cloud Sim: ${j.errors} fault(s)`;
+      setCloudSim({ status: j.ok ? 'ok' : 'err', label });
+      onToast(j.ok ? `Cloud Sim offload passed in ${j.durationMs} ms — server power/ERC rollout clean.` : `Cloud Sim found ${j.errors} fault(s): ${j.diagnostics?.[0]?.title ?? 'check diagnostics'}`);
+    } catch (e) {
+      setCloudSim({ status: 'err', label: 'Cloud Sim unavailable' });
+      onToast(`Cloud Sim failed: ${(e as Error).message}`);
+    }
+  };
   return (
     <div className="sim-layer">
-      <SimSubBar engine={engine} subMode={subMode} onSubMode={onSubMode} rlBackend={rlBackend} />
+      <SimSubBar engine={engine} subMode={subMode} onSubMode={onSubMode} rlBackend={rlBackend} cloudSim={cloudSim} onCloudSim={() => void runCloudSim()} />
       {state.status === 'error' && <div className="sim-error-banner">Simulation error: {state.error}</div>}
       {subMode === 'sandbox' ? (
         <>

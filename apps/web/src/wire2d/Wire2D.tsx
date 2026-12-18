@@ -36,7 +36,7 @@ interface Props {
   wireSnap: boolean;
   wireOrthogonal: boolean;
   wireAutoRoute: boolean;
-  focusPin: { componentId: string; pinId: string; nonce: number } | null;
+  focusPin?: { componentId: string; pinId: string; nonce: number } | null;
   fitRequest?: number;
   leftInset?: number;
   rightInset?: number;
@@ -120,7 +120,7 @@ export function Wire2D(props: Props) {
     wireSnap,
     wireOrthogonal,
     wireAutoRoute,
-    focusPin,
+    focusPin = null,
     fitRequest,
     leftInset = 340,
     rightInset = 352,
@@ -145,6 +145,8 @@ export function Wire2D(props: Props) {
   const [measurePts, setMeasurePts] = useState<Pt[]>([]);
   const [pulsePin, setPulsePin] = useState<{ componentId: string; pinId: string } | null>(null);
   const [panning, setPanning] = useState(false);
+  const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchRef = useRef<{ dist: number; midX: number; midY: number; scale: number; tx: number; ty: number } | null>(null);
   const lastCursorSentRef = useRef(0);
   const fittedRef = useRef(false);
 
@@ -325,7 +327,42 @@ export function Wire2D(props: Props) {
     beginPan(e);
   };
 
+  const onPointerDownCapture = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'touch') return;
+    touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touchPointersRef.current.size === 2) {
+      const [a, b] = [...touchPointersRef.current.values()];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      const midX = (a.x + b.x) / 2;
+      const midY = (a.y + b.y) / 2;
+      pinchRef.current = { dist: Math.max(1, dist), midX, midY, scale: view.scale, tx: view.tx, ty: view.ty };
+      panRef.current = null;
+      setPanning(false);
+    }
+  };
+
   const onPointerMove = (e: React.PointerEvent) => {
+    if (e.pointerType === 'touch' && touchPointersRef.current.has(e.pointerId)) {
+      touchPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touchPointersRef.current.size >= 2 && pinchRef.current) {
+        const [a, b] = [...touchPointersRef.current.values()];
+        const dist = Math.max(1, Math.hypot(b.x - a.x, b.y - a.y));
+        const midX = (a.x + b.x) / 2;
+        const midY = (a.y + b.y) / 2;
+        const p = pinchRef.current;
+        const nextScale = Math.max(0.32, Math.min(2.6, p.scale * (dist / p.dist)));
+        const k = nextScale / p.scale;
+        const rect = svgRef.current?.getBoundingClientRect();
+        const lx = p.midX - (rect?.left ?? 0);
+        const ly = p.midY - (rect?.top ?? 0);
+        setView({
+          scale: nextScale,
+          tx: lx + (midX - p.midX) - (lx - p.tx) * k,
+          ty: ly + (midY - p.midY) - (ly - p.ty) * k,
+        });
+        return;
+      }
+    }
     const w = toWorld(e.clientX, e.clientY);
     setMouseWorld(w);
     const now = performance.now();
@@ -349,7 +386,11 @@ export function Wire2D(props: Props) {
     }
   };
 
-  const endPointer = () => {
+  const endPointer = (e?: React.PointerEvent) => {
+    if (e && e.pointerType === 'touch') {
+      touchPointersRef.current.delete(e.pointerId);
+      if (touchPointersRef.current.size < 2) pinchRef.current = null;
+    }
     if (panRef.current) {
       panRef.current = null;
       setPanning(false);
@@ -516,10 +557,11 @@ export function Wire2D(props: Props) {
         className="w2d-svg"
         onWheel={onWheel}
         onPointerDown={onBackgroundDown}
+        onPointerDownCapture={onPointerDownCapture}
         onPointerMove={onPointerMove}
         onPointerUp={endPointer}
-        onPointerLeave={() => {
-          endPointer();
+        onPointerLeave={(e) => {
+          endPointer(e);
           setHoverPin(null);
           onCursorMove?.(null);
         }}

@@ -90,6 +90,7 @@ let paused = false;
 let timeScale = 1;
 let initialSoc = 0.85;
 let randomization = { enabled: false, seed: 1 };
+let lowPower = false;
 let scales: RandomizationScales = { mass: 1, friction: 1, torque: 1, noise: 1 };
 let rng = mulberry32(0x5eed);
 
@@ -879,7 +880,7 @@ function loop(): void {
   if (steps <= 0) return;
   for (let i = 0; i < steps; i++) stepOnceInternal();
   // telemetry sample per render frame (~60 Hz), regardless of physics steps
-  if (now - lastFrameWall >= 14) {
+  if (now - lastFrameWall >= (lowPower ? 34 : 14)) {
     telemetryPending.push(makeTelemetrySample());
     emitFrame(now, wallDt, steps);
   }
@@ -926,6 +927,7 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         timeScale = clamp(msg.options?.timeScale ?? 1, 0.25, 4);
         paused = !!msg.options?.paused;
         randomization = { enabled: !!msg.options?.domainRandomization, seed: msg.options?.seed ?? 1 };
+    lowPower = !!msg.options?.lowPower;
         firmwareInfo = {};
         mcu = null;
         policy = null;
@@ -967,6 +969,10 @@ async function handleMessage(msg: ToWorker): Promise<void> {
       }
       case 'setTimeScale': {
         timeScale = clamp(msg.scale, 0.25, 4);
+        break;
+      }
+      case 'setLowPower': {
+        lowPower = !!msg.enabled;
         break;
       }
       case 'reset': {

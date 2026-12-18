@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { PeerInfo } from '@breadbox/collab';
 import type { AuthUser } from '../auth';
 import type { ProjectDoc } from '../types';
@@ -95,12 +95,29 @@ export function TopBar({
 }) {
   const importRef = useRef<HTMLInputElement>(null);
   const [presenceOpen, setPresenceOpen] = useState(false);
+  useEffect(() => {
+    if (!presenceOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setPresenceOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [presenceOpen]);
   const totalIssues = errorCount + warningCount;
   const verified = !!user?.verifiedEmail;
   const syncLabel = !verified ? 'Local Guest Mode' : collabStatus === 'online' ? 'Synced' : collabStatus === 'connecting' ? 'Syncing…' : 'Offline — changes saved locally';
   const selfName = user?.email ?? user?.name ?? 'Guest';
   const selfInitial = selfName.slice(0, 1).toUpperCase();
-  const allOnline = [{ id: 'self', name: selfName, color: '#ff5500', tab: mode.toUpperCase(), self: true }, ...peers.filter((p) => p.id !== 'self')];
+  const seenUserIds = new Set<string>();
+  if (user?.id) seenUserIds.add(user.id);
+  const dedupedPeers = peers.filter((p) => {
+    if (p.id === 'self') return false;
+    const key = p.userId ?? p.email ?? p.id;
+    if (seenUserIds.has(key)) return false;
+    seenUserIds.add(key);
+    return true;
+  });
+  const allOnline = [{ id: 'self', name: selfName, color: '#ff5500', tab: mode.toUpperCase(), self: true }, ...dedupedPeers];
 
   return (
     <header className="topbar">

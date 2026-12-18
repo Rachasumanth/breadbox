@@ -235,7 +235,12 @@ export async function verifySimSmokeTest(snapshot: AgentProjectSnapshot, catalog
       const hex = Buffer.from(compiled.hexBase64, 'base64').toString('utf8');
       const sim = new AvrSimulator(doc, catalog as any, hex);
       const durationMs = opts.durationMs ?? 3000;
-      sim.runMs(durationMs);
+      // Run in short slices and yield to the event loop so mid-run Stop/Steer HTTP requests stay responsive.
+      const sliceMs = 120;
+      for (let ran = 0; ran < durationMs; ran += sliceMs) {
+        sim.runMs(Math.min(sliceMs, durationMs - ran));
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
       const st = sim.state();
       const serial = st.serial ?? '';
       const power = (st as any).power;

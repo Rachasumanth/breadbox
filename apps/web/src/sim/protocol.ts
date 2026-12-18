@@ -136,6 +136,7 @@ export interface EngineOptions {
   paused?: boolean;
   domainRandomization?: boolean;
   seed?: number;
+  lowPower?: boolean;
 }
 
 export type ToWorker =
@@ -163,6 +164,7 @@ export type ToWorker =
   | { type: 'reset'; initialSoc?: number; seed?: number }
   | { type: 'setInitialSoc'; soc: number }
   | { type: 'setRandomization'; enabled: boolean; seed?: number }
+  | { type: 'setLowPower'; enabled: boolean }
   | { type: 'setFirmware'; hexBase64?: string; board: string; entry?: string; error?: string }
   | { type: 'loadPolicy'; onnx: ArrayBuffer; spec: PolicySpec }
   | { type: 'clearPolicy' }
