@@ -199,6 +199,7 @@ export function NetlistPanel({
   selectedNetId,
   onSelectNet,
   onSelectComponent,
+  onFocusPin,
   filter,
   onFilter,
   onCollapse,
@@ -208,6 +209,7 @@ export function NetlistPanel({
   selectedNetId: string | null;
   onSelectNet: (netId: string) => void;
   onSelectComponent: (id: string) => void;
+  onFocusPin?: (ref: { componentId: string; pinId: string }) => void;
   filter: string;
   onFilter: (v: string) => void;
   onCollapse?: () => void;
@@ -242,10 +244,17 @@ export function NetlistPanel({
                 type="button"
                 className={`net-row ${r.status === 'active' ? 'is-active' : ''} ${r.status === 'floating' ? 'is-floating' : ''}`}
                 onClick={() => {
-                  if (r.netId) {
+                  if (r.componentId && r.pinId) {
+                    if (r.netId) onSelectNet(r.netId);
+                    onSelectComponent(r.componentId);
+                    onFocusPin?.({ componentId: r.componentId, pinId: r.pinId });
+                  } else if (r.netId) {
                     onSelectNet(r.netId);
                     const net = doc.nets[r.netId];
-                    if (net?.connections[0]) onSelectComponent(net.connections[0].componentId);
+                    if (net?.connections[0]) {
+                      onSelectComponent(net.connections[0].componentId);
+                      onFocusPin?.({ componentId: net.connections[0].componentId, pinId: net.connections[0].pinId });
+                    }
                   } else if (r.componentId) onSelectComponent(r.componentId);
                 }}
               >
@@ -285,6 +294,8 @@ export function NetInspector({
   selectedNetId,
   verifyRes,
   onAutoComplete,
+  onRecolorNet,
+  onDeleteNet,
   onCollapse,
 }: {
   doc: ProjectDoc;
@@ -292,6 +303,8 @@ export function NetInspector({
   selectedNetId: string | null;
   verifyRes: VerifyResponse | null;
   onAutoComplete: () => void;
+  onRecolorNet?: (netId: string, hex: string) => void;
+  onDeleteNet?: (netId: string) => void;
   onCollapse?: () => void;
 }) {
   const net = selectedNetId ? doc.nets[selectedNetId] : undefined;
@@ -379,13 +392,44 @@ export function NetInspector({
           </div>
         ))}
       </div>
+      {onRecolorNet && (
+        <>
+          <div className="insp-divider" />
+          <div className="insp-kicker">Wire colour:</div>
+          <div className="net-swatches">
+            {[
+              { id: 'red', hex: '#E02424', label: 'Red +5V' },
+              { id: 'black', hex: '#1A1A1A', label: 'Black GND' },
+              { id: 'yellow', hex: '#E8B100', label: 'Yellow Signal' },
+              { id: 'green', hex: '#00A651', label: 'Green Signal' },
+              { id: 'blue', hex: '#0070F3', label: 'Blue PWM' },
+              { id: 'white', hex: '#9CA3AF', label: 'White Logic' },
+            ].map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`net-swatch-btn ${color.hex.toLowerCase() === c.hex.toLowerCase() ? 'is-active' : ''}`}
+                title={c.label}
+                onClick={() => onRecolorNet(selectedNetId, c.hex)}
+              >
+                <i style={{ background: c.hex }} />
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <div className="insp-divider" />
       <div className="insp-kicker">Quick action:</div>
       <button type="button" className="btn btn-outline full-btn" onClick={onAutoComplete}>
         <Icon name="sparkles" size={14} /> Auto-Complete Netlist with AI
       </button>
+      {onDeleteNet && (
+        <button type="button" className="btn btn-outline full-btn danger-hover" onClick={() => onDeleteNet(selectedNetId)} style={{ marginTop: 6 }}>
+          <Icon name="trash" size={14} /> Delete net &amp; wires (X)
+        </button>
+      )}
       <div className="net-hint">
-        <Kbd>W</Kbd> toggles wire mode · click pins in 3D or the inspector to route point-to-point.
+        <Kbd>W</Kbd> toggles wire mode · click pins on the 2D canvas or the inspector to route point-to-point.
       </div>
     </div>
   );

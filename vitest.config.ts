@@ -21,5 +21,5 @@ export default defineConfig({
       '@breadbox/agent-service': r('./cloud/agent-service/src/index.ts'),
     },
   },
-  test: { include: ['packages/**/*.test.ts', 'bench/**/*.test.ts', 'cloud/**/*.test.ts', 'apps/api/**/*.test.ts'] },
+  test: { include: ['packages/**/*.test.ts', 'bench/**/*.test.ts', 'cloud/**/*.test.ts', 'apps/api/**/*.test.ts', 'apps/web/src/**/*.test.ts'] },
 });

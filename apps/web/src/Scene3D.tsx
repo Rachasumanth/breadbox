@@ -446,15 +446,31 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
       const p1 = pinWorld(wire.from.componentId, wire.from.pinId);
       const p2 = pinWorld(wire.to.componentId, wire.to.pinId);
       if (!p1 || !p2) continue;
+      const colorHex = wire.color ? parseInt(wire.color.replace('#', ''), 16) : netColor(doc, wire.netId);
+      const col = ghost ? 0xff8a4d : Number.isFinite(colorHex) ? colorHex : netColor(doc, wire.netId);
       const mid = p1.clone().add(p2).multiplyScalar(0.5);
       mid.y += 0.9 + p1.distanceTo(p2) * 0.12;
-      const curve = new THREE.CatmullRomCurve3([p1, mid, p2], false, 'centripetal', 0.5);
+      // Lift the endpoints slightly off the PCB along an outward arc for a natural jumper look.
+      const ctrlA = p1.clone().add(new THREE.Vector3(0, 0.35, 0));
+      const ctrlB = p2.clone().add(new THREE.Vector3(0, 0.35, 0));
+      const curve = new THREE.CatmullRomCurve3([p1, ctrlA, mid, ctrlB, p2], false, 'centripetal', 0.5);
       const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 20, 0.055, 5, false),
-        new THREE.MeshBasicMaterial({ color: ghost ? 0xff8a4d : netColor(doc, wire.netId), transparent: ghost, opacity: ghost ? 0.85 : 1 }),
+        new THREE.TubeGeometry(curve, 28, 0.055, 6, false),
+        new THREE.MeshBasicMaterial({ color: col, transparent: ghost, opacity: ghost ? 0.85 : 1 }),
       );
       tube.userData.componentId = wire.from.componentId;
+      tube.userData.wireId = wire.id;
       h.dynamic.add(tube);
+      // Connector boots at both pin sockets.
+      for (const p of [p1, p2]) {
+        const boot = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.09, 0.09, 0.22, 8),
+          new THREE.MeshBasicMaterial({ color: col, transparent: ghost, opacity: ghost ? 0.85 : 1 }),
+        );
+        boot.position.copy(p);
+        boot.userData.componentId = wire.from.componentId;
+        h.dynamic.add(boot);
+      }
     }
 
     // Pin markers for all components (clickable small spheres)

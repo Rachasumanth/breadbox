@@ -12,7 +12,7 @@ coverage/
 .turbo/
 tmp/
 .cache/
-artifacts/
+/artifacts/
 *.tsbuildinfo
 
 .data/
@@ -20,3 +20,5 @@ artifacts/
 # generated client simulation WASM assets (scripts/sync-sim-assets.mjs)
 apps/web/public/wasm/
 apps/web/public/ort/
+
+test-results/

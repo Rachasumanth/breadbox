@@ -1,0 +1,207 @@
+/* True flat 2D top-down wiring workbench */
+.w2d-wrap {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: #f4f4f2;
+  user-select: none;
+  touch-action: none;
+}
+.w2d-wrap.is-panning {
+  cursor: grabbing;
+}
+.w2d-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: default;
+}
+.w2d-comp {
+  cursor: grab;
+}
+.w2d-comp.is-dragging {
+  cursor: grabbing;
+  filter: drop-shadow(0 6px 14px rgba(26, 26, 26, 0.22));
+}
+.w2d-comp.is-selected .w2d-select-outline {
+  animation: w2d-march 1.1s linear infinite;
+}
+@keyframes w2d-march {
+  to {
+    stroke-dashoffset: -20;
+  }
+}
+.w2d-pin-hit {
+  cursor: crosshair;
+}
+.w2d-pin.is-pulse text {
+  fill: #ff5500 !important;
+  font-weight: 800;
+}
+.w2d-pulse-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: w2d-pulse 0.8s ease-out 2;
+}
+@keyframes w2d-pulse {
+  0% {
+    opacity: 0.95;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+.w2d-wire.is-selected path {
+  filter: drop-shadow(0 0 2px rgba(255, 85, 0, 0.55));
+}
+.w2d-tooltip {
+  position: absolute;
+  z-index: 30;
+  pointer-events: none;
+  background: #1a1a1a;
+  color: #f8f8f5;
+  font-size: 11px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.22);
+  white-space: nowrap;
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.w2d-tip-ok {
+  color: #5ee6a8;
+}
+.w2d-tip-open {
+  color: #ff9d66;
+}
+.w2d-hud {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 20;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 10.5px;
+  color: var(--ink-2);
+  box-shadow: 0 2px 8px rgba(26, 26, 26, 0.06);
+}
+.w2d-zoom {
+  position: absolute;
+  right: 14px;
+  top: 58px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.w2d-zoom button {
+  min-width: 38px;
+  height: 30px;
+  padding: 0 8px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink);
+  box-shadow: 0 2px 6px rgba(26, 26, 26, 0.06);
+}
+.w2d-zoom button:hover:not(:disabled) {
+  border-color: var(--orange);
+  color: var(--orange-dark);
+}
+.w2d-wiring-hint,
+.w2d-autoroute-note {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 22;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  background: var(--orange-soft);
+  border: 1px solid var(--orange-border);
+  color: #9a3412;
+  box-shadow: 0 4px 14px rgba(26, 26, 26, 0.08);
+  white-space: nowrap;
+}
+.w2d-wiring-hint {
+  top: 50px;
+}
+.w2d-wiring-hint.is-measure {
+  background: #eef4ff;
+  border-color: #bfdbfe;
+  color: #1e40af;
+}
+.w2d-autoroute-note {
+  top: 84px;
+  background: var(--emerald-soft);
+  border-color: #a7ebcd;
+  color: #065f46;
+}
+.w2d-readonly {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 20;
+  padding: 5px 10px;
+  background: #fff7e5;
+  border: 1px solid #f5d28a;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #92400e;
+}
+.wire-mode-chip .chip-btn {
+  margin-left: 6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--orange-border);
+  background: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #c2410c;
+}
+.wire-mode-chip .chip-btn:hover {
+  background: var(--orange);
+  border-color: var(--orange);
+  color: #fff;
+}
+
+.net-swatches {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+.net-swatch-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1.5px solid var(--border);
+  background: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+}
+.net-swatch-btn i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 4px;
+}
+.net-swatch-btn.is-active {
+  border-color: var(--orange);
+  box-shadow: 0 0 0 2px var(--orange-soft);
+}

@@ -12,6 +12,13 @@ export const pinRefSchema = z.object({
 });
 export type PinRef = z.infer<typeof pinRefSchema>;
 
+export const layout2DSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  rotationDeg: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+});
+export type Layout2D = z.infer<typeof layout2DSchema>;
+
 export const componentInstanceSchema = z.object({
   id: z.string().min(1),
   partId: z.string().min(1),
@@ -20,6 +27,7 @@ export const componentInstanceSchema = z.object({
     position: vec3Schema,
     rotation: quatSchema,
   }),
+  layout2D: layout2DSchema.optional(),
   locked: z.boolean().optional(),
   config: z.record(z.string(), z.unknown()).optional(),
 });

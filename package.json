@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Breadbox \u2014 verification-gated compiler and collaborative workspace for student IoT robots",
+  "description": "Breadbox — verification-gated compiler and collaborative workspace for student IoT robots",
   "license": "AGPL-3.0-only",
   "workspaces": [
     "packages/*",
@@ -38,6 +38,7 @@
     "rl:test": "cd backend/rl_engine && .venv/bin/python -m pytest -q"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^24.0.0",
     "tsx": "^4.20.0",
     "typescript": "^5.7.0",

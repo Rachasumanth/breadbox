@@ -44,6 +44,12 @@ export async function attachRlProxy(app: FastifyInstance, opts: { target?: strin
 
   app.all('/api/rl/*', async (req, reply) => {
     const path = req.url;
+    // Health check is answered locally so a stopped RL engine never surfaces as a 5xx.
+    if (path === '/api/rl/health' || path.startsWith('/api/rl/health?')) {
+      const status = await checkRlBackend(target, 400);
+      if (status.connected) return reply.code(200).send(status.info ?? { ok: true });
+      return reply.code(200).send({ ok: false, connected: false, status: 'offline', backend: target });
+    }
     const headers: Record<string, any> = { ...req.headers, host: targetUrl.host };
     delete headers['content-length'];
     delete headers['accept-encoding'];

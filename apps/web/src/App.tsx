@@ -30,7 +30,7 @@ import { CollabClient, type CollabStatus } from './collab';
 import { connectHil, type HilConnection } from './hil';
 import { instrumentFirmware } from '@breadbox/telemetry';
 import type { PeerInfo } from '@breadbox/collab';
-import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, VerifyResponse } from './types';
+import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, Vec3, VerifyResponse } from './types';
 import { connectPins, disconnectPin, findNetOfPin, nextComponentId, nextFreePosition, removeComponent, type PinRef } from './wiring';
 import { TopBar, type FileMenuActions, type Mode } from './ui/TopBar';
 import { PartsPanel, OutlinerContent } from './ui/PartsPanel';
@@ -46,6 +46,9 @@ import { useRlStudio, rlBackendBadge } from './ui/sim/useRlStudio';
 import { fetchRlArtifact, fetchRlArtifactText, rlArtifactUrl } from './ui/sim/rlApi';
 import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, type Tool } from './ui/CanvasOverlays';
 import { CodeView } from './ui/CodeView';
+import { Wire2D } from './wire2d/Wire2D';
+import { autoArrange2D, ensureLayouts, project3DTo2D } from './wire2d/layout2d';
+import { WIRE_COLORS } from './ui/helpers';
 import { ExportKit, type CadItemState, type ExportTab } from './ui/ExportKit';
 import { Welcome, type RecentProject } from './ui/Welcome';
 import { MobileApp, type MobileTab } from './ui/Mobile';
@@ -132,6 +135,8 @@ export default function App() {
   const [wireSnap, setWireSnap] = useState(true);
   const [wireOrthogonal, setWireOrthogonal] = useState(true);
   const [wireAutoRoute, setWireAutoRoute] = useState(false);
+  const [focusPin, setFocusPin] = useState<{ componentId: string; pinId: string; nonce: number } | null>(null);
+  const [wireFitRequest, setWireFitRequest] = useState(0);
   const [mobileTab, setMobileTab] = useState<MobileTab>('workspace');
   const [dragGhost, setDragGhost] = useState<{ part: Part; x: number; y: number; over: boolean } | null>(null);
 
@@ -612,14 +617,16 @@ export default function App() {
     const position = nextFreePosition(doc, catalog, partId);
     updateDoc((d) => {
       d.components[id] = { id, partId, transform: { position, rotation: [0, 0, 0, 1] } };
-      return d;
+      // Give the new part an initial 2D layout and unstack any overlaps.
+      d.components[id].layout2D = project3DTo2D(d.components[id]);
+      return ensureLayouts(d, catalog).doc;
     });
     setSelectedId(id);
     setRightOpen(true);
     setRightTab('inspector');
   };
 
-  const handlePinAction = (ref: PinRef) => {
+  const handlePinAction = (ref: PinRef, waypoints?: Vec3[]) => {
     if (!doc || readOnly) return;
     if (!pendingPin) {
       setPendingPin(ref);
@@ -629,12 +636,32 @@ export default function App() {
       setPendingPin(null);
       return;
     }
-    updateDoc((d) => connectPins(d, catalog, pendingPin, ref));
+    const hex = WIRE_COLORS.find((c) => c.id === wireColorId)?.hex;
+    updateDoc((d) => {
+      const before = new Set(Object.keys(d.wires));
+      const next = connectPins(d, catalog, pendingPin, ref);
+      const addedId = Object.keys(next.wires).find((wid) => !before.has(wid));
+      if (addedId && next.wires[addedId]) {
+        if (hex) next.wires[addedId].color = hex;
+        if (waypoints && waypoints.length > 0 && !wireAutoRoute) next.wires[addedId].waypoints = waypoints;
+      }
+      return next;
+    });
     setPendingPin(null);
   };
 
   const deleteSelected = () => {
-    if (!doc || !selectedId || readOnly) return;
+    if (!doc || readOnly) return;
+    if (modeRef.current === 'wire' && selectedNetId && !selectedId) {
+      updateDoc((d) => {
+        delete d.nets[selectedNetId];
+        for (const [wid, w] of Object.entries(d.wires)) if (w.netId === selectedNetId) delete d.wires[wid];
+        return d;
+      });
+      setSelectedNetId(null);
+      return;
+    }
+    if (!selectedId) return;
     const comp = doc.components[selectedId];
     if (comp?.locked) {
       toast('This component is locked — unlock it in the Outliner first.');
@@ -1277,6 +1304,13 @@ export default function App() {
   const changeMode = (m: Mode) => {
     setMode(m);
     setFileMenuOpen(false);
+    if (m === 'wire') {
+      const cur = docRef.current;
+      if (cur) {
+        const { doc: migrated, changed } = ensureLayouts(cur, catalog);
+        if (changed) setDoc(migrated);
+      }
+    }
     if (m === 'simulate') {
       setRightTab('agent');
       setRightOpen(true);
@@ -1294,12 +1328,15 @@ export default function App() {
 
   const setTool = (t: Tool) => {
     setActiveTool(t);
-    if (t === 'wire') {
+    if (t === 'wire' && modeRef.current !== 'wire') {
       setMode('wire');
       setRightTab('inspector');
       setLeftOpen(true);
-    } else if (modeRef.current === 'wire') {
-      setMode('design');
+      const cur = docRef.current;
+      if (cur) {
+        const { doc: migrated, changed } = ensureLayouts(cur, catalog);
+        if (changed) setDoc(migrated);
+      }
     }
   };
 
@@ -1682,6 +1719,10 @@ export default function App() {
               if (net?.connections[0]) setSelectedId(net.connections[0].componentId);
             }}
             onSelectComponent={setSelectedId}
+            onFocusPin={(ref) => {
+              setSelectedId(ref.componentId);
+              setFocusPin({ ...ref, nonce: Date.now() });
+            }}
             filter={netFilter}
             onFilter={setNetFilter}
             onCollapse={() => setLeftOpen(false)}
@@ -1758,6 +1799,21 @@ export default function App() {
         selectedNetId={selectedNetId}
         verifyRes={verifyRes}
         onAutoComplete={autoCompleteNetlist}
+        onRecolorNet={(netId, hex) => {
+          updateDoc((d) => {
+            for (const w of Object.values(d.wires)) if (w.netId === netId) w.color = hex;
+            return d;
+          });
+        }}
+        onDeleteNet={(netId) => {
+          updateDoc((d) => {
+            delete d.nets[netId];
+            for (const [wid, w] of Object.entries(d.wires)) if (w.netId === netId) delete d.wires[wid];
+            return d;
+          });
+          setSelectedNetId(null);
+          toast('Net and attached wires deleted.');
+        }}
         onCollapse={() => setRightOpen(false)}
       />
     ) : (
@@ -1868,6 +1924,38 @@ export default function App() {
           <div className="scene-layer">
             {mode === 'simulate' ? (
               <SimArena engine={simEngine} cameraMode={cameraMode} />
+            ) : mode === 'wire' ? (
+              <Wire2D
+                doc={sceneDoc}
+                catalog={catalog}
+                readOnly={readOnly || previewing}
+                selectedId={previewing ? null : selectedId}
+                selectedNetId={selectedNetId}
+                pendingPin={previewing || readOnly ? null : pendingPin}
+                tool={activeTool}
+                snapOn={snapOn}
+                wireColorId={wireColorId}
+                wireSnap={wireSnap}
+                wireOrthogonal={wireOrthogonal}
+                wireAutoRoute={wireAutoRoute}
+                focusPin={focusPin}
+                fitRequest={wireFitRequest}
+                leftInset={leftOpen ? 346 : 24}
+                rightInset={rightOpen ? 366 : 24}
+                onSelectComponent={(id) => {
+                  if (!previewing) setSelectedId(id);
+                }}
+                onSelectNet={(nid) => {
+                  setSelectedNetId(nid);
+                  if (nid) setRightTab('inspector');
+                }}
+                onPinClick={(ref, waypoints) => {
+                  if (!previewing && !readOnly) handlePinAction(ref, waypoints);
+                }}
+                onCommitDoc={(fn) => updateDoc(fn)}
+                onCancelPending={() => setPendingPin(null)}
+                onToast={toast}
+              />
             ) : (
               <Scene3D
                 doc={sceneDoc}
@@ -1888,10 +1976,23 @@ export default function App() {
           {mode === 'wire' && (
             <div className="wire-mode-chip">
               <Icon name="wire" size={13} /> WIRE MODE
+              <button
+                type="button"
+                className="chip-btn"
+                title="Neatly lay out all parts left-to-right by signal flow without touching 3D placement"
+                onClick={() => {
+                  if (readOnly) return;
+                  updateDoc((d) => autoArrange2D(d, catalog));
+                  setWireFitRequest((n) => n + 1);
+                  toast('Auto-arranged 2D layout by signal flow (3D placement unchanged).');
+                }}
+              >
+                Auto-Arrange 2D
+              </button>
             </div>
           )}
 
-          {pendingPin && !previewing && (
+          {pendingPin && !previewing && mode !== 'wire' && (
             <div className="canvas-banner is-orange">
               <Icon name="wire" size={14} /> Wiring from <b className="mono">{pendingPin.componentId}.{pendingPin.pinId}</b> — click another pin in 3D or the Inspector
               <button type="button" className="mini-btn" onClick={() => setPendingPin(null)}>
@@ -1966,7 +2067,16 @@ export default function App() {
                   orthogonal={wireOrthogonal}
                   onOrthogonal={setWireOrthogonal}
                   autoRoute={wireAutoRoute}
-                  onAutoRoute={setWireAutoRoute}
+                  onAutoRoute={(v) => {
+                    setWireAutoRoute(v);
+                    if (v && doc && !readOnly) {
+                      updateDoc((d) => {
+                        for (const w of Object.values(d.wires)) delete w.waypoints;
+                        return d;
+                      });
+                      toast('Auto-Route enabled — all wires routed orthogonally around component footprints.');
+                    }
+                  }}
                 />
               )}
               <ToolDock

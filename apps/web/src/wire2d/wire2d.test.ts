@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import { catalog } from '@breadbox/catalog';
+import type { Part, ProjectDoc } from '../types';
+import { autoArrange2D, compRect, ensureLayouts, resolveOverlaps, type Layout2D } from './layout2d';
+import { computePinAnchors, footprintSize } from './footprints';
+import { orthogonalPath, routeOrthogonal } from './routing';
+
+const parts = catalog.all() as unknown as Part[];
+const byId = new Map(parts.map((p) => [p.id, p]));
+const uno = byId.get('arduino-uno-r3')!;
+const motor = byId.get('tt-gear-motor')!;
+
+function docWith(components: ProjectDoc['components']): ProjectDoc {
+  return {
+    schemaVersion: '0.1',
+    id: 'test',
+    meta: { name: 'Test', ownerId: 'local', createdAt: '', updatedAt: '', rev: 0 },
+    catalogVersion: '0.1.0',
+    components,
+    mates: {},
+    nets: {},
+    wires: {},
+    firmware: { board: 'arduino-uno-r3', framework: 'arduino', files: {}, entry: 'sketch.ino', libraries: [] },
+  };
+}
+
+describe('2D footprint anchors', () => {
+  it('every catalog part has an explicit anchor for every electrical pin', () => {
+    for (const part of parts) {
+      const anchors = computePinAnchors(part);
+      const size = footprintSize(part);
+      expect(size.w).toBeGreaterThan(0);
+      expect(size.h).toBeGreaterThan(0);
+      for (const pin of part.electrical.pins) {
+        const a = anchors[pin.id];
+        expect(a, `${part.id}.${pin.id} missing anchor`).toBeTruthy();
+        expect(Number.isFinite(a.x)).toBe(true);
+        expect(Number.isFinite(a.y)).toBe(true);
+      }
+    }
+  });
+
+  it('exposes the reference pin coordinates for core IoT parts', () => {
+    const unoAnchors = computePinAnchors(uno);
+    expect(unoAnchors['D9'].side).toBe('top');
+    expect(unoAnchors['A0'].side).toBe('bottom');
+    expect(unoAnchors['5V'].side).toBe('left');
+    const motorAnchors = computePinAnchors(motor);
+    expect(motorAnchors['M+'].side).toBe('right');
+    expect(motorAnchors['M-'].side).toBe('right');
+    expect(motorAnchors['M+'].y).not.toBe(motorAnchors['M-'].y);
+  });
+});
+
+describe('2D layout unstacking', () => {
+  it('separates components stacked at the same 3D position with zero overlap', () => {
+    const doc = docWith({
+      uno: { id: 'uno', partId: 'arduino-uno-r3', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      motor: { id: 'motor', partId: 'tt-gear-motor', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      driver: { id: 'driver', partId: 'l298n-module', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+    });
+    const { doc: migrated, changed } = ensureLayouts(doc, parts);
+    expect(changed).toBe(true);
+    const comps = Object.values(migrated.components);
+    for (const c of comps) expect(c.layout2D).toBeTruthy();
+    for (let i = 0; i < comps.length; i++) {
+      for (let j = i + 1; j < comps.length; j++) {
+        const a = compRect(comps[i].layout2D!, byId.get(comps[i].partId));
+        const b = compRect(comps[j].layout2D!, byId.get(comps[j].partId));
+        const overlaps = !(a.x + a.w + 48 <= b.x || b.x + b.w + 48 <= a.x || a.y + a.h + 48 <= b.y || b.y + b.h + 48 <= a.y);
+        expect(overlaps, `${comps[i].id} overlaps ${comps[j].id}`).toBe(false);
+      }
+    }
+    // 3D placement must remain untouched.
+    expect(migrated.components.uno.transform.position).toEqual([0, 0, 0]);
+    expect(migrated.components.motor.transform.position).toEqual([0, 0, 0]);
+  });
+
+  it('resolves overlapping saved layouts while keeping non-overlapping ones', () => {
+    const entries: Array<{ id: string; layout: Layout2D; part?: Part }> = [
+      { id: 'a', layout: { x: 0, y: 0, rotationDeg: 0 }, part: uno },
+      { id: 'b', layout: { x: 10, y: 10, rotationDeg: 0 }, part: motor },
+      { id: 'c', layout: { x: 900, y: 900, rotationDeg: 0 }, part: motor },
+    ];
+    const out = resolveOverlaps(entries, 48);
+    expect(out.c).toEqual({ x: 900, y: 900, rotationDeg: 0 });
+    const ra = compRect(out.a, uno);
+    const rb = compRect(out.b, motor);
+    expect(ra.x + ra.w <= rb.x || rb.x + rb.w <= ra.x || ra.y + ra.h <= rb.y || rb.y + rb.h <= ra.y).toBe(true);
+  });
+});
+
+describe('Auto-Arrange 2D', () => {
+  it('lays out power → driver → MCU → sensors/actuators left to right without touching 3D', () => {
+    const doc = docWith({
+      bat: { id: 'bat', partId: 'battery-2s-18650', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      drv: { id: 'drv', partId: 'l298n-module', transform: { position: [10, 0, 20], rotation: [0, 0, 0, 1] } },
+      mcu: { id: 'mcu', partId: 'arduino-uno-r3', transform: { position: [-30, 0, 5], rotation: [0, 0, 0, 1] } },
+      motor: { id: 'motor', partId: 'tt-gear-motor', transform: { position: [40, 0, -10], rotation: [0, 0, 0, 1] } },
+    });
+    const arranged = autoArrange2D(doc, parts);
+    const x = (id: string) => arranged.components[id].layout2D!.x;
+    expect(x('bat')).toBeLessThan(x('drv'));
+    expect(x('drv')).toBeLessThan(x('mcu'));
+    expect(x('mcu')).toBeLessThan(x('motor'));
+    expect(arranged.components.drv.transform.position).toEqual([10, 0, 20]);
+  });
+});
+
+describe('Orthogonal obstacle-avoiding router', () => {
+  it('routes around a component body with only horizontal/vertical segments', () => {
+    const obstacle = { x: 100, y: 60, w: 120, h: 80 };
+    const start = { x: 20, y: 100 };
+    const end = { x: 300, y: 100 };
+    const pts = routeOrthogonal(start, end, [obstacle], 8);
+    expect(pts[0]).toEqual(start);
+    expect(pts[pts.length - 1]).toEqual(end);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      expect(Math.abs(a.x - b.x) < 0.01 || Math.abs(a.y - b.y) < 0.01).toBe(true);
+      // No midpoint of a segment may cut through the inflated obstacle.
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      const inside = mid.x > obstacle.x - 7 && mid.x < obstacle.x + obstacle.w + 7 && mid.y > obstacle.y - 7 && mid.y < obstacle.y + obstacle.h + 7;
+      expect(inside, `segment ${i} cuts through obstacle`).toBe(false);
+    }
+    expect(orthogonalPath(pts)).toContain('M ');
+  });
+
+  it('produces clean L routes when no obstacles are present', () => {
+    const pts = routeOrthogonal({ x: 0, y: 0 }, { x: 100, y: 50 }, [], 8);
+    expect(pts.length).toBeLessThanOrEqual(4);
+    expect(pts[pts.length - 1]).toEqual({ x: 100, y: 50 });
+  });
+});

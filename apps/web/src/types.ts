@@ -29,11 +29,18 @@ export interface Part {
   education?: { summary: string; commonMistakes?: string[] };
 }
 
+export interface Layout2D {
+  x: number;
+  y: number;
+  rotationDeg: 0 | 90 | 180 | 270;
+}
+
 export interface ComponentInstance {
   id: string;
   partId: string;
   label?: string;
   transform: { position: Vec3; rotation: [number, number, number, number] };
+  layout2D?: Layout2D;
   locked?: boolean;
 }
 
@@ -51,6 +58,7 @@ export interface Wire {
   from: { componentId: string; pinId: string };
   to: { componentId: string; pinId: string };
   waypoints?: Vec3[];
+  color?: string;
 }
 
 export interface ProjectDoc {
