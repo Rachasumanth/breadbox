@@ -1,0 +1,64 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 627052,
+  "objects": 12,
+  "triangles": 21592,
+  "materials": [
+    "Aluminium_Brushed",
+    "Aluminium_Groove",
+    "Aluminium_RolledRim",
+    "Crystal_MarkingInk",
+    "ENIG_Gold",
+    "IC_EpoxyBlack",
+    "IC_LaserMarking",
+    "Mesh_Dark",
+    "Mesh_GrilleWire",
+    "Metal_CrystalCan",
+    "Metal_CrystalFlange",
+    "Metal_SilverPin",
+    "PCB_RoyalBlue",
+    "PCB_Trace",
+    "Plastic_Black",
+    "SMD_CeramicTan",
+    "SMD_ResistorBlack",
+    "Silkscreen_White",
+    "Solder_Tin",
+    "Trimpot_Blue",
+    "Trimpot_BrassScrew",
+    "Trimpot_SlotDark",
+    "Via_DarkHole"
+  ],
+  "bboxMinMm": [
+    -22.5,
+    -10.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    22.5,
+    10.0,
+    15.0
+  ],
+  "sizeMm": [
+    45.0,
+    20.0,
+    15.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "hc-sr04",
+  "expectedBboxMm": [
+    45.0,
+    20.0,
+    15.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

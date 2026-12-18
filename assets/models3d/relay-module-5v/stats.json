@@ -1,0 +1,60 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 409412,
+  "objects": 19,
+  "triangles": 11880,
+  "materials": [
+    "Capacitor_Sleeve",
+    "Diode_Black",
+    "IC_Black",
+    "IC_Marking_Grey",
+    "Jumper_Blue",
+    "LED_Green",
+    "LED_Red",
+    "Metal_Pad_Gold",
+    "Metal_Silver",
+    "Metal_Steel_Dark",
+    "PCB_Blue",
+    "Plastic_Black",
+    "Relay_Blue",
+    "Relay_Blue_Dark",
+    "Relay_Label_Ink",
+    "Relay_Label_White",
+    "Resistor_Black",
+    "Silkscreen_White",
+    "Terminal_Blue"
+  ],
+  "bboxMinMm": [
+    -25.0,
+    -13.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    25.0,
+    13.0,
+    17.85
+  ],
+  "sizeMm": [
+    50.0,
+    26.0,
+    17.85
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "relay-module-5v",
+  "expectedBboxMm": [
+    50.0,
+    26.0,
+    19.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -1.15
+  ],
+  "bboxWithinTolerance": true
+}

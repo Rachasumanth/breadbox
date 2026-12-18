@@ -20,6 +20,7 @@
     "dev:web": "npm run dev --workspace @breadbox/web",
     "start:api": "tsx apps/api/src/server.ts",
     "agent:smoke": "tsx cloud/agent-service/src/smoke.ts",
+    "models:sync": "node scripts/models-sync.mjs",
     "build:web": "npm run build --workspace @breadbox/web",
     "typecheck:web": "tsc --noEmit -p apps/web/tsconfig.json",
     "smoke": "tsx cloud/agent-service/src/smoke.ts",

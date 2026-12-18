@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 208480,
+  "objects": 25,
+  "triangles": 6026,
+  "materials": [
+    "DHT11_Blue_Dark",
+    "DHT11_Blue_Grille",
+    "DHT11_Blue_Housing",
+    "DHT11_Cavity_Dark",
+    "DHT11_Inner_PCB",
+    "DHT11_Marking_White",
+    "DHT11_Pin_Gold",
+    "DHT11_Sensor_Ceramic"
+  ],
+  "bboxMinMm": [
+    -8.12,
+    -6.55,
+    0.0
+  ],
+  "bboxMaxMm": [
+    8.12,
+    6.55,
+    5.72
+  ],
+  "sizeMm": [
+    16.25,
+    13.09,
+    5.72
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "dht11",
+  "expectedBboxMm": [
+    15.0,
+    12.0,
+    6.0
+  ],
+  "bboxDiffMm": [
+    1.25,
+    1.09,
+    -0.28
+  ],
+  "bboxWithinTolerance": true
+}

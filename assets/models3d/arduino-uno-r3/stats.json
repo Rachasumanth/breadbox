@@ -1,0 +1,61 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 679608,
+  "objects": 47,
+  "triangles": 17606,
+  "materials": [
+    "Cap_Tan",
+    "Electrolytic_Base",
+    "Electrolytic_Can",
+    "IC_Epoxy",
+    "IC_Marking",
+    "LED_Body",
+    "LED_Green",
+    "LED_Orange",
+    "LED_Yellow",
+    "Metal_Brushed",
+    "Metal_Dark",
+    "Metal_Silver",
+    "PCB_Teal",
+    "PCB_Trace",
+    "Plastic_Black",
+    "Resistor_Black",
+    "Silkscreen_White",
+    "Socket_Black",
+    "USB_Interior",
+    "USB_Tongue"
+  ],
+  "bboxMinMm": [
+    -35.55,
+    -26.72,
+    0.0
+  ],
+  "bboxMaxMm": [
+    34.32,
+    26.72,
+    15.0
+  ],
+  "sizeMm": [
+    69.87,
+    53.43,
+    15.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "arduino-uno-r3",
+  "expectedBboxMm": [
+    68.6,
+    53.4,
+    15.0
+  ],
+  "bboxDiffMm": [
+    1.27,
+    0.03,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

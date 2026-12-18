@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 732040,
+  "objects": 14,
+  "triangles": 27048,
+  "materials": [
+    "Cap_Sleeve",
+    "Diode_Black",
+    "Heatsink_Black",
+    "Hole_Dark",
+    "IC_Black",
+    "IC_Marking",
+    "LED_Green",
+    "LED_Red",
+    "LED_Yellow",
+    "Metal_Silver",
+    "PCB_Red",
+    "Plastic_Black",
+    "SMD_Body",
+    "Silkscreen_White",
+    "Terminal_Blue",
+    "Terminal_Blue_Dark"
+  ],
+  "bboxMinMm": [
+    -21.5,
+    -21.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    21.5,
+    21.5,
+    27.0
+  ],
+  "sizeMm": [
+    43.0,
+    43.0,
+    27.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "l298n-module",
+  "expectedBboxMm": [
+    43.0,
+    43.0,
+    27.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

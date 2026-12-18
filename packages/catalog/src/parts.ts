@@ -180,7 +180,7 @@ function makeEsp32DevkitV1(): ComponentPackage {
     name: 'ESP32 DevKit V1 (30-pin)',
     category: 'board',
     shape: { kind: 'box', size: [55, 28, 13], color: '#1f2937' },
-    mechanical: { bbox: [55, 28, 13], massGrams: 10, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/esp32-devkit-v1.glb', bbox: [55, 28, 13], massGrams: 10, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: { pins, boardRules: esp32Rules, typicalCurrentMa: 80 },
     behavioral: { kind: 'mcu_board', params: { idleMa: 80, burstMa: 400, clockHz: 240000000, flashBytes: 4194304, wifi: true } },
     sourcing: {
@@ -273,7 +273,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Arduino Uno R3',
     category: 'board',
     shape: { kind: 'box', size: [68.6, 53.4, 12], color: '#0e7c86' },
-    mechanical: { bbox: [68.6, 53.4, 15], massGrams: 25, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/arduino-uno-r3.glb', bbox: [68.6, 53.4, 15], massGrams: 25, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [...unoDigitalPins(), ...unoAnalogPins(), ...unoPowerPins()],
       boardRules: unoRules,
@@ -354,6 +354,7 @@ export const PARTS: ComponentPackage[] = [
     category: 'actuator',
     shape: { kind: 'box', size: [23, 12, 29], color: '#2f6fb0' },
     mechanical: {
+      model: 'models/sg90-servo.glb',
       bbox: [32.5, 12, 30],
       massGrams: 9,
       frames: [
@@ -387,7 +388,9 @@ export const PARTS: ComponentPackage[] = [
     category: 'actuator',
     shape: { kind: 'cylinder', size: [65, 65, 26], color: '#e0b400' },
     mechanical: {
-      bbox: [70, 26, 65],
+      model: 'models/tt-gear-motor.glb',
+      // 70 mm gearbox+motor body (X) × 36 mm gearbox+wheel side-by-side (Y) × 65 mm wheel Ø (Z)
+      bbox: [70, 36, 65],
       massGrams: 35,
       frames: [{ id: 'shaft', type: 'shaft', position: V(0, 0, 0), rotation: Q0 }],
     },
@@ -414,7 +417,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'L298N Motor Driver Module',
     category: 'driver',
     shape: { kind: 'box', size: [43, 43, 27], color: '#b33a3a' },
-    mechanical: { bbox: [43, 43, 27], massGrams: 30, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/l298n-module.glb', bbox: [43, 43, 27], massGrams: 30, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         pin('IN1', 'gpio', 'in', { pos: V(-15, 18, 0), voltageDomain: 5 }),
@@ -482,7 +485,7 @@ export const PARTS: ComponentPackage[] = [
     name: '5V Relay Module (1-channel)',
     category: 'actuator',
     shape: { kind: 'box', size: [50, 26, 19], color: '#2a5fb0' },
-    mechanical: { bbox: [50, 26, 19], massGrams: 18, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/relay-module-5v.glb', bbox: [50, 26, 19], massGrams: 18, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         pin('VCC', 'power', 'power', { pos: V(-18, 10, 0), voltageDomain: 5, rail: '5V' }),
@@ -551,7 +554,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'HC-SR04 Ultrasonic Sensor',
     category: 'sensor',
     shape: { kind: 'box', size: [45, 20, 15], color: '#1c4f9c' },
-    mechanical: { bbox: [45, 20, 15], massGrams: 8, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/hc-sr04.glb', bbox: [45, 20, 15], massGrams: 8, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         pin('VCC', 'power', 'power', { pos: V(-18, 10, 0), voltageDomain: 5, rail: '5V' }),
@@ -596,7 +599,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'DHT11 Temperature & Humidity Sensor',
     category: 'sensor',
     shape: { kind: 'box', size: [15, 12, 6], color: '#2f86b8' },
-    mechanical: { bbox: [15, 12, 6], massGrams: 2, frames: [] },
+    mechanical: { model: 'models/dht11.glb', bbox: [15, 12, 6], massGrams: 2, frames: [] },
     electrical: {
       pins: [
         pin('VCC', 'power', 'power', { pos: V(-5, 6, 0), voltageDomain: 3.3, fiveVoltTolerant: true, rail: '5V' }),
@@ -709,7 +712,7 @@ export const PARTS: ComponentPackage[] = [
     name: '0.96" OLED Display (SSD1306, I2C)',
     category: 'display',
     shape: { kind: 'box', size: [27, 27, 4], color: '#101820' },
-    mechanical: { bbox: [27, 27, 4], massGrams: 5, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/ssd1306-oled-i2c.glb', bbox: [27, 27, 4], massGrams: 5, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         pin('GND', 'ground', 'power', { pos: V(-9, 14, 0), voltageDomain: 0 }),
@@ -732,7 +735,7 @@ export const PARTS: ComponentPackage[] = [
     name: '16×2 LCD with I2C Backpack',
     category: 'display',
     shape: { kind: 'box', size: [80, 36, 12], color: '#1b4d2e' },
-    mechanical: { bbox: [80, 36, 12], massGrams: 35, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/lcd-16x2-i2c.glb', bbox: [80, 36, 12], massGrams: 35, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         pin('GND', 'ground', 'power', { pos: V(-24, 18, 0), voltageDomain: 0 }),

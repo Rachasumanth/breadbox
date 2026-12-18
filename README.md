@@ -63,7 +63,7 @@ The AI backend uses Fireworks' OpenAI-compatible `/chat/completions` endpoint wi
 | Bench export + CI/Docker | `bench:export` → cases.jsonl/predictions.jsonl/summary.json; GitHub Actions (core/AVR/ESP32/CAD); Dockerfile + compose | `npm run bench:export`; files in `.github/workflows`, `Dockerfile`, `infra/` |
 | 5 canonical student projects | Line follower, obstacle-avoiding rover, weather station, smart plant waterer, smart dustbin — full wiring + Arduino sketches | `packages/projects`, all pass ERC + power with zero diagnostics |
 | AI agent harness (Fireworks) | 15 typed tools over the same tool surface as the UI (scene, catalog, wiring, ERC, power, firmware, compile, simulation incl. stall events, BOM); staged proposals with diff, verifier report, accept/reject; anchor locks; turn/token budgets | 4 live runs: `led-button`, `from-scratch`, `fix-9v` (diagnosed 9V sag → 2S pack + TB6612 swap), HTTP `/agent` |
-| Web app ("Figma for robotics") | **Tactile Hardware UI** (light workbench chrome, Inter + JetBrains Mono, signal-orange actions): Welcome dashboard, Design, Wire, Code (split editor + live 3D pin reference), Simulate (3D fault callouts, virtual-environment sliders, power/scope/serial telemetry, AI Co-Pilot), Export Kit (BOM / STL / step-by-step wiring / flash; real `.zip` download). Three.js workbench (orbit/zoom, click-select, labels, wire tubes, 3D pin picking, ghost-diff preview, STL preview), live collaboration presence, Share, Classroom | `apps/web/dist` served at `http://localhost:4311/`; verified at 1512×900, 1280×800, 1024×768 and 390×844 (no console errors) |
+| Web app ("Figma for robotics") | **Tactile Hardware UI** + 10 detailed GLB component models (light workbench chrome, Inter + JetBrains Mono, signal-orange actions): Welcome dashboard, Design, Wire, Code (split editor + live 3D pin reference), Simulate (3D fault callouts, virtual-environment sliders, power/scope/serial telemetry, AI Co-Pilot), Export Kit (BOM / STL / step-by-step wiring / flash; real `.zip` download). Three.js workbench (orbit/zoom, click-select, labels, wire tubes, 3D pin picking, ghost-diff preview, STL preview), live collaboration presence, Share, Classroom | `apps/web/dist` served at `http://localhost:4311/`; verified at 1512×900, 1280×800, 1024×768 and 390×844 (no console errors) |
 | API server | Fastify modular monolith: projects, templates, catalog, verify, power, compile, simulate (T3 stalls), bom, fix, agent, proposals, artifacts/guide, cad/generate, sourcing, share, comments, classroom, WebSocket collab | `GET /health` etc. |
 
 ### Frontend — Tactile Hardware UI
@@ -74,7 +74,28 @@ The web client (`apps/web`) was rebuilt to match the mockups in `UI/` (desktop �
 - **Screens** — Welcome dashboard & onboarding (starter templates, AI prompt, recent projects, parts rail, AI welcome panel) · Design (Parts/Outliner, 2-col isometric part tiles with drag ghost, 3D overlays, Inspector with Transform / Electrical Specs / Pinout + Auto-wire, AI Agent panel with Guide/Co-Build/Auto-Pilot dial, tool dock + layers card) · Wire (grouped Netlist & Pins with Connected/Active Route/Floating badges, wire colour swatches + snap/orthogonal/auto-route toggles, net inspector with length/resistance/current) · Code (file tabs, syntax-highlighted editor with transparent textarea overlay, gutter pin tracing → live 3D pin callout, output terminal, AI Code Assistant) · Simulate (3D fault callouts pinned to anchored components, virtual-environment sliders, power budget + LCD-style scopes + serial monitor, telemetry drawer, AI fix proposal) · Export Kit (BOM with checkable rows, STL cards from real build123d output, step-by-step wiring with active-step wire tags in 3D, WebSerial flash checklist; client-side ZIP writer in `src/zip.ts`).
 - **Built-in demo** — `rover_v1` (Obstacle-Avoiding Rover starter) loads with the *Broken Robot* wiring (L298N motor power moved onto the 5V logic rail). Simulate shows `CRITICAL: 5V RAIL OVERLOAD` + motor stall warning, a 393% power-budget overload, and a 4-step Auto-Fix card. **Auto-Fix via AI** runs the real Fireworks agent, previews the staged diff in 3D, and `Accept & Apply` resolves to 0 faults (verified live: 28.2 s, 11 turns, 0 errors/0 warnings). The `Broken robot` switch in the env strip toggles the fault state back and forth.
 - **Shortcuts** — `V` Select, `G` Move (arrow keys nudge 5 mm), `R` Rotate, `W` Wire, `M` Measure, `X/Del` Delete, `F` camera hint, `Space` Play/Pause sim, `/` part/netlist search, `Ctrl/⌘+K` AI command, `Ctrl/⌘+Z` / `Shift+Z` Undo/Redo, `Tab` toggle sidebars, `Esc` cancel/close.
-- **3D models untouched** — `Scene3D.tsx` geometry/wire/pin code is unchanged; only canvas colours were switched to a transparent light theme so the dot-grid shows through (selected/ghost highlights now orange).
+- **3D models** — the UI pass only changed canvas colours; a separate 3D-model wave (below) then added detailed GLB models while keeping wire/pin logic unchanged.
+
+### 3D models — Wave 1 (Blender GLBs)
+
+Ten real, market-available IoT components were modelled as self-contained GLB files by ten sub-agents (one component each, concurrency capped at 5), then cross-verified by the manager against real-component references.
+
+| Model | Tris | GLB | Size (mm) | Highlights |
+|---|---|---|---|---|
+| Arduino Uno R3 | 17,606 | 664 KB | 69.87 × 53.43 × 15 | USB-B, barrel jack, DIP ATmega328P, crystal, reset, CH340, headers, silkscreen |
+| ESP32 DevKit V1 | 16,198 | 507 KB | 55.98 × 28 × 13 | WROOM-32 shield + copper antenna, micro-USB, CP2102, EN/BOOT, 2×15 gold headers |
+| HC-SR04 | 21,592 | 612 KB | 45 × 20 × 15 | Two Ø16 mm cans with mesh grille caps, crystal, trim pot, labelled header |
+| SG90 servo | 17,192 | 538 KB | 32.5 × 13.34 × 29.85 | Blue case + tabs, gear boss, white 4-arm horn, 3-wire lead + connector |
+| L298N module | 27,048 | 715 KB | 43 × 43 × 27 | 7-fin heatsink, blue screw terminals, 6-pin header, 78M05, diodes |
+| TT gear motor + wheel | 19,090 | 493 KB | 70 × 36 × 65 | Right-angle yellow gearbox, silver motor can, Ø65 mm white/black wheel, 2-pin header |
+| 0.96″ OLED I2C | 12,167 | 452 KB | 27 × 28.05 × 5.75 | Glowing 128×64 pixel canvas, blue PCB, FPC ribbon, 4-pin header |
+| 16×2 LCD + I2C backpack | 11,414 | 508 KB | 80 × 36 × 12 | Blue backlit 16×2 dot-matrix text, black bezel, PCF8574 backpack, headers |
+| DHT11 | 6,026 | 204 KB | 16.25 × 13.09 × 5.72 | 4×5 vent grille, blue two-tone housing, “DHT11” marking, 4 gold pins |
+| 5 V relay module | 11,880 | 400 KB | 50 × 26 × 17.85 | Songle relay with label, blue 3-pin terminal, optocoupler, LEDs |
+
+- **Source + QA renders:** `assets/models3d/<part-id>/` (`generate.py`, `model.glb`, `stats.json`, `qa.md`, `shots/{iso,front,top,back}.png`). Shared Blender kit: `assets/models3d/_lib/blender_kit.py`. Manager contact sheet: `assets/models3d/_qa/contact-sheet.png`.
+- **In the app:** `Scene3D.tsx` loads `/models/<part-id>.glb` via `GLTFLoader` with per-instance cloned materials, primitive fallback, selection/ghost highlights, click-to-select, wires and pin dots. Catalog entries set `mechanical.model`.
+- **Sync / rebuild:** `npm run models:sync` → `npm run build:web`. Full QA evidence and limitations: [`docs/3d-models/QA-REPORT.md`](docs/3d-models/QA-REPORT.md); market list: [`docs/3d-models/iot-components-market.md`](docs/3d-models/iot-components-market.md).
 
 ### Live agent runs (Fireworks, project key `fw_…`)
 
@@ -96,7 +117,7 @@ breadbox/
     agent-service/        PROPRIETARY: Fireworks client, prompt, orchestrator, diff, smoke CLI
   packages/
     schema/               Zod schemas: ProjectDoc, ComponentPackage, Diagnostic
-    catalog/              27 parts + validation scripts
+    catalog/              29 parts + validation scripts
     projects/             5 canonical project fixtures + Arduino sketches
     verifiers/            netlist, ERC rules, power-rail solver, deterministic fix patches
     sim/                  arduino-cli compile service, Intel HEX parser, avr8js runtime + devices
@@ -112,8 +133,9 @@ breadbox/
     mcp-server/           MCP stdio server exposing all tools to external agents
   services/
     cad/generate.py       build123d + trimesh CAD/DFM worker
+  assets/models3d/        Wave-1 Blender sources, GLBs, QA renders, contact sheet
   bench/                  Planted-fault benchmark (cases, runner, export, vitest gate)
-  docs/                   design-argument.md, implementation-plan.md, STATUS.md, adr/, pilot/
+  docs/                   design-argument.md, implementation-plan.md, STATUS.md, 3d-models/, adr/, pilot/
   .github/workflows/      CI (core, AVR sim, ESP32, CAD)
   Dockerfile, infra/      All-in-one image + docker-compose
 ```
@@ -126,6 +148,7 @@ breadbox/
 | `npm run bench` | Planted-fault benchmark with pass/fail gate (catch ≥ 85%, false positives ≤ 5%) |
 | `npm run typecheck` | TypeScript check for packages, API, agent, bench |
 | `npm run typecheck:web` | TypeScript check for the web app |
+| `npm run models:sync` | Copy the ten accepted GLBs into `apps/web/public/models` |
 | `npm run build:web` | Build the web UI |
 | `npm run start:api` | Run API (+ built web UI) on `:4311` |
 | `npm run dev:api` / `dev:web` | Dev servers |
@@ -172,6 +195,6 @@ ProjectDoc (Zod) ──► Netlist ──► Verifiers (ERC, power, collision) �
 - **Physical hardware steps** (WebSerial flashing, HIL from a real board) are covered by protocol-level tests (STK500 mock bootloader, telemetry from emulated UART) but not on physical boards in this environment.
 - **Student pilots** are prepared (`docs/pilot/`) but not executed here.
 - Persistence is a JSON file (`.data/store.json`); Postgres/Redis and Docker/CI were not executed in this environment (Docker unavailable).
-- 3D parts are dimension-accurate primitives with labels; GLB meshes are not bundled yet.
+- 3D models: the ten Wave-1 parts use detailed GLBs; the remaining catalog parts still render as dimension-accurate primitives with labels. Models use geometry + materials (no image textures); header pitches on some parts follow catalog pin dots rather than physical 2.54 mm. See `docs/3d-models/QA-REPORT.md` for per-part limitations.
 - `ngspice` transient co-simulation is replaced by the deterministic T3 coupled DC/RC power model.
 - See `docs/STATUS.md` for the full milestone matrix and evidence.

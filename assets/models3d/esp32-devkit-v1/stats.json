@@ -1,0 +1,65 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 518828,
+  "objects": 24,
+  "triangles": 16198,
+  "materials": [
+    "Antenna_Copper",
+    "IC_Marking",
+    "LED_Blue",
+    "LED_Red",
+    "Metal_ButtonCap",
+    "Metal_CapCan",
+    "Metal_PinGold",
+    "Metal_PinSilver",
+    "Metal_Shield",
+    "Metal_ShieldInset",
+    "Metal_USB",
+    "PCB_Black",
+    "PCB_Module",
+    "PCB_Trace",
+    "Plastic_Black",
+    "Plastic_CapBase",
+    "Plastic_Header",
+    "Plastic_IC",
+    "SMD_CeramicBody",
+    "SMD_ResistorBody",
+    "Shield_Etching",
+    "Silkscreen_White",
+    "USB_Cavity",
+    "USB_Tongue"
+  ],
+  "bboxMinMm": [
+    -28.48,
+    -14.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.5,
+    14.0,
+    13.0
+  ],
+  "sizeMm": [
+    55.98,
+    28.0,
+    13.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "esp32-devkit-v1",
+  "expectedBboxMm": [
+    55.0,
+    28.0,
+    13.0
+  ],
+  "bboxDiffMm": [
+    0.98,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

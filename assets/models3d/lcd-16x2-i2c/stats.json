@@ -1,0 +1,62 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 520292,
+  "objects": 31,
+  "triangles": 11414,
+  "materials": [
+    "Backpack_BluePCB",
+    "Bezel_BlackMetal",
+    "Brass_Screw",
+    "Chip_Black",
+    "Gold_Pad",
+    "Hole_Dark",
+    "LCD_ActiveBlue",
+    "LCD_BacklightBlue",
+    "LCD_DarkMask",
+    "LCD_DotOff",
+    "LCD_Glass",
+    "LCD_PixelGlow",
+    "LED_Red",
+    "Metal_Silver",
+    "PCB_Green",
+    "PCB_Trace",
+    "Plastic_Black",
+    "Pot_Blue",
+    "SMD_Cap_Tan",
+    "Silkscreen_Grey",
+    "Silkscreen_White"
+  ],
+  "bboxMinMm": [
+    -40.0,
+    -18.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    40.0,
+    18.0,
+    12.0
+  ],
+  "sizeMm": [
+    80.0,
+    36.0,
+    12.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "lcd-16x2-i2c",
+  "expectedBboxMm": [
+    80.0,
+    36.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

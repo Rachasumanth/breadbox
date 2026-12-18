@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 462528,
+  "objects": 70,
+  "triangles": 12167,
+  "materials": [
+    "Bezel_Silver",
+    "FPC_Gold",
+    "FPC_Polyimide",
+    "Glass_Black",
+    "Header_Plastic",
+    "IC_Epoxy_Black",
+    "OLED_Pixel_Cyan",
+    "OLED_Pixel_Dim",
+    "OLED_Pixel_White",
+    "PCB_Blue",
+    "PCB_Trace",
+    "Pin_Silver",
+    "SMD_Cap_Tan",
+    "SMD_Terminal_Silver",
+    "Silkscreen_White"
+  ],
+  "bboxMinMm": [
+    -13.5,
+    -13.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    13.5,
+    14.55,
+    5.75
+  ],
+  "sizeMm": [
+    27.0,
+    28.05,
+    5.75
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "ssd1306-oled-i2c",
+  "expectedBboxMm": [
+    27.0,
+    27.0,
+    4.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    1.05,
+    1.75
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,6 +1,6 @@
 # Breadbox — Milestone Status (M0 → M3)
 
-**Updated:** 18 December 2026 (T3 ngspice + MuJoCo co-simulation, ESP32 QEMU runtime, Tactile Hardware UI overhaul)
+**Updated:** 18 December 2026 (T3 ngspice + MuJoCo co-simulation, ESP32 QEMU runtime, Tactile Hardware UI overhaul, 3D Model Wave 1)
 **Directive:** complete all milestones one after the other, using the Fireworks API project `fw_<redacted>` as the AI backend.
 
 ## Verification summary (all run locally on 18 Dec 2026)
@@ -18,6 +18,26 @@
 | Web build | `npm run build:web` | vite build ok (~2 s) |
 | API + UI | `npm run start:api` | `http://localhost:4311`, 29 parts, 8 templates, runtimes `{avr:true, rp2040:true, esp32Qemu:true}`, Fireworks configured |
 | Live Fireworks agent | `smoke --scenario led-button`, `from-scratch`, `fix-9v`, HTTP `/agent` | all completed, proposals accepted with 0 errors/0 warnings |
+
+---
+
+## 3D Model Wave 1 — ten market IoT components ✅
+
+**Goal:** build real 3D models for the components students can buy in India, one model per sub-agent, with screenshot-driven iteration and manager cross-verification against real parts.
+
+| Deliverable | Status | Evidence |
+|---|---|---|
+| Market component list | Done | `docs/3d-models/iot-components-market.md` — 10 chosen parts with Indian vendor prices/sources + 10 next-wave parts |
+| Manager plan + shared Blender kit | Done | `docs/3d-models/MANAGER-PLAN.md`, `assets/models3d/_lib/blender_kit.py` (mm helpers, materials, holes, text, GLB export, re-import QA renders) |
+| 10 sub-agents, one model each, ≤5 concurrent | Done | Wave 1 A01–A05, Wave 2 A06–A10 after user-requested concurrency cap; all agents confined to their own `assets/models3d/<part-id>/` folder |
+| Models built + iterated from screenshots | Done | `arduino-uno-r3`, `esp32-devkit-v1`, `hc-sr04`, `sg90-servo`, `l298n-module`, `tt-gear-motor`, `ssd1306-oled-i2c`, `lcd-16x2-i2c`, `dht11`, `relay-module-5v` — 160,213 tris, 5,092 KB total, 40 re-imported-GLB QA renders, 10/10 `qa.md` PASS |
+| Manager cross-verification | Done | Contact sheet `assets/models3d/_qa/contact-sheet.png` + per-part views inspected; 3 follow-up fixes: SG90 mirrored top marking, L298N reversed terminal order, TT motor wheel orientation + catalog bbox `[70, 36, 65]` |
+| In-app integration | Done | `Scene3D.tsx` GLTFLoader cache + per-instance cloned materials + primitive fallback; ten catalog `mechanical.model` entries; `npm run models:sync` → 10/10 GLBs in `apps/web/public/models`; verified in headless Chrome across rover, plant waterer, weather, ESP32, line follower, DHT11 blank canvas and mobile 390×844 — all 10 GLBs HTTP 200, zero console errors |
+| Regression | Done | `npm run catalog:validate` ok (29 parts); `npm run typecheck` + `typecheck:web` clean; `npx vitest run` 19 files / 74 tests passed; `npm run build:web` ok |
+| Supporting fix | Done | `packages/verifiers/src/erc.ts` guards board-specific checks when no controller board exists (blank canvas + DHT11 previously 500'd) |
+| Full report | Done | `docs/3d-models/QA-REPORT.md` (per-part real-component comparison, stats, limitations) |
+
+**Honest notes:** models use geometry + Principled materials (no image textures); some header pitches follow Breadbox catalog pin dots instead of physical 2.54 mm; OLED/LCD content is fixed emissive geometry; TT motor visible body is shorter than 70 mm to fit the 65 mm wheel inside the corrected `[70, 36, 65]` envelope; 16×2 LCD backpack sits on the rear top strip for back-view visibility; 19 catalog parts still use primitive fallback.
 
 ---
 
@@ -115,7 +135,7 @@ Rebuilt `apps/web` to the mockups in `UI/` (all 12 images inspected; 7 desktop +
 ### Runtime / product limitations
 5. **ESP32 emulation (QEMU)** — runs real firmware over UART0, but the emulated ESP32 has no Wi-Fi/BT radio (Wi-Fi sketches crash under QEMU; compile/ERC/power still work) and external GPIO peripherals are not bridged to virtual Breadbox devices yet. RP2040 (Pico) emulation is fully in-browser; AVR is instruction-accurate with full device models.
 6. Persistence remains a JSON file (`.data/store.json`); Postgres/Redis were not introduced.
-7. GLB meshes are not bundled — parts render as dimension-accurate primitives; schema supports `mechanical.model`.
+7. Ten Wave-1 parts now use bundled GLB meshes (`apps/web/public/models`); the other 19 parts still render as dimension-accurate primitives. Remaining 3D limitations are listed in `docs/3d-models/QA-REPORT.md`.
 8. ngspice and MuJoCo are host-installed tools (`~/.local/opt/ngspice/bin/ngspice`, `pip install mujoco`); the co-simulation tests skip cleanly if either is missing.
 
 ## Commit history

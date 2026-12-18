@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Part, ProjectDoc } from './types';
 
 const S = 0.1; // 1 three.js unit = 10 mm
@@ -23,6 +24,80 @@ function netColor(doc: ProjectDoc, netId: string): number {
   if (net.kind === 'ground') return 0x59636e;
   if (net.kind === 'power') return 0xe5484d;
   return SIGNAL_PALETTE[hashString(netId) % SIGNAL_PALETTE.length];
+}
+
+const gltfLoader = new GLTFLoader();
+const modelCache = new Map<string, Promise<THREE.Group>>();
+
+/** Load a part GLB once and reuse it for every instance on the workbench. */
+function loadPartModel(url: string): Promise<THREE.Group> {
+  let pending = modelCache.get(url);
+  if (!pending) {
+    pending = new Promise<THREE.Group>((resolve, reject) => {
+      gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, (err) => reject(err));
+    });
+    pending.catch(() => modelCache.delete(url));
+    modelCache.set(url, pending);
+  }
+  return pending;
+}
+
+/** Clone a cached model with per-instance geometry + materials so highlights never leak between parts. */
+function clonePartModel(source: THREE.Object3D): THREE.Group {
+  const clone = source.clone(true) as THREE.Group;
+  clone.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.geometry = mesh.geometry.clone();
+    const sourceMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const clonedMats = sourceMats.map((m) => {
+      const cloned = m.clone();
+      const std = cloned as THREE.MeshStandardMaterial;
+      if (std.emissive) {
+        std.userData.baseEmissive = std.emissive.getHex();
+        std.userData.baseEmissiveIntensity = std.emissiveIntensity ?? 0;
+      }
+      return cloned;
+    });
+    mesh.material = Array.isArray(mesh.material) ? clonedMats : clonedMats[0];
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+  });
+  return clone;
+}
+
+function applyGhostToMaterials(mats: THREE.MeshStandardMaterial[]) {
+  for (const mat of mats) {
+    mat.transparent = true;
+    mat.opacity = 0.6;
+    mat.depthWrite = false;
+    mat.emissive.setHex(0xff5500);
+    mat.emissiveIntensity = 0.45;
+    mat.needsUpdate = true;
+  }
+}
+
+function applySelectionToMaterials(mats: THREE.MeshStandardMaterial[]) {
+  for (const mat of mats) {
+    // Keep self-lit parts (OLED / LCD pixels) in their own colour; highlight everything else.
+    const baseEmissive = mat.userData.baseEmissive as number | undefined;
+    const baseIntensity = (mat.userData.baseEmissiveIntensity as number | undefined) ?? 0;
+    if ((baseEmissive ?? 0) !== 0 || baseIntensity > 0.05) continue;
+    mat.emissive.setHex(0xff5500);
+    mat.emissiveIntensity = 0.32;
+  }
+}
+
+function refreshSelectionBox(h: SceneHandles, componentId: string) {
+  h.selection.traverse((obj) => {
+    const line = obj as THREE.LineSegments;
+    if (line.geometry) line.geometry.dispose();
+    const mat = (line as any).material as THREE.Material | undefined;
+    if (mat) mat.dispose();
+  });
+  h.selection.clear();
+  const target = h.dynamic.children.find((o) => o.userData.componentId === componentId);
+  if (target) h.selection.add(new THREE.BoxHelper(target, 0xff5500));
 }
 
 function toThree(x: number, y: number, z: number): THREE.Vector3 {
@@ -80,7 +155,7 @@ interface SceneHandles {
   dynamic: THREE.Group;
   selection: THREE.Group;
   cadGroup: THREE.Group;
-  materials: Map<string, THREE.MeshStandardMaterial>;
+  materials: Map<string, THREE.MeshStandardMaterial[]>;
   pinDots: Map<string, THREE.Mesh>;
 }
 
@@ -289,7 +364,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
       mesh.position.y = ht / 2;
       mesh.userData.componentId = cid;
       group.add(mesh);
-      h.materials.set(cid, material);
+      h.materials.set(cid, [material]);
 
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(geometry),
@@ -304,6 +379,44 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
       group.add(label);
 
       h.dynamic.add(group);
+
+      // Swap the primitive placeholder for the detailed GLB when the catalog provides one.
+      const modelPath = part.mechanical.model;
+      if (modelPath) {
+        const modelUrl = modelPath.startsWith('/') ? modelPath : `/${modelPath}`;
+        loadPartModel(modelUrl)
+          .then((source) => {
+            // The scene may have been rebuilt while the GLB was loading.
+            if (!h.dynamic.children.includes(group)) return;
+            const model = clonePartModel(source);
+            const modelMats: THREE.MeshStandardMaterial[] = [];
+            model.traverse((obj) => {
+              const m = obj as THREE.Mesh;
+              if (m.isMesh) {
+                m.userData.componentId = cid;
+                const list = Array.isArray(m.material) ? m.material : [m.material];
+                for (const mat of list) {
+                  if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+                    modelMats.push(mat as THREE.MeshStandardMaterial);
+                  }
+                }
+              } else if ((obj as THREE.Line).isLine || (obj as THREE.Points).isPoints) {
+                obj.userData.componentId = cid;
+              }
+            });
+            if (modelMats.length === 0) return;
+            if (ghost) applyGhostToMaterials(modelMats);
+            else if (selectedId === cid) applySelectionToMaterials(modelMats);
+            mesh.visible = false;
+            edges.visible = false;
+            group.add(model);
+            h.materials.set(cid, modelMats);
+            if (selectedId === cid) refreshSelectionBox(h, cid);
+          })
+          .catch(() => {
+            /* Keep the dimension-accurate primitive as a graceful fallback. */
+          });
+      }
     }
 
     // Wires (tubes between pin positions)
@@ -355,16 +468,10 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
 
     // Highlight selected component
     if (selectedId) {
-      const mat = h.materials.get(selectedId);
-      if (mat) {
-        mat.emissive.setHex(0xff5500);
-        mat.emissiveIntensity = 0.32;
-      }
+      const mats = h.materials.get(selectedId);
+      if (mats) applySelectionToMaterials(mats);
       const comp = doc.components[selectedId];
-      if (comp) {
-        const box = new THREE.BoxHelper(h.dynamic.children.find((o) => o.userData.componentId === selectedId) as THREE.Object3D, 0xff5500);
-        h.selection.add(box);
-      }
+      if (comp) refreshSelectionBox(h, selectedId);
       // Show this component's pin dots
       const part = partMap.get(comp?.partId ?? '');
       for (const pin of part?.electrical.pins ?? []) {

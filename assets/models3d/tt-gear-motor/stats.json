@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 505164,
+  "objects": 17,
+  "triangles": 19090,
+  "materials": [
+    "Brass Terminal",
+    "Bushing Brass",
+    "Connector White Nylon",
+    "Gearbox Seam",
+    "Gearbox Yellow",
+    "Gearbox Yellow Shade",
+    "Marking Ink",
+    "Motor Can Steel",
+    "Motor Cap Steel",
+    "Motor End Cap Dark",
+    "Rubber Tread",
+    "Screw Silver",
+    "Steel Axle",
+    "Tyre Rubber Black",
+    "Wheel White Plastic",
+    "Wire Black",
+    "Wire Red"
+  ],
+  "bboxMinMm": [
+    -35.0,
+    -18.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    35.0,
+    18.0,
+    65.0
+  ],
+  "sizeMm": [
+    70.0,
+    36.0,
+    65.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/front.png",
+    "shots/top.png",
+    "shots/back.png"
+  ],
+  "partId": "tt-gear-motor",
+  "expectedBboxMm": [
+    70.0,
+    36.0,
+    65.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}
