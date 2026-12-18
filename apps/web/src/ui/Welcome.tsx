@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { Part } from '../types';
 import { Icon, type IconName } from './icons';
-import { PartGlyph, TemplateArt, type TemplateArtKind } from './glyphs';
+import { PartThumb, TemplateArt, type TemplateArtKind } from './glyphs';
 import { Spinner } from './controls';
 import { useIsMobile } from './hooks';
 import { categoryIcon, categoryLabel, matchesCategory, partSpec, shortPartName, timeAgo } from './helpers';
@@ -342,7 +342,7 @@ export function Welcome({
           <div className="wl-parts">
             {filteredRail.slice(0, 8).map((p) => (
               <button key={p.id} type="button" className="wl-part" onClick={() => onStartWithPart(p.id)} title={`Start a blank canvas with ${p.name}`}>
-                <PartGlyph partId={p.id} color={p.shape?.color} size={72} />
+                <PartThumb partId={p.id} color={p.shape?.color} size={72} />
                 <span className="wl-part-text">
                   <b>{shortPartName(p)}</b>
                   <em className="mono">{partSpec(p)}</em>

@@ -1,7 +1,7 @@
 import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
 import type { Part, ProjectDoc } from '../types';
 import { Icon } from './icons';
-import { PartGlyph } from './glyphs';
+import { PartThumb } from './glyphs';
 import { Kbd } from './controls';
 import {
   CATEGORY_FILTERS,
@@ -113,7 +113,7 @@ export function PartsLibraryContent({
             }}
           >
             <span className="part-tile-art">
-              <PartGlyph partId={p.id} color={p.shape?.color} size={88} />
+              <PartThumb partId={p.id} color={p.shape?.color} size={88} />
             </span>
             <span className="part-tile-name">{p.name.replace(/\s*\(.*\)\s*$/, '')}</span>
             <span className="part-tile-spec mono">{partSpec(p)}</span>

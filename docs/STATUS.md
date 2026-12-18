@@ -21,6 +21,10 @@
 
 ---
 
+## Parts showcase — real component images ✅
+
+Replaced the vector part glyphs in the Parts library and Welcome starter list with 100 real component images (`apps/web/public/parts/*.webp`, 666 KB total). 90 were generated with the local `agy` CLI image generator (single photos + 3×3/4×4 product-photo grids split into cells); the 10 simplest passives/mechanical parts use the project's own GLB iso renders. `PartThumb` renders the WebP with automatic SVG glyph fallback. Prompts/manifest/contact sheet in `assets/parts-images/`; rebuild script `scripts/parts-images-build.py`; screenshot `docs/3d-models/screenshots/app-parts-real-images.png`. Playwright: 100/100 thumbnails HTTP 200, zero fallback glyphs, zero console errors.
+
 ## 3D Model Wave 2 — 100 working IoT components ✅
 
 **Goal:** grow Breadbox from 29 to **100** IoT components ranked from global usage research, and make the 3D models **working** (simulation-bound digital twins) instead of static props — built by **5 sub-agents in parallel at a time**.

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 const INK = '#1A1A1A';
 const INK2 = '#4B4B46';
@@ -387,6 +387,23 @@ export function PartGlyph({ partId, color, size = 92 }: { partId: string; color?
     <svg className="part-glyph" width={size} height={(size * 88) / 120} viewBox="0 0 120 88" aria-hidden="true">
       {art(partId, color ?? '#7d8fa3')}
     </svg>
+  );
+}
+
+/** Real component photo/diagram thumbnail (apps/web/public/parts/<id>.webp), with vector glyph fallback. */
+export function PartThumb({ partId, color, size = 88 }: { partId: string; color?: string; size?: number }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <PartGlyph partId={partId} color={color} size={size} />;
+  return (
+    <img
+      className="part-thumb"
+      src={`/parts/${partId}.webp`}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable={false}
+      onError={() => setFailed(true)}
+    />
   );
 }
 

@@ -1760,8 +1760,8 @@ a {
   background: #fff;
   border: 1px solid var(--border);
   border-radius: 9px;
-  padding: 7px 5px 7px;
-  min-height: 112px;
+  padding: 8px 6px 8px;
+  min-height: 126px;
   transition: border-color 0.12s, background 0.12s;
 }
 .part-tile:hover {
@@ -1775,13 +1775,29 @@ a {
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 54px;
+  height: 68px;
   width: 100%;
 }
 .part-glyph {
   display: block;
   max-width: 100%;
   height: auto;
+}
+.part-thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.wl-part .part-thumb {
+  flex: 0 0 auto;
+  max-width: 80px;
+  max-height: 56px;
 }
 .part-tile-name {
   font-size: 11px;

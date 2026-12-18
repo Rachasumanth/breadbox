@@ -1,0 +1,702 @@
+{
+  "arduino-uno-r3": {
+    "index": 1,
+    "name": "Arduino Uno R3",
+    "category": "board",
+    "description": "classic Arduino Uno R3 microcontroller board, teal-blue PCB, long black DIP ATmega328P chip in socket, silver USB-B port and black barrel power jack on the left edge, black female pin headers along top and bottom edges, reset button, gold pads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: classic Arduino Uno R3 microcontroller board, teal-blue PCB, long black DIP ATmega328P chip in socket, silver USB-B port and black barrel power jack on the left edge, black female pin headers along top and bottom edges, reset button, gold pads."
+  },
+  "arduino-nano-v3": {
+    "index": 2,
+    "name": "Arduino Nano V3",
+    "category": "board",
+    "description": "compact Arduino Nano V3 board, blue PCB with two parallel rows of black male header pins pointing down, small ATmega328P chip, mini-USB port at one end, tiny reset button and LEDs, three-quarter view",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: compact Arduino Nano V3 board, blue PCB with two parallel rows of black male header pins pointing down, small ATmega328P chip, mini-USB port at one end, tiny reset button and LEDs, three-quarter view."
+  },
+  "esp32-devkit-v1": {
+    "index": 3,
+    "name": "ESP32 DevKit V1 (30-pin)",
+    "category": "board",
+    "description": "ESP32 DevKit V1 30-pin development board, black PCB with two rows of black male header pins, silver metal ESP-WROOM-32 RF shield module with PCB trace antenna at the top, micro-USB port at bottom, two small tactile buttons",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: ESP32 DevKit V1 30-pin development board, black PCB with two rows of black male header pins, silver metal ESP-WROOM-32 RF shield module with PCB trace antenna at the top, micro-USB port at bottom, two small tactile buttons."
+  },
+  "raspberry-pi-pico": {
+    "index": 4,
+    "name": "Raspberry Pi Pico (RP2040)",
+    "category": "board",
+    "description": "Raspberry Pi Pico microcontroller board, dark green-black PCB with castle-notched edges, silver RP2040 chip in the center, white BOOTSEL button and micro-USB port at one end, rows of gold castellation holes along both long edges",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: Raspberry Pi Pico microcontroller board, dark green-black PCB with castle-notched edges, silver RP2040 chip in the center, white BOOTSEL button and micro-USB port at one end, rows of gold castellation holes along both long edges."
+  },
+  "sg90-servo": {
+    "index": 5,
+    "name": "SG90 Micro Servo",
+    "category": "actuator",
+    "description": "SG90 9g micro servo motor, translucent blue plastic rectangular servo body with mounting tabs, white plastic servo horn arm on top, 3-wire brown-red-orange ribbon cable with black 3-pin connector",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: SG90 9g micro servo motor, translucent blue plastic rectangular servo body with mounting tabs, white plastic servo horn arm on top, 3-wire brown-red-orange ribbon cable with black 3-pin connector."
+  },
+  "tt-gear-motor": {
+    "index": 6,
+    "name": "TT Yellow Gear Motor (with wheel)",
+    "category": "actuator",
+    "description": "TT yellow gear motor with wheel attached, yellow plastic gearbox, round black rubber tire wheel on a yellow hub mounted on the output shaft, small silver DC motor can at the rear with two copper terminals",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: TT yellow gear motor with wheel attached, yellow plastic gearbox, round black rubber tire wheel on a yellow hub mounted on the output shaft, small silver DC motor can at the rear with two copper terminals."
+  },
+  "l298n-module": {
+    "index": 7,
+    "name": "L298N Motor Driver Module",
+    "category": "driver",
+    "description": "L298N dual H-bridge motor driver module, red PCB, large black multi-pin heatsink standing on the board, green 3-position screw terminal blocks, black jumper caps, rows of pin headers and four diodes",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: L298N dual H-bridge motor driver module, red PCB, large black multi-pin heatsink standing on the board, green 3-position screw terminal blocks, black jumper caps, rows of pin headers and four diodes."
+  },
+  "tb6612fng-module": {
+    "index": 8,
+    "name": "TB6612FNG Motor Driver Module",
+    "category": "driver",
+    "description": "TB6612FNG dual motor driver breakout board, small purple PCB with a black square TB6612FNG chip, two rows of black pin headers, tiny filter capacitors",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: TB6612FNG dual motor driver breakout board, small purple PCB with a black square TB6612FNG chip, two rows of black pin headers, tiny filter capacitors."
+  },
+  "relay-module-5v": {
+    "index": 9,
+    "name": "5V Relay Module (1-channel)",
+    "category": "actuator",
+    "description": "5V one-channel relay module, blue PCB with a large blue rectangular relay cube, green 3-position screw terminal block, 3-pin male header, small resistor, transistor and LED",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 5V one-channel relay module, blue PCB with a large blue rectangular relay cube, green 3-position screw terminal block, 3-pin male header, small resistor, transistor and LED."
+  },
+  "piezo-buzzer": {
+    "index": 10,
+    "name": "Piezo Buzzer",
+    "category": "actuator",
+    "description": "black round piezo buzzer, cylindrical black plastic case with a small central sound hole on top and two metal pin leads underneath",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: black round piezo buzzer, cylindrical black plastic case with a small central sound hole on top and two metal pin leads underneath."
+  },
+  "pump-5v-mini": {
+    "index": 11,
+    "name": "Mini Submersible Pump (5V)",
+    "category": "actuator",
+    "description": "mini 5V submersible water pump, small silver-grey cylindrical plastic pump with a round intake grille, short red and black wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: mini 5V submersible water pump, small silver-grey cylindrical plastic pump with a round intake grille, short red and black wire leads."
+  },
+  "hc-sr04": {
+    "index": 12,
+    "name": "HC-SR04 Ultrasonic Sensor",
+    "category": "sensor",
+    "description": "HC-SR04 ultrasonic distance sensor, blue PCB with two large silver metal cylindrical ultrasonic transducers side by side like eyes, small silver crystal oscillator and a 4-pin male header at the bottom edge",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: HC-SR04 ultrasonic distance sensor, blue PCB with two large silver metal cylindrical ultrasonic transducers side by side like eyes, small silver crystal oscillator and a 4-pin male header at the bottom edge."
+  },
+  "ir-line-sensor": {
+    "index": 13,
+    "name": "IR Line Tracking Sensor (TCRT5000)",
+    "category": "sensor",
+    "description": "TCRT5000 IR line tracking sensor module, small blue PCB with two IR emitter and detector components protruding at the front edge, blue potentiometer, comparator chip and 3-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: TCRT5000 IR line tracking sensor module, small blue PCB with two IR emitter and detector components protruding at the front edge, blue potentiometer, comparator chip and 3-pin header."
+  },
+  "dht11": {
+    "index": 14,
+    "name": "DHT11 Temperature & Humidity Sensor",
+    "category": "sensor",
+    "description": "DHT11 temperature humidity sensor, blue perforated plastic rectangular grid housing with four metal pin legs at the bottom and small grille vents on the front",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: DHT11 temperature humidity sensor, blue perforated plastic rectangular grid housing with four metal pin legs at the bottom and small grille vents on the front."
+  },
+  "dht22": {
+    "index": 15,
+    "name": "DHT22 / AM2302 Temperature & Humidity Sensor",
+    "category": "sensor",
+    "description": "DHT22 AM2302 temperature humidity sensor, white plastic perforated rectangular grid housing with small grille vents and three metal pin legs at the bottom",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: DHT22 AM2302 temperature humidity sensor, white plastic perforated rectangular grid housing with small grille vents and three metal pin legs at the bottom."
+  },
+  "soil-moisture-sensor": {
+    "index": 16,
+    "name": "Soil Moisture Sensor Module",
+    "category": "sensor",
+    "description": "soil moisture sensor kit: a blue PCB with two long pointed metallic prongs like a fork probe and a small blue comparator module with blue potentiometer and 4-pin header, connected by jumper wires",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: soil moisture sensor kit: a blue PCB with two long pointed metallic prongs like a fork probe and a small blue comparator module with blue potentiometer and 4-pin header, connected by jumper wires."
+  },
+  "ldr-module": {
+    "index": 17,
+    "name": "LDR Light Sensor Module",
+    "category": "sensor",
+    "description": "LDR light sensor module, small blue PCB with a round glass photoresistor disc showing a wavy red-brown serpentine pattern on top, blue potentiometer, small comparator chip and 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: LDR light sensor module, small blue PCB with a round glass photoresistor disc showing a wavy red-brown serpentine pattern on top, blue potentiometer, small comparator chip and 4-pin header."
+  },
+  "push-button": {
+    "index": 18,
+    "name": "Push Button (tactile)",
+    "category": "sensor",
+    "description": "tactile push button module, small blue PCB with a square black tactile switch with a round black button cap, two mounting holes and a 2-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: tactile push button module, small blue PCB with a square black tactile switch with a round black button cap, two mounting holes and a 2-pin header."
+  },
+  "ssd1306-oled-i2c": {
+    "index": 19,
+    "name": "0.96\" OLED Display (SSD1306, I2C)",
+    "category": "display",
+    "description": "0.96 inch SSD1306 OLED display module, small blue PCB with a dark rectangular glass screen showing a faint blue glow, 4-pin male header at the top and four mounting holes",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 0.96 inch SSD1306 OLED display module, small blue PCB with a dark rectangular glass screen showing a faint blue glow, 4-pin male header at the top and four mounting holes."
+  },
+  "lcd-16x2-i2c": {
+    "index": 20,
+    "name": "16\u00d72 LCD with I2C Backpack",
+    "category": "display",
+    "description": "16x2 character LCD module with I2C backpack, green-blue LCD screen in a metal bezel showing two rows of sixteen blank character boxes, black PCF8574 I2C backpack PCB behind with a 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 16x2 character LCD module with I2C backpack, green-blue LCD screen in a metal bezel showing two rows of sixteen blank character boxes, black PCF8574 I2C backpack PCB behind with a 4-pin header."
+  },
+  "led-5mm": {
+    "index": 21,
+    "name": "LED 5mm (Red)",
+    "category": "display",
+    "description": "single 5mm red LED, transparent red epoxy dome lens with two long silver metal leads, anode longer than cathode",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: single 5mm red LED, transparent red epoxy dome lens with two long silver metal leads, anode longer than cathode."
+  },
+  "resistor-220": {
+    "index": 22,
+    "name": "Resistor 220\u03a9 (1/4W)",
+    "category": "passive",
+    "description": "single axial through-hole resistor, beige tan cylindrical body with red-red-brown-gold color bands and two long silver wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: single axial through-hole resistor, beige tan cylindrical body with red-red-brown-gold color bands and two long silver wire leads."
+  },
+  "capacitor-470uf": {
+    "index": 23,
+    "name": "Electrolytic Capacitor 470\u00b5F 16V",
+    "category": "passive",
+    "description": "electrolytic capacitor 470uF 16V, black cylindrical aluminum can with a silver top and a light polarity stripe, two radial wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: electrolytic capacitor 470uF 16V, black cylindrical aluminum can with a silver top and a light polarity stripe, two radial wire leads."
+  },
+  "battery-9v-pp3": {
+    "index": 24,
+    "name": "9V PP3 Battery + Clip",
+    "category": "power",
+    "description": "9V PP3 battery with snap connector clip, rectangular black and copper battery with two terminals and a black snap-on clip with red and black wires",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 9V PP3 battery with snap connector clip, rectangular black and copper battery with two terminals and a black snap-on clip with red and black wires."
+  },
+  "battery-2s-18650": {
+    "index": 25,
+    "name": "2S 18650 Li-ion Pack (7.4V) with Holder",
+    "category": "power",
+    "description": "2S 18650 Li-ion battery pack in a black plastic holder, two blue cylindrical 18650 cells side by side, red and black wires with a small JST connector",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 2S 18650 Li-ion battery pack in a black plastic holder, two blue cylindrical 18650 cells side by side, red and black wires with a small JST connector."
+  },
+  "battery-4xaa": {
+    "index": 26,
+    "name": "4\u00d7AA Battery Holder (6V)",
+    "category": "power",
+    "description": "4xAA battery holder, black plastic rectangular case with four AA batteries visible in a row, red and black wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 4xAA battery holder, black plastic rectangular case with four AA batteries visible in a row, red and black wire leads."
+  },
+  "usb-power-5v": {
+    "index": 27,
+    "name": "USB 5V Power Source",
+    "category": "power",
+    "description": "compact white USB 5V wall power adapter cube with a USB-A port and a white USB cable plugged in",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: compact white USB 5V wall power adapter cube with a USB-A port and a white USB cable plugged in."
+  },
+  "mini-breadboard": {
+    "index": 28,
+    "name": "Mini Breadboard (400 tie-point)",
+    "category": "mechanical",
+    "description": "mini solderless breadboard, white plastic rectangular breadboard with a grid of tie-point holes and red and blue power rail lines",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: mini solderless breadboard, white plastic rectangular breadboard with a grid of tie-point holes and red and blue power rail lines."
+  },
+  "caster-wheel": {
+    "index": 29,
+    "name": "Caster Wheel / Ball Caster",
+    "category": "mechanical",
+    "description": "small ball caster wheel, round black and silver mount with a shiny steel ball bearing inside",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: small ball caster wheel, round black and silver mount with a shiny steel ball bearing inside."
+  },
+  "esp8266-nodemcu-v3": {
+    "index": 30,
+    "name": "NodeMCU ESP8266 V3",
+    "category": "board",
+    "description": "NodeMCU ESP8266 V3 board, black PCB with a silver ESP-12E module and PCB trace antenna at the top, micro-USB port at the bottom, two rows of black male headers, small flash and reset buttons",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: NodeMCU ESP8266 V3 board, black PCB with a silver ESP-12E module and PCB trace antenna at the top, micro-USB port at the bottom, two rows of black male headers, small flash and reset buttons."
+  },
+  "raspberry-pi-5": {
+    "index": 31,
+    "name": "Raspberry Pi 5",
+    "category": "board",
+    "description": "Raspberry Pi 5 single-board computer, green PCB with a large silver Broadcom chip, 40-pin GPIO header, two micro-HDMI ports, USB-C power port, blue USB 3 ports, black USB 2 ports, Gigabit Ethernet jack and a small fan header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: Raspberry Pi 5 single-board computer, green PCB with a large silver Broadcom chip, 40-pin GPIO header, two micro-HDMI ports, USB-C power port, blue USB 3 ports, black USB 2 ports, Gigabit Ethernet jack and a small fan header."
+  },
+  "arduino-mega-2560": {
+    "index": 32,
+    "name": "Arduino Mega 2560 R3",
+    "category": "board",
+    "description": "Arduino Mega 2560 R3 board, large blue PCB with a long black ATmega2560 chip, silver USB-B port, black barrel power jack, many black female pin headers along the edges with a double row of pins",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: Arduino Mega 2560 R3 board, large blue PCB with a long black ATmega2560 chip, silver USB-B port, black barrel power jack, many black female pin headers along the edges with a double row of pins."
+  },
+  "raspberry-pi-4-model-b": {
+    "index": 33,
+    "name": "Raspberry Pi 4 Model B",
+    "category": "board",
+    "description": "Raspberry Pi 4 Model B single-board computer, green PCB with silver USB-C power port, two micro-HDMI ports, two blue USB 3 ports and two black USB 2 ports, Gigabit Ethernet jack and a 40-pin GPIO header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: Raspberry Pi 4 Model B single-board computer, green PCB with silver USB-C power port, two micro-HDMI ports, two blue USB 3 ports and two black USB 2 ports, Gigabit Ethernet jack and a 40-pin GPIO header."
+  },
+  "arduino-uno-r4-wifi": {
+    "index": 34,
+    "name": "Arduino Uno R4 WiFi",
+    "category": "board",
+    "description": "Arduino Uno R4 WiFi board, bright blue PCB with a 12x8 red LED matrix on the board, silver ESP32-S3 module, USB-C port, black barrel jack and black female pin headers along the edges",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: Arduino Uno R4 WiFi board, bright blue PCB with a 12x8 red LED matrix on the board, silver ESP32-S3 module, USB-C port, black barrel jack and black female pin headers along the edges."
+  },
+  "esp32-cam": {
+    "index": 35,
+    "name": "ESP32-CAM (OV2640)",
+    "category": "board",
+    "description": "ESP32-CAM board, small black PCB with a silver ESP32-S module, black OV2640 camera module with a round glass lens on the front, microSD card slot, 4-pin header and a red LED",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: ESP32-CAM board, small black PCB with a silver ESP32-S module, black OV2640 camera module with a round glass lens on the front, microSD card slot, 4-pin header and a red LED."
+  },
+  "esp32-s3-devkitc-1": {
+    "index": 36,
+    "name": "ESP32-S3 DevKitC-1",
+    "category": "board",
+    "description": "ESP32-S3 DevKitC-1 board, black PCB with a silver ESP32-S3-WROOM-1 module and PCB trace antenna, two rows of black male headers, two USB-C ports, RGB LED and small buttons",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: ESP32-S3 DevKitC-1 board, black PCB with a silver ESP32-S3-WROOM-1 module and PCB trace antenna, two rows of black male headers, two USB-C ports, RGB LED and small buttons."
+  },
+  "mpu6050-imu": {
+    "index": 37,
+    "name": "MPU6050 6-Axis IMU (GY-521)",
+    "category": "sensor",
+    "description": "MPU6050 GY-521 module, small blue PCB with a black square MPU6050 chip, 8-pin header and small voltage regulator",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: MPU6050 GY-521 module, small blue PCB with a black square MPU6050 chip, 8-pin header and small voltage regulator."
+  },
+  "hc-sr501-pir": {
+    "index": 38,
+    "name": "HC-SR501 PIR Motion Sensor",
+    "category": "sensor",
+    "description": "HC-SR501 PIR motion sensor, green PCB with a white hemispherical Fresnel lens dome on the front, two orange potentiometers and a 3-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: HC-SR501 PIR motion sensor, green PCB with a white hemispherical Fresnel lens dome on the front, two orange potentiometers and a 3-pin header."
+  },
+  "bmp280-barometer": {
+    "index": 39,
+    "name": "BMP280 Barometric Pressure Sensor",
+    "category": "sensor",
+    "description": "BMP280 barometric pressure sensor module, small purple PCB with a silver metal sensor package with a tiny hole, 4-pin header and tiny passives",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: BMP280 barometric pressure sensor module, small purple PCB with a silver metal sensor package with a tiny hole, 4-pin header and tiny passives."
+  },
+  "bme280-environmental": {
+    "index": 40,
+    "name": "BME280 Temp / Humidity / Pressure",
+    "category": "sensor",
+    "description": "BME280 3-in-1 environmental sensor module, small purple PCB with a silver metal sensor package with a tiny hole, 4-pin header and tiny passives",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: BME280 3-in-1 environmental sensor module, small purple PCB with a silver metal sensor package with a tiny hole, 4-pin header and tiny passives."
+  },
+  "rc522-rfid": {
+    "index": 41,
+    "name": "RC522 RFID Reader 13.56 MHz",
+    "category": "sensor",
+    "description": "RC522 RFID reader module, blue PCB with a black reader chip and 8-pin header, shown with a blank white RFID card and a blue key fob beside it",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: RC522 RFID reader module, blue PCB with a black reader chip and 8-pin header, shown with a blank white RFID card and a blue key fob beside it."
+  },
+  "ds18b20-temperature": {
+    "index": 42,
+    "name": "DS18B20 Waterproof Temperature Probe",
+    "category": "sensor",
+    "description": "DS18B20 waterproof temperature probe, stainless steel cylindrical probe with a black heat-shrink section and a three-wire cable, plus a small blue breakout board",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: DS18B20 waterproof temperature probe, stainless steel cylindrical probe with a black heat-shrink section and a three-wire cable, plus a small blue breakout board."
+  },
+  "neo-6m-gps": {
+    "index": 43,
+    "name": "NEO-6M GPS Module",
+    "category": "sensor",
+    "description": "NEO-6M GPS module, blue PCB with a square ceramic patch antenna on top, silver u-blox receiver module, 4-pin header and a small coin cell battery",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: NEO-6M GPS module, blue PCB with a square ceramic patch antenna on top, silver u-blox receiver module, 4-pin header and a small coin cell battery."
+  },
+  "mq-2-gas": {
+    "index": 44,
+    "name": "MQ-2 Gas & Smoke Sensor",
+    "category": "sensor",
+    "description": "MQ-2 gas sensor module, blue PCB with a round silver metal mesh cylindrical gas sensor cap on top, blue potentiometer, comparator chip and 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: MQ-2 gas sensor module, blue PCB with a round silver metal mesh cylindrical gas sensor cap on top, blue potentiometer, comparator chip and 4-pin header."
+  },
+  "ttp223-touch": {
+    "index": 45,
+    "name": "TTP223 Capacitive Touch Module",
+    "category": "sensor",
+    "description": "TTP223 capacitive touch sensor module, tiny blue PCB with a rectangular gold touch pad area and a 3-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: TTP223 capacitive touch sensor module, tiny blue PCB with a rectangular gold touch pad area and a 3-pin header."
+  },
+  "ir-obstacle-sensor": {
+    "index": 46,
+    "name": "IR Obstacle Avoidance Sensor",
+    "category": "sensor",
+    "description": "IR obstacle avoidance sensor module, small blue PCB with two IR emitter and detector LEDs at the front edge, blue potentiometer, comparator chip and 3-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: IR obstacle avoidance sensor module, small blue PCB with two IR emitter and detector LEDs at the front edge, blue potentiometer, comparator chip and 3-pin header."
+  },
+  "flame-sensor": {
+    "index": 47,
+    "name": "Flame Sensor Module",
+    "category": "sensor",
+    "description": "flame sensor module, small blue PCB with a black IR receiver phototransistor bulb at the front edge, blue potentiometer, comparator chip and 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: flame sensor module, small blue PCB with a black IR receiver phototransistor bulb at the front edge, blue potentiometer, comparator chip and 4-pin header."
+  },
+  "sound-sensor-ky038": {
+    "index": 48,
+    "name": "Sound Sensor KY-038",
+    "category": "sensor",
+    "description": "KY-038 sound sensor module, small blue PCB with a silver cylindrical electret microphone capsule, blue potentiometer, comparator chip and 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: KY-038 sound sensor module, small blue PCB with a silver cylindrical electret microphone capsule, blue potentiometer, comparator chip and 4-pin header."
+  },
+  "rotary-encoder-module": {
+    "index": 49,
+    "name": "KY-040 Rotary Encoder Module",
+    "category": "sensor",
+    "description": "KY-040 rotary encoder module, small blue PCB with a metal rotary encoder shaft with threaded bushing and push switch, 5-pin header and small pull-up resistors",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: KY-040 rotary encoder module, small blue PCB with a metal rotary encoder shaft with threaded bushing and push switch, 5-pin header and small pull-up resistors."
+  },
+  "joystick-module": {
+    "index": 50,
+    "name": "KY-023 2-Axis Joystick Module",
+    "category": "sensor",
+    "description": "KY-023 2-axis joystick module, small blue PCB with a black thumbstick joystick with a round cap on a gimbal and a 5-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: KY-023 2-axis joystick module, small blue PCB with a black thumbstick joystick with a round cap on a gimbal and a 5-pin header."
+  },
+  "potentiometer-10k": {
+    "index": 51,
+    "name": "10k Potentiometer with Knob",
+    "category": "passive",
+    "description": "10k rotary potentiometer with a black plastic knob, round metal body, threaded bushing and three metal pin terminals",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 10k rotary potentiometer with a black plastic knob, round metal body, threaded bushing and three metal pin terminals."
+  },
+  "bh1750-light": {
+    "index": 52,
+    "name": "BH1750 Digital Light Sensor",
+    "category": "sensor",
+    "description": "BH1750 light sensor module, small purple PCB with a tiny black sensor chip with a clear window and a 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: BH1750 light sensor module, small purple PCB with a tiny black sensor chip with a clear window and a 4-pin header."
+  },
+  "vl53l0x-tof": {
+    "index": 53,
+    "name": "VL53L0X Time-of-Flight Distance Sensor",
+    "category": "sensor",
+    "description": "VL53L0X time-of-flight distance sensor module, tiny blue PCB with a silver metal optical sensor module with two tiny lenses and a 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: VL53L0X time-of-flight distance sensor module, tiny blue PCB with a silver metal optical sensor module with two tiny lenses and a 4-pin header."
+  },
+  "hx711-load-cell": {
+    "index": 54,
+    "name": "HX711 + 5kg Load Cell Kit",
+    "category": "sensor",
+    "description": "HX711 load cell kit: a small red HX711 amplifier PCB with a black chip and pin headers, together with a silver aluminum bar load cell with mounting holes at both ends and thin white strain-gauge wires",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: HX711 load cell kit: a small red HX711 amplifier PCB with a black chip and pin headers, together with a silver aluminum bar load cell with mounting holes at both ends and thin white strain-gauge wires."
+  },
+  "acs712-current": {
+    "index": 55,
+    "name": "ACS712 20A Current Sensor",
+    "category": "sensor",
+    "description": "ACS712 current sensor module, blue PCB with a black ACS712 IC and green 2-position screw terminal blocks at both ends, plus a 3-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: ACS712 current sensor module, blue PCB with a black ACS712 IC and green 2-position screw terminal blocks at both ends, plus a 3-pin header."
+  },
+  "water-level-sensor": {
+    "index": 56,
+    "name": "Water Level Sensor Module",
+    "category": "sensor",
+    "description": "water level sensor module, blue PCB with a comb-like sensing area of exposed parallel gold conductive traces and a 3-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: water level sensor module, blue PCB with a comb-like sensing area of exposed parallel gold conductive traces and a 3-pin header."
+  },
+  "lm35-temperature": {
+    "index": 57,
+    "name": "LM35 Analog Temperature Sensor",
+    "category": "sensor",
+    "description": "LM35 temperature sensor, small black plastic TO-92 package with a flat front face and three long silver metal leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: LM35 temperature sensor, small black plastic TO-92 package with a flat front face and three long silver metal leads."
+  },
+  "mq-135-air-quality": {
+    "index": 58,
+    "name": "MQ-135 Air Quality Sensor",
+    "category": "sensor",
+    "description": "MQ-135 air quality sensor module, blue PCB with a round silver metal mesh gas sensor cap, blue potentiometer, comparator chip and 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: MQ-135 air quality sensor module, blue PCB with a round silver metal mesh gas sensor cap, blue potentiometer, comparator chip and 4-pin header."
+  },
+  "hall-sensor-a3144": {
+    "index": 59,
+    "name": "A3144 Hall Effect Sensor Module",
+    "category": "sensor",
+    "description": "A3144 hall effect sensor module, small blue PCB with a tiny black three-pin hall sensor element and a 3-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: A3144 hall effect sensor module, small blue PCB with a tiny black three-pin hall sensor element and a 3-pin header."
+  },
+  "pulse-heart-sensor": {
+    "index": 60,
+    "name": "MAX30102 Pulse / Heart-Rate Sensor",
+    "category": "sensor",
+    "description": "MAX30102 pulse oximeter sensor module, small purple PCB with a black rectangular optical sensor window showing tiny red and IR LED dots and an 8-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: MAX30102 pulse oximeter sensor module, small purple PCB with a black rectangular optical sensor window showing tiny red and IR LED dots and an 8-pin header."
+  },
+  "fingerprint-r503": {
+    "index": 61,
+    "name": "R503 Fingerprint Sensor Module",
+    "category": "sensor",
+    "description": "R503 capacitive fingerprint sensor module, round black sensor with a metallic bezel and a circular sensing window, with a multi-wire cable connector",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: R503 capacitive fingerprint sensor module, round black sensor with a metallic bezel and a circular sensing window, with a multi-wire cable connector."
+  },
+  "mg996r-servo": {
+    "index": 62,
+    "name": "MG996R Metal-Gear Servo",
+    "category": "actuator",
+    "description": "MG996R high-torque metal gear servo, black plastic rectangular servo body with mounting tabs, silver metal output shaft with a round black servo horn and a 3-wire brown-red-orange cable",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: MG996R high-torque metal gear servo, black plastic rectangular servo body with mounting tabs, silver metal output shaft with a round black servo horn and a 3-wire brown-red-orange cable."
+  },
+  "ws2812b-led-strip": {
+    "index": 63,
+    "name": "WS2812B Addressable RGB Strip",
+    "category": "display",
+    "description": "WS2812B addressable RGB LED strip, short flexible black PCB strip with eight square RGB LED packages in a row and three colored wires at one end",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: WS2812B addressable RGB LED strip, short flexible black PCB strip with eight square RGB LED packages in a row and three colored wires at one end."
+  },
+  "rgb-led-module": {
+    "index": 64,
+    "name": "RGB LED Module",
+    "category": "display",
+    "description": "RGB LED module, small blue PCB with one clear 5mm four-leg RGB LED and three current-limiting resistors and a 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: RGB LED module, small blue PCB with one clear 5mm four-leg RGB LED and three current-limiting resistors and a 4-pin header."
+  },
+  "active-buzzer-5v": {
+    "index": 65,
+    "name": "5V Active Buzzer",
+    "category": "actuator",
+    "description": "5V active buzzer module, small blue PCB with a black cylindrical buzzer, a small transistor and a 3-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 5V active buzzer module, small blue PCB with a black cylindrical buzzer, a small transistor and a 3-pin header."
+  },
+  "28byj-48-stepper": {
+    "index": 66,
+    "name": "28BYJ-48 Geared Stepper Motor",
+    "category": "actuator",
+    "description": "28BYJ-48 geared stepper motor, small round silver metal cylindrical motor with blue plastic end caps, brass mounting tabs and a white five-wire cable with a 5-pin connector",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 28BYJ-48 geared stepper motor, small round silver metal cylindrical motor with blue plastic end caps, brass mounting tabs and a white five-wire cable with a 5-pin connector."
+  },
+  "nema17-stepper": {
+    "index": 67,
+    "name": "NEMA 17 Stepper Motor",
+    "category": "actuator",
+    "description": "NEMA 17 stepper motor, black square metal frame with four mounting holes, round silver front flange, central steel shaft and a four-wire cable connector",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: NEMA 17 stepper motor, black square metal frame with four mounting holes, round silver front flange, central steel shaft and a four-wire cable connector."
+  },
+  "solenoid-lock-12v": {
+    "index": 68,
+    "name": "12V Solenoid Cabinet Lock",
+    "category": "actuator",
+    "description": "12V solenoid cabinet lock, rectangular silver metal lock body with black plastic housing, a metal latch bolt and red and black wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 12V solenoid cabinet lock, rectangular silver metal lock body with black plastic housing, a metal latch bolt and red and black wire leads."
+  },
+  "uln2003-stepper-driver": {
+    "index": 69,
+    "name": "ULN2003 Stepper Driver Board",
+    "category": "driver",
+    "description": "ULN2003 stepper driver board, small blue PCB with a black 16-pin ULN2003 chip, white 5-pin JST connector, four input pins and small LEDs",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: ULN2003 stepper driver board, small blue PCB with a black 16-pin ULN2003 chip, white 5-pin JST connector, four input pins and small LEDs."
+  },
+  "drv8833-motor-driver": {
+    "index": 70,
+    "name": "DRV8833 Dual Motor Driver",
+    "category": "driver",
+    "description": "DRV8833 dual motor driver module, tiny purple PCB with a black DRV8833 chip and two rows of 6-pin headers and small capacitors",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: DRV8833 dual motor driver module, tiny purple PCB with a black DRV8833 chip and two rows of 6-pin headers and small capacitors."
+  },
+  "l9110s-motor-driver": {
+    "index": 71,
+    "name": "L9110S Dual Motor Driver",
+    "category": "driver",
+    "description": "L9110S dual motor driver module, small blue PCB with two black 8-pin L9110S chips, 4-pin headers on each side and 2-position screw terminals",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: L9110S dual motor driver module, small blue PCB with two black 8-pin L9110S chips, 4-pin headers on each side and 2-position screw terminals."
+  },
+  "a4988-stepper-driver": {
+    "index": 72,
+    "name": "A4988 Stepper Driver (StepStick)",
+    "category": "driver",
+    "description": "A4988 stepper motor driver StepStick, small red PCB with a black A4988 chip, tiny trimmer potentiometer, two rows of 8 pins and a 4-pin motor header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: A4988 stepper motor driver StepStick, small red PCB with a black A4988 chip, tiny trimmer potentiometer, two rows of 8 pins and a 4-pin motor header."
+  },
+  "pca9685-servo-driver": {
+    "index": 73,
+    "name": "PCA9685 16-Channel PWM Driver",
+    "category": "driver",
+    "description": "PCA9685 16-channel PWM servo driver board, blue PCB with a black PCA9685 chip, sixteen rows of 3-pin headers in four groups, green screw terminal and a 6-pin input header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: PCA9685 16-channel PWM servo driver board, blue PCB with a black PCA9685 chip, sixteen rows of 3-pin headers in four groups, green screw terminal and a 6-pin input header."
+  },
+  "irf520-mosfet-module": {
+    "index": 74,
+    "name": "IRF520 MOSFET Switch Module",
+    "category": "driver",
+    "description": "IRF520 MOSFET switch module, small blue PCB with a black IRF520 MOSFET with a metal heatsink tab, 2-position screw terminal, 3-pin header and LED",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: IRF520 MOSFET switch module, small blue PCB with a black IRF520 MOSFET with a metal heatsink tab, 2-position screw terminal, 3-pin header and LED."
+  },
+  "tm1637-7seg-display": {
+    "index": 75,
+    "name": "TM1637 4-Digit 7-Segment Display",
+    "category": "display",
+    "description": "TM1637 4-digit 7-segment LED display module, small black PCB with four red 7-segment digits in a row and two colon dots, 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: TM1637 4-digit 7-segment LED display module, small black PCB with four red 7-segment digits in a row and two colon dots, 4-pin header."
+  },
+  "max7219-led-matrix": {
+    "index": 76,
+    "name": "MAX7219 8x8 LED Matrix Module",
+    "category": "display",
+    "description": "MAX7219 8x8 LED dot matrix module, small black PCB with a square 8x8 red LED dot matrix grid, MAX7219 chip and 5-pin header on the side",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: MAX7219 8x8 LED dot matrix module, small black PCB with a square 8x8 red LED dot matrix grid, MAX7219 chip and 5-pin header on the side."
+  },
+  "ili9341-tft-spi": {
+    "index": 77,
+    "name": "ILI9341 2.4 inch TFT SPI Display",
+    "category": "display",
+    "description": "ILI9341 2.4 inch TFT LCD display module, rectangular colour LCD screen with a silver bezel on a blue PCB showing a dark blank screen, SD card slot and pin headers on the side",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: ILI9341 2.4 inch TFT LCD display module, rectangular colour LCD screen with a silver bezel on a blue PCB showing a dark blank screen, SD card slot and pin headers on the side."
+  },
+  "lcd-20x4-i2c": {
+    "index": 78,
+    "name": "20x4 LCD with I2C Backpack",
+    "category": "display",
+    "description": "20x4 character LCD module with I2C backpack, large rectangular blue-green LCD screen in a metal bezel with four rows of twenty blank character boxes and a black PCF8574 I2C backpack with 4-pin header",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 20x4 character LCD module with I2C backpack, large rectangular blue-green LCD screen in a metal bezel with four rows of twenty blank character boxes and a black PCF8574 I2C backpack with 4-pin header."
+  },
+  "hc-05-bluetooth": {
+    "index": 79,
+    "name": "HC-05 Bluetooth SPP Module",
+    "category": "connectivity",
+    "description": "HC-05 Bluetooth module, small blue PCB with a silver metal Bluetooth module shield and PCB trace antenna, 6-pin header and small button",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: HC-05 Bluetooth module, small blue PCB with a silver metal Bluetooth module shield and PCB trace antenna, 6-pin header and small button."
+  },
+  "sim800l-gsm-module": {
+    "index": 80,
+    "name": "SIM800L GSM/GPRS Module",
+    "category": "connectivity",
+    "description": "SIM800L GSM module, small red PCB with a silver SIM card holder, a coiled spring antenna wire, 4-pin header and small LEDs",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: SIM800L GSM module, small red PCB with a silver SIM card holder, a coiled spring antenna wire, 4-pin header and small LEDs."
+  },
+  "nrf24l01-module": {
+    "index": 81,
+    "name": "nRF24L01+ 2.4GHz Transceiver",
+    "category": "connectivity",
+    "description": "nRF24L01+ 2.4GHz transceiver module, small blue PCB with a black square nRF24L01 chip, silver crystal, 8-pin header and PCB trace antenna",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: nRF24L01+ 2.4GHz transceiver module, small blue PCB with a black square nRF24L01 chip, silver crystal, 8-pin header and PCB trace antenna."
+  },
+  "lora-sx1278-module": {
+    "index": 82,
+    "name": "LoRa SX1278 Ra-02 433MHz",
+    "category": "connectivity",
+    "description": "LoRa Ra-02 SX1278 module, small purple PCB with a silver SX1278 chip, castellation pads along the edges, a tiny u.FL connector and a coiled spring antenna",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: LoRa Ra-02 SX1278 module, small purple PCB with a silver SX1278 chip, castellation pads along the edges, a tiny u.FL connector and a coiled spring antenna."
+  },
+  "esp-01-wifi": {
+    "index": 83,
+    "name": "ESP-01 ESP8266 Wi-Fi Module",
+    "category": "connectivity",
+    "description": "ESP-01 ESP8266 Wi-Fi module, small blue PCB with a silver ESP8266EX chip, 2x4 pin header, red power LED and PCB trace antenna",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: ESP-01 ESP8266 Wi-Fi module, small blue PCB with a silver ESP8266EX chip, 2x4 pin header, red power LED and PCB trace antenna."
+  },
+  "usb-ttl-ch340-adapter": {
+    "index": 84,
+    "name": "USB-to-TTL CH340 Adapter",
+    "category": "connectivity",
+    "description": "USB to TTL CH340 adapter, small blue PCB with a silver USB-A plug on one end, black CH340G chip, 6-pin header with jumper caps and a voltage select jumper",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: USB to TTL CH340 adapter, small blue PCB with a silver USB-A plug on one end, black CH340G chip, 6-pin header with jumper caps and a voltage select jumper."
+  },
+  "tp4056-charger-module": {
+    "index": 85,
+    "name": "TP4056 Li-ion Charger Module",
+    "category": "power",
+    "description": "TP4056 lithium battery charger module, small blue PCB with a micro-USB port, black TP4056 chip and DW01 protection chip, silver solder pads for battery and output",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: TP4056 lithium battery charger module, small blue PCB with a micro-USB port, black TP4056 chip and DW01 protection chip, silver solder pads for battery and output."
+  },
+  "lm2596-buck-converter": {
+    "index": 86,
+    "name": "LM2596 Buck Converter",
+    "category": "power",
+    "description": "LM2596 adjustable buck converter module, blue PCB with a large black LM2596 chip, two big silver electrolytic capacitors, a black toroidal inductor, blue multi-turn potentiometer and screw terminals",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: LM2596 adjustable buck converter module, blue PCB with a large black LM2596 chip, two big silver electrolytic capacitors, a black toroidal inductor, blue multi-turn potentiometer and screw terminals."
+  },
+  "mt3608-boost-converter": {
+    "index": 87,
+    "name": "MT3608 Boost Converter",
+    "category": "power",
+    "description": "MT3608 boost converter module, small blue PCB with a black MT3608 chip, silver inductor, Schottky diode, blue potentiometer and solder pads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: MT3608 boost converter module, small blue PCB with a black MT3608 chip, silver inductor, Schottky diode, blue potentiometer and solder pads."
+  },
+  "lipo-battery-3v7": {
+    "index": 88,
+    "name": "3.7V LiPo Battery 2000mAh",
+    "category": "power",
+    "description": "3.7V 2000mAh LiPo battery, flat rectangular silver pouch battery wrapped in blue plastic with red and black wire leads and a small white JST connector",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 3.7V 2000mAh LiPo battery, flat rectangular silver pouch battery wrapped in blue plastic with red and black wire leads and a small white JST connector."
+  },
+  "breadboard-power-module": {
+    "index": 89,
+    "name": "Breadboard Power Supply Module",
+    "category": "power",
+    "description": "breadboard power supply module, small blue PCB with a black DC barrel jack, USB port, two voltage regulators, two rows of male pins underneath and voltage select jumpers",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: breadboard power supply module, small blue PCB with a black DC barrel jack, USB port, two voltage regulators, two rows of male pins underneath and voltage select jumpers."
+  },
+  "solar-panel-5v": {
+    "index": 90,
+    "name": "5V Solar Panel 1W",
+    "category": "power",
+    "description": "5V 1W solar panel, small rectangular polycrystalline solar panel with dark blue cells, silver grid lines, aluminum frame and red and black wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 5V 1W solar panel, small rectangular polycrystalline solar panel with dark blue cells, silver grid lines, aluminum frame and red and black wire leads."
+  },
+  "resistor-10k": {
+    "index": 91,
+    "name": "Resistor 10k\u03a9",
+    "category": "passive",
+    "description": "single axial through-hole resistor, beige tan cylindrical body with brown-black-orange-gold color bands and two long silver wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: single axial through-hole resistor, beige tan cylindrical body with brown-black-orange-gold color bands and two long silver wire leads."
+  },
+  "resistor-1k": {
+    "index": 92,
+    "name": "Resistor 1k\u03a9",
+    "category": "passive",
+    "description": "single axial through-hole resistor, beige tan cylindrical body with brown-black-red-gold color bands and two long silver wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: single axial through-hole resistor, beige tan cylindrical body with brown-black-red-gold color bands and two long silver wire leads."
+  },
+  "capacitor-100nf-ceramic": {
+    "index": 93,
+    "name": "100nF Ceramic Capacitor",
+    "category": "passive",
+    "description": "ceramic disc capacitor, small round orange ceramic disc with two short silver wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: ceramic disc capacitor, small round orange ceramic disc with two short silver wire leads."
+  },
+  "diode-1n4007": {
+    "index": 94,
+    "name": "1N4007 Rectifier Diode",
+    "category": "passive",
+    "description": "1N4007 rectifier diode, black cylindrical axial diode body with a silver grey cathode band and two silver wire leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 1N4007 rectifier diode, black cylindrical axial diode body with a silver grey cathode band and two silver wire leads."
+  },
+  "transistor-bc547": {
+    "index": 95,
+    "name": "BC547 NPN Transistor",
+    "category": "passive",
+    "description": "BC547 NPN transistor, small black plastic TO-92 package with a flat front face and three long silver metal leads",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: BC547 NPN transistor, small black plastic TO-92 package with a flat front face and three long silver metal leads."
+  },
+  "level-shifter-4ch": {
+    "index": 96,
+    "name": "4-Channel Logic Level Shifter",
+    "category": "passive",
+    "description": "4-channel logic level shifter module, small blue-green PCB with four black BSS138 MOSFETs and two rows of 6-pin headers",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 4-channel logic level shifter module, small blue-green PCB with four black BSS138 MOSFETs and two rows of 6-pin headers."
+  },
+  "jumper-wires-dupont": {
+    "index": 97,
+    "name": "Dupont Jumper Wire Set",
+    "category": "mechanical",
+    "description": "set of colorful Dupont jumper wires arranged in a neat fan, rainbow colored ribbon wires with black plastic male and female pin connectors on the ends",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: set of colorful Dupont jumper wires arranged in a neat fan, rainbow colored ribbon wires with black plastic male and female pin connectors on the ends."
+  },
+  "breadboard-830-points": {
+    "index": 98,
+    "name": "830-Point Full Breadboard",
+    "category": "mechanical",
+    "description": "full-size 830 tie-point solderless breadboard, white plastic rectangular breadboard with a grid of tie-point holes and red and blue power rail lines along both long edges",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: full-size 830 tie-point solderless breadboard, white plastic rectangular breadboard with a grid of tie-point holes and red and blue power rail lines along both long edges."
+  },
+  "robot-chassis-2wd-kit": {
+    "index": 99,
+    "name": "2WD Robot Chassis Kit",
+    "category": "mechanical",
+    "description": "2WD acrylic robot car chassis kit, clear acrylic two-tier plates with standoffs, two yellow TT gear motors with black wheels, a small caster wheel and a battery holder",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 2WD acrylic robot car chassis kit, clear acrylic two-tier plates with standoffs, two yellow TT gear motors with black wheels, a small caster wheel and a battery holder."
+  },
+  "wheel-65mm-rubber": {
+    "index": 100,
+    "name": "65mm Rubber Wheel",
+    "category": "mechanical",
+    "description": "65mm rubber robot wheel, black rubber tire with tread on a yellow plastic hub with a center hole for a TT motor shaft",
+    "prompt": "Photorealistic studio product photograph of the actual real-world electronic component. Centered, entire component fully visible with white margin, isolated on a pure seamless white background, soft even studio lighting, crisp focus, realistic materials and colors, high detail, no text captions, no watermark, no logos, no hands, no extra props, 4:3 aspect ratio. Subject: 65mm rubber robot wheel, black rubber tire with tread on a yellow plastic hub with a center hole for a TT motor shaft."
+  }
+}

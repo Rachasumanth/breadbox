@@ -98,6 +98,10 @@ Ten real, market-available IoT components were modelled as self-contained GLB fi
 - **In the app:** `Scene3D.tsx` loads `/models/<part-id>.glb` via `GLTFLoader` with per-instance cloned materials, primitive fallback, selection/ghost highlights, click-to-select, wires and pin dots. Catalog entries set `mechanical.model`.
 - **Sync / rebuild:** `npm run models:sync` → `npm run build:web`. Full QA evidence and limitations: [`docs/3d-models/QA-REPORT.md`](docs/3d-models/QA-REPORT.md); market list: [`docs/3d-models/iot-components-market.md`](docs/3d-models/iot-components-market.md).
 
+### Parts library — real component images
+
+The Parts showcase and Welcome starter list now display real component photos/diagrams instead of vector glyphs: 100 WebP thumbnails in `apps/web/public/parts/` (666 KB total), rendered by `PartThumb` (`apps/web/src/ui/glyphs.tsx`) with SVG fallback. 90 were generated with the local `agy` CLI image generator (single photos + 3×3/4×4 product-photo grids split into cells), 10 simple passives/mechanical parts use the project's GLB iso renders. Prompt manifest, contact sheet and rebuild script: `assets/parts-images/` + `scripts/parts-images-build.py`. Screenshot: [`docs/3d-models/screenshots/app-parts-real-images.png`](docs/3d-models/screenshots/app-parts-real-images.png).
+
 ### 3D models — Wave 2: 100 working IoT components
 
 Breadbox now carries a **100-part global top-100 IoT catalog** with **100 working GLB models**. 90 new models (71 new parts + the 19 existing primitive-only parts) were built by 15 sub-agents in 3 waves of 5 (6 models per batch).
