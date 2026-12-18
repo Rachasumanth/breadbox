@@ -43,8 +43,9 @@ export const OBSTACLE_ROVER_SKETCH = `// Breadbox template: obstacle-avoiding ro
 #include <Servo.h>
 
 Servo scanServo;
-const uint8_t ENA = 5, IN1 = 6, IN2 = 7, ENB = 9, IN3 = 8, IN4 = 4;
-const uint8_t TRIG = 10, ECHO = 11, SERVO_PIN = 3;
+// ENB is on D11 (Timer2 OC2A) because the Servo library owns Timer1 (D9/D10 PWM).
+const uint8_t ENA = 5, IN1 = 6, IN2 = 7, ENB = 11, IN3 = 8, IN4 = 4;
+const uint8_t TRIG = 10, ECHO = 12, SERVO_PIN = 3;
 
 void setMotors(int leftSpeed, int rightSpeed) {
   digitalWrite(IN1, leftSpeed >= 0 ? HIGH : LOW);

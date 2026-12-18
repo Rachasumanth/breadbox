@@ -79,7 +79,7 @@ describe('Digital Twin Compiler — canonical manifest', () => {
     const ultra = m.sensors.find((s) => s.type === 'ultrasonic')!;
     expect(ultra.bodyId).toBe('ultrasonic');
     expect(ultra.attachJointId).toBe(servo.jointId);
-    expect(ultra.pins).toEqual({ trig: 'D10', echo: 'D11' });
+    expect(ultra.pins).toEqual({ trig: 'D10', echo: 'D12' });
     const ultraBody = m.robot.bodies.find((b) => b.id === 'ultrasonic')!;
     expect(ultraBody.parent).toBe(`servo_${servo.componentId}`);
     expect(ultraBody.sites[0].name).toBe('site_ultrasonic_ultrasonic');
@@ -105,7 +105,7 @@ describe('Digital Twin Compiler — canonical manifest', () => {
     expect(left.channel).toBe('A');
     expect(left.pins).toEqual({ in1: 'D6', in2: 'D7', en: 'D5' });
     expect(right.channel).toBe('B');
-    expect(right.pins).toEqual({ in1: 'D8', in2: 'D4', en: 'D9' });
+    expect(right.pins).toEqual({ in1: 'D8', in2: 'D4', en: 'D11' });
     expect(left.supplyNetId).toBe('vin');
     expect(left.electrical.ktNmPerA).toBeCloseTo(0.0975, 5);
     expect(left.electrical.wheelRadiusM).toBeCloseTo(0.0325, 4);

@@ -86,6 +86,8 @@ export const jointDefSchema = z.object({
   range: rangeSchema.nullable(),
   damping: z.number().nonnegative(),
   frictionloss: z.number().nonnegative(),
+  /** Reflected rotor/gear inertia added to the joint (stabilises position servos). */
+  armature: z.number().nonnegative().default(0),
 });
 export type JointDef = z.infer<typeof jointDefSchema>;
 

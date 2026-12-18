@@ -341,7 +341,7 @@ export function buildMechanical(
       group: 0,
     };
     bodies.push({ id: bodyId, parent: rootBodyId, pos, quat: Q_ID, massKg, geoms: [wheelGeom], sites: [] });
-    joints.push({ id: jointId, bodyId, type: 'hinge', axis: [0, 1, 0], range: null, damping: 0.0005, frictionloss: 0.002 });
+    joints.push({ id: jointId, bodyId, type: 'hinge', axis: [0, 1, 0], range: null, damping: 0.0005, frictionloss: 0.002, armature: 0 });
     actuators.push({
       id: `motor_${m.id}`,
       kind: 'motor',
@@ -489,7 +489,7 @@ export function buildMechanical(
 
     bodies.push({ id: bodyId, parent: rootBodyId, pos: servoPos, quat: Q_ID, massKg, geoms, sites });
     if (ultraBody) bodies.push(ultraBody);
-    joints.push({ id: jointId, bodyId, type: 'hinge', axis: [0, 0, 1], range: [-halfRange, halfRange], damping: 0.002, frictionloss: 0.001 });
+    joints.push({ id: jointId, bodyId, type: 'hinge', axis: [0, 0, 1], range: [-halfRange, halfRange], damping: 0.01, frictionloss: 0.002, armature: 0.002 });
     actuators.push({
       id: `servo_${servoComp}`,
       kind: 'position',
@@ -497,8 +497,8 @@ export function buildMechanical(
       componentId: servoComp,
       ctrlRange: [-halfRange, halfRange],
       forceRange: [-s.electrical.stallTorqueNm, s.electrical.stallTorqueNm],
-      kp: 4.0,
-      kv: 0.05,
+      kp: 20.0,
+      kv: 0.6,
       gear: 1,
     });
     servoDefs.push({
@@ -665,7 +665,7 @@ export function buildMechanical(
   }
   bodies.unshift(rootBody);
   if (mobile) {
-    joints.unshift({ id: 'root', bodyId: rootBodyId, type: 'free', axis: [0, 0, 1], range: null, damping: 0, frictionloss: 0 });
+    joints.unshift({ id: 'root', bodyId: rootBodyId, type: 'free', axis: [0, 0, 1], range: null, damping: 0, frictionloss: 0, armature: 0 });
   }
 
   // ── Every component must have a placement (renderer contract) ──────────────

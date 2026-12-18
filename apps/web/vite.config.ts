@@ -6,6 +6,9 @@ const apiPaths = ['/health', '/catalog', '/templates', '/projects', '/verify', '
 
 export default defineConfig({
   plugins: [react()],
+  // The simulation worker lazy-loads ONNX Runtime Web (dynamic import → code splitting),
+  // which requires ES module workers in the production build.
+  worker: { format: 'es' },
   server: {
     port: 5173,
     proxy: Object.fromEntries(apiPaths.map((p) => [p, { target: API, changeOrigin: true }])),

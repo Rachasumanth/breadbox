@@ -53,7 +53,8 @@ function bodyXml(b: BodyDef, childrenOf: Map<string, BodyDef[]>, jointByBody: Ma
     lines.push(`${i1}<freejoint name="${xmlEscape(j.id)}"/>`);
   } else if (j?.type === 'hinge') {
     const range = j.range ? ` range="${fmt(j.range[0])} ${fmt(j.range[1])}"` : '';
-    lines.push(`${i1}<joint name="${xmlEscape(j.id)}" type="hinge" axis="${vec(j.axis)}"${range} damping="${fmt(j.damping)}" frictionloss="${fmt(j.frictionloss)}"/>`);
+    const arm = j.armature ? ` armature="${fmt(j.armature)}"` : '';
+    lines.push(`${i1}<joint name="${xmlEscape(j.id)}" type="hinge" axis="${vec(j.axis)}"${range} damping="${fmt(j.damping)}" frictionloss="${fmt(j.frictionloss)}"${arm}/>`);
   }
   if (b.inertial) {
     lines.push(`${i1}<inertial pos="${vec(b.inertial.pos)}" mass="${fmt(b.inertial.massKg)}" diaginertia="${vec(b.inertial.diagInertia)}"/>`);
@@ -145,7 +146,7 @@ export function buildMjcf(robot: RobotModel, arena: ArenaSpec, modelName = 'brea
       );
     } else {
       lines.push(
-        `    <position name="${xmlEscape(a.id)}" joint="${xmlEscape(a.jointId)}" gear="${fmt(a.gear)}" kp="${fmt(a.kp ?? 4)}" kv="${fmt(a.kv ?? 0.05)}" ctrllimited="true" ctrlrange="${vec(a.ctrlRange)}" forcerange="${vec(a.forceRange)}"/>`,
+        `    <position name="${xmlEscape(a.id)}" joint="${xmlEscape(a.jointId)}" gear="${fmt(a.gear)}" kp="${fmt(a.kp ?? 20)}" kv="${fmt(a.kv ?? 0.6)}" ctrllimited="true" ctrlrange="${vec(a.ctrlRange)}" forcerange="${vec(a.forceRange)}"/>`,
       );
     }
   }

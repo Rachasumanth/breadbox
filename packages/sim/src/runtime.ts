@@ -199,7 +199,7 @@ export class AvrSimulator {
   private serialBuffer = '';
   private powerModel?: PowerModel;
 
-  constructor(doc: ProjectDoc, catalog: PartLookup, firmwareHex: string) {
+  constructor(doc: ProjectDoc, catalog: PartLookup, firmwareHex: string, opts: { enablePowerModel?: boolean } = {}) {
     this.netlist = buildNetlist(doc, catalog);
     this.cpu = new CPU(hexToProgram(firmwareHex));
     this.timers = [
@@ -224,7 +224,9 @@ export class AvrSimulator {
     this.twi.eventHandler = new I2CBus(this);
     this.adc = new AVRADC(this.cpu, adcConfig);
     this.setupDevices(doc, catalog);
-    this.setupPowerModel(doc, catalog);
+    // Closed-loop sandbox mode disables the internal T3 power model so the external
+    // electromechanical solver owns rail voltage, brownout detection and MCU resets.
+    if (opts.enablePowerModel !== false) this.setupPowerModel(doc, catalog);
   }
 
   // ── Wiring helpers ────────────────────────────────────────────────────────
@@ -695,6 +697,39 @@ export class AvrSimulator {
     return false;
   }
 
+  /** Reset the MCU (CPU + peripherals + pending events) without rebuilding device bindings. */
+  resetMcu(): void {
+    this.cpu.reset();
+    this.usart.reset();
+    this.pending.length = 0;
+    this.pinValues.clear();
+    this.transitions.clear();
+    this.servoPulseUs.clear();
+    this.riseCycle.clear();
+  }
+
+  /** Last driven/read logic level of a board pin (e.g. "D6", "A0"). */
+  getPinValue(pinId: string): number {
+    return this.pinValues.get(pinId) ?? 0;
+  }
+
+  /** PWM duty (0..1) measured over the last 20 ms window on a board pin. */
+  getDuty(pinId: string): number {
+    return this.dutyOf(pinId);
+  }
+
+  /** Last measured servo pulse width in microseconds on a board pin, if any. */
+  getServoPulseUs(pinId: string): number | undefined {
+    return this.servoPulseUs.get(pinId);
+  }
+
+  /** Return and clear buffered UART output (incremental serial monitor feed). */
+  drainSerial(): string {
+    const s = this.serialBuffer;
+    this.serialBuffer = '';
+    return s;
+  }
+
   /** Set the distance reported by an HC-SR04 (cm). */
   setDistanceCm(componentId: string, cm: number): boolean {
     const b = this.bindings.get(componentId);
@@ -713,8 +748,69 @@ export class AvrSimulator {
 
   // ── State inspection ──────────────────────────────────────────────────────
 
+  /**
+   * Hardware PWM duty read directly from the ATmega328P timer registers.
+   * avr8js port listeners do not observe timer-driven OCxx pin toggles (e.g.
+   * Timer1 OC1A on D9), so `analogWrite` on those pins would otherwise look
+   * like 0% duty.  Returns null when the pin is not currently driven by a
+   * hardware PWM channel (normal GPIO / timer in CTC mode / servo bit-banging).
+   */
+  private hardwarePwmDuty(pinId: string): number | null {
+    const d = this.cpu.data;
+    const u8 = (a: number) => d[a] & 0xff;
+    const u16 = (a: number) => (d[a] & 0xff) | ((d[a + 1] & 0xff) << 8);
+    const dutyFor = (ocr: number, top: number, com: number): number | null => {
+      if (com !== 2 && com !== 3) return null;
+      if (top <= 0) return null;
+      const duty = Math.max(0, Math.min(1, ocr / top));
+      return com === 3 ? 1 - duty : duty;
+    };
+    switch (pinId) {
+      case 'D6':
+      case 'D5': {
+        const a = u8(0x44);
+        const b = u8(0x45);
+        const wgm = (a & 0x03) | ((b & 0x08) >> 1);
+        if (![1, 3, 5, 7].includes(wgm)) return null;
+        const top = wgm === 5 || wgm === 7 ? u8(0x47) : 0xff;
+        return pinId === 'D6' ? dutyFor(u8(0x47), top, (a >> 6) & 3) : dutyFor(u8(0x48), top, (a >> 4) & 3);
+      }
+      case 'D9':
+      case 'D10': {
+        const a = u8(0x80);
+        const b = u8(0x81);
+        const wgm = (a & 0x03) | ((b & 0x18) >> 1);
+        if (![1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 14, 15].includes(wgm)) return null;
+        let top: number;
+        if (wgm === 1 || wgm === 5) top = 0xff;
+        else if (wgm === 2 || wgm === 6) top = 0x1ff;
+        else if (wgm === 3 || wgm === 7) top = 0x3ff;
+        else if (wgm === 8 || wgm === 10 || wgm === 14) top = u16(0x86);
+        else top = u16(0x88); // 9, 11, 15: TOP = OCR1A
+        if (pinId === 'D9') {
+          if (wgm === 9 || wgm === 11 || wgm === 15) return null; // OC1A cannot PWM when TOP = OCR1A
+          return dutyFor(u16(0x88), top, (a >> 6) & 3);
+        }
+        return dutyFor(u16(0x8a), top, (a >> 4) & 3);
+      }
+      case 'D11':
+      case 'D3': {
+        const a = u8(0xb0);
+        const b = u8(0xb1);
+        const wgm = (a & 0x03) | ((b & 0x08) >> 1);
+        if (![1, 3, 5, 7].includes(wgm)) return null;
+        const top = wgm === 5 || wgm === 7 ? u8(0xb3) : 0xff;
+        return pinId === 'D11' ? dutyFor(u8(0xb3), top, (a >> 6) & 3) : dutyFor(u8(0xb4), top, (a >> 4) & 3);
+      }
+      default:
+        return null;
+    }
+  }
+
   private dutyOf(pinId: string | undefined): number {
     if (!pinId) return 0;
+    const hw = this.hardwarePwmDuty(pinId);
+    if (hw !== null) return hw;
     const now = this.cpu.cycles;
     const list = this.transitions.get(pinId);
     if (!list || list.length === 0) return 0;

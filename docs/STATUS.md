@@ -21,6 +21,25 @@
 
 ---
 
+## Real-time WebGPU physics + RL engine — Milestone 2: Client WebGPU Arena & Coupled Physics Engine ✅
+
+The `SIMULATE` tab is now a live 3D physics sandbox (Three.js `WebGPURenderer` with automatic WebGL2 fallback) backed by a dedicated Web Worker running **MuJoCo WASM** at 240 Hz physics substeps / 60 Hz frames, coupled to AVR firmware and the electromechanical solver from Milestone 1.
+
+| Deliverable | Evidence |
+|---|---|
+| Worker engine (`apps/web/src/sim/`) | `SimWorker.ts` + `engine/` (`mujocoRuntime`, `mcuBridge`, `policyRuntime`, `domainRandomizer`), strict in-order message queue, `SimEngineClient` store, `useSimEngine` hook (main thread never steps physics) |
+| Closed loop | Sensors raycast real arena geometry from MuJoCo site poses (9-ray ultrasonic cone with 30 ms latency + noise, IR line patches, IMU, encoders) → `avr8js` firmware runs in lockstep → solver computes battery sag/back-EMF/stall current/regulator foldback → torque + servo targets applied to MuJoCo |
+| Real failure physics | Broken-rover wiring genuinely collapses the 5V rail (`BROWNOUT: rail-5v 4.29 V < 4.30 V — MCU reset`), MCU resets and restarts firmware in a reset loop; healthy rover drives to the wall (x≈0.82 m), stops, pans the SG90 45°↔135° with stable 4.96–4.98 V rail, battery sags 8.1→8.0 V and SoC drains; AI `Auto-Fix via AI` → `Accept & Apply` recompiles the twin + firmware, preserves the arena and re-runs it with **0 brownouts** |
+| 3D arena (`render/`) | `SimArena.tsx` + `SimRenderer.ts`: WebGPURenderer (WebGL2 fallback badge), shadows, physical ground plane, GLB robot assembly on a visual chassis deck (wheel spin from physics joints, panning servo horn + ultrasonic, live orange raycast cone, velocity/torque arrows, stall/brownout/collision overlays), 4 camera modes (Orbit / Follow / Top-Down / Sensor POV) |
+| GPU raycast compute | `raycastCompute.ts`: TSL compute batched raycast (`instancedArray`, `Fn`, `Loop`) for WebGPU; clean CPU fallback when WebGPU is unavailable (this sandbox's headless Chrome has no GPU adapter, so automated runs exercise the WebGL2 fallback) |
+| Sandbox controls | Arena builder (wall / box / cylinder / ramp / carpet / gravel / line patches, select/drag/scale/rotate/delete), poke tool (drag robot → impulse), battery starting SoC slider, Domain Randomization Preview (mass ±10%, friction ±25%, torque ±15%, noise), time controls Play/Pause/Step/Reset/0.25×–4× |
+| Real telemetry | `TelemetryPanel.tsx` passive monitor: live rail/battery scopes from worker ring buffers (no synthetic waveforms), fault chips, real MCU UART serial, physics step-rate, speed/RPM/ultrasonic readouts |
+| UI | `SimSubBar` (`Sandbox Test | RL Studio` + `Client: WebGL2 Fallback` / `RL Backend` / training badges in top bar), `SandboxToolbar`, `ArenaPanel`, mobile sandbox view; Tactile Hardware theme preserved |
+| Platform fixes | Hardware PWM duty read from ATmega328P timer registers in `AvrSimulator` (Timer1 OC1A/OC1B), obstacle-rover template moved ENB→D11 (Timer2) and ECHO→D12 so the Servo library's Timer1 does not disable motor B; SG90 pan servo tuned (armature/kp/kv) for stable 0.15 s sweeps |
+| Verification | `npx vitest run` → **20 files / 101 tests**; `npm run typecheck && typecheck:web` clean; `npm run bench` gate PASS (41/41, 0/13 FP); Playwright: healthy rover, broken rover brownout reset loop, AI fix accept→re-run (0 brownouts), arena add/select/delete/drag/scale, poke, camera modes, pause/step/4×, SoC 30% → 7.18 V, randomization toggle, mobile 390×844 — **0 console errors** |
+
+Screenshots: `docs/sim/screenshots/` (`sandbox-rover-closeup.png`, `sandbox-follow-camera.png`, `sandbox-top-down.png`, `sandbox-sensor-pov.png`, `sandbox-broken-brownout.png`, `sandbox-after-ai-fix.png`, `sandbox-arena-edit.png`, `sandbox-mobile.png`).
+
 ## Real-time WebGPU physics + RL engine — Milestone 1: Digital Twin Compiler ✅
 
 New workspace package **`@breadbox/digital-twin`** (`packages/digital-twin/`): one canonical `DigitalTwinManifest` (`breadbox.digital-twin/0.1`) compiled from `ProjectDoc + catalog`, embedding canonical **MJCF** + **URDF** strings plus structured mechanical / sensor / electrical / arena data.

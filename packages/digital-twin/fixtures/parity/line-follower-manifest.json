@@ -404,7 +404,8 @@
     ],
     "range": null,
     "damping": 0,
-    "frictionloss": 0
+    "frictionloss": 0,
+    "armature": 0
    },
    {
     "id": "wheel_motor-left_joint",
@@ -417,7 +418,8 @@
     ],
     "range": null,
     "damping": 0.0005,
-    "frictionloss": 0.002
+    "frictionloss": 0.002,
+    "armature": 0
    },
    {
     "id": "wheel_motor-right_joint",
@@ -430,7 +432,8 @@
     ],
     "range": null,
     "damping": 0.0005,
-    "frictionloss": 0.002
+    "frictionloss": 0.002,
+    "armature": 0
    }
   ],
   "actuators": [
@@ -1275,7 +1278,7 @@
     "dropoutV": 1,
     "maxCurrentA": 0.5,
     "rintOhm": 0.1,
-    "foldbackOhm": 10,
+    "foldbackOhm": 25,
     "brownoutV": 4.3,
     "capacitanceF": 0.00047,
     "efficiency": 1

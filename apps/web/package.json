@@ -5,18 +5,22 @@
   "type": "module",
   "license": "AGPL-3.0-only",
   "scripts": {
-    "dev": "vite --port 5173",
-    "build": "vite build",
+    "dev": "node ../../scripts/sync-sim-assets.mjs && vite --port 5173",
+    "build": "node ../../scripts/sync-sim-assets.mjs && vite build",
     "preview": "vite preview --port 5173"
   },
   "dependencies": {
+    "@breadbox/collab": "*",
+    "@breadbox/flash": "*",
+    "@breadbox/telemetry": "*",
+    "@mujoco/mujoco": "^4.2.0",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.187.0",
-    "@breadbox/flash": "*",
-    "@breadbox/collab": "*",
     "yjs": "^13.6.0",
-    "@breadbox/telemetry": "*"
+    "@breadbox/digital-twin": "*",
+    "@breadbox/sim": "*"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

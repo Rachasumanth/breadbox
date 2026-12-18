@@ -18,7 +18,9 @@ export interface CompileOptions {
   generatedAt?: string;
 }
 
-const FIRMWARE_LOOP_BOARDS = new Set(['arduino-uno-r3', 'arduino-nano-v3', 'raspberry-pi-pico']);
+// AVR boards run firmware in lockstep inside the sandbox Web Worker (avr8js).
+// RP2040/ESP32 boards still compile and can run RL policies in the arena.
+const FIRMWARE_LOOP_BOARDS = new Set(['arduino-uno-r3', 'arduino-nano-v3']);
 
 export function compileDigitalTwin(doc: ProjectDoc, catalog: PartLookup, opts: CompileOptions = {}): DigitalTwinManifest {
   const arena = opts.arena ?? defaultArena();
@@ -51,7 +53,7 @@ export function compileDigitalTwin(doc: ProjectDoc, catalog: PartLookup, opts: C
   const firmwareReason = firmwareLoop
     ? undefined
     : boardPartId
-      ? `${boardPartId} has no in-browser firmware loop (AVR/RP2040 boards only); RL policies still run in the sandbox.`
+      ? `${boardPartId} has no in-browser firmware loop yet (AVR boards only); RL policies still run in the sandbox.`
       : 'No controller board in the project.';
   const rl = mechanical.mobile && mechanical.motors.length > 0;
   const rlReason = rl ? undefined : 'RL tasks require a mobile robot with at least one driven wheel motor.';

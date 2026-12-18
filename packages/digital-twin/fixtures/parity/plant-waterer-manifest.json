@@ -807,7 +807,7 @@
     "dropoutV": 0,
     "maxCurrentA": 0.5,
     "rintOhm": 0.1,
-    "foldbackOhm": 10,
+    "foldbackOhm": 25,
     "brownoutV": 4.3,
     "capacitanceF": 0,
     "efficiency": 1

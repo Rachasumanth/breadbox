@@ -225,7 +225,7 @@
     "brownout": true,
     "rails": {
      "rail-5v": {
-      "voltageV": 2.2735,
+      "voltageV": 0,
       "currentA": 0.765,
       "brownout": true
      }
@@ -351,24 +351,24 @@
     "brownout": true,
     "rails": {
      "rail-5v": {
-      "voltageV": 4.2648,
-      "currentA": 0.5678,
+      "voltageV": 4.0786,
+      "currentA": 0.5347,
       "brownout": true
      }
     },
     "motors": {
      "motor-left": {
-      "currentA": 0.2014,
-      "torqueNm": 0.0196,
+      "currentA": 0.1849,
+      "torqueNm": 0.018,
       "emfV": 0,
-      "appliedV": 1.5106,
+      "appliedV": 1.3864,
       "stalled": false
      },
      "motor-right": {
-      "currentA": 0.2014,
-      "torqueNm": 0.0196,
+      "currentA": 0.1849,
+      "torqueNm": 0.018,
       "emfV": 0,
-      "appliedV": 1.5106,
+      "appliedV": 1.3864,
       "stalled": false
      }
     },

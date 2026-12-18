@@ -8,7 +8,10 @@ import { FaultCallouts, type Tool } from './CanvasOverlays';
 import { PartsLibraryContent, OutlinerContent, type PartsPanelProps } from './PartsPanel';
 import { InspectorPanel, NetInspector, NetlistPanel } from './Inspector';
 import { AIPanel, type AgentDial, type ChatMessage } from './AIPanel';
-import { EnvStrip, TelemetryContent, type EnvState } from './Telemetry';
+import type { SimEngineClient } from '../sim/SimEngineClient';
+import { SimArena } from '../sim/render/SimArena';
+import { useSimState, useSimTick } from '../sim/useSimEngine';
+import { TelemetryPanel } from './sim/TelemetryPanel';
 import type { FileMenuActions } from './TopBar';
 import {
   basicFormat,
@@ -96,21 +99,8 @@ export interface MobileAppProps {
   onPreviewProposal: (v: boolean) => void;
   onQuick: (text: string) => void;
   onToast: (msg: string) => void;
-  // telemetry
-  simRes: any;
-  simRunning: boolean;
-  simElapsedMs: number;
-  env: EnvState;
-  onEnv: (patch: Partial<EnvState>) => void;
-  simInputs: Record<string, number>;
-  onToggleSimInput: (cid: string, next: number) => void;
-  brokenDemo: boolean;
-  onBrokenDemo: (v: boolean) => void;
-  canToggleBroken: boolean;
-  onResetEnv: () => void;
-  simDuration: number;
-  onSimDuration: (ms: number) => void;
-  onRunSim: () => void;
+  // simulation
+  simEngine: SimEngineClient;
   hilStatus: string;
   hilFrame: any;
   hilConnected: boolean;
@@ -243,29 +233,29 @@ export function MobileApp(p: MobileAppProps) {
 
       {showStage && (
         <div className={`m-stage ${isCode ? 'is-code' : ''}`}>
-          <Scene3D
-            doc={p.sceneDoc}
-            catalog={p.catalog}
-            selectedId={p.previewing ? null : mobilePin?.componentId ?? p.selectedId}
-            onSelect={(id) => {
-              if (!p.previewing) p.onSelect(id);
-            }}
-            pendingPin={p.previewing || p.readOnly ? null : p.pendingPin}
-            onPinClick={(ref) => {
-              if (!p.previewing && !p.readOnly) p.onPinClick(ref);
-            }}
-            ghost={p.previewing}
-            simState={isSim && p.simRes?.ok ? p.simRes.data : null}
-            simInputs={p.simInputs}
-            simRunning={p.simRunning}
-          />
+          {isSim ? (
+            <SimArena engine={p.simEngine} cameraMode="follow" />
+          ) : (
+            <Scene3D
+              doc={p.sceneDoc}
+              catalog={p.catalog}
+              selectedId={p.previewing ? null : mobilePin?.componentId ?? p.selectedId}
+              onSelect={(id) => {
+                if (!p.previewing) p.onSelect(id);
+              }}
+              pendingPin={p.previewing || p.readOnly ? null : p.pendingPin}
+              onPinClick={(ref) => {
+                if (!p.previewing && !p.readOnly) p.onPinClick(ref);
+              }}
+              ghost={p.previewing}
+            />
+          )}
           {p.previewing && <div className="m-stage-banner">Previewing AI proposal — staged changes shown in orange</div>}
           {p.pendingPin && !p.previewing && (
             <div className="m-stage-banner is-orange">
               Wiring from {p.pendingPin.componentId}.{p.pendingPin.pinId} — tap another pin
             </div>
           )}
-          {isSim && <FaultCallouts doc={p.sceneDoc} diagnostics={p.diagnostics} compact />}
           {isCode && mobilePin && (
             <div className="m-pin-callout mono">
               <span className="pin-callout-dot" /> {mobilePin.label}
@@ -451,35 +441,8 @@ export function MobileApp(p: MobileAppProps) {
 
           {p.mobileTab === 'workspace' && p.mode === 'simulate' && (
             <>
-              <EnvStrip
-                env={p.env}
-                onEnv={p.onEnv}
-                doc={p.doc}
-                catalog={p.catalog}
-                simInputs={p.simInputs}
-                onToggleSimInput={p.onToggleSimInput}
-                brokenDemo={p.brokenDemo}
-                onBrokenDemo={p.onBrokenDemo}
-                canToggleBroken={p.canToggleBroken}
-                onResetEnv={p.onResetEnv}
-              />
-              <TelemetryContent
-                doc={p.doc}
-                catalog={p.catalog}
-                verifyRes={p.verifyRes}
-                simRes={p.simRes}
-                simRunning={p.simRunning}
-                simElapsedMs={p.simElapsedMs}
-                env={p.env}
-                simDuration={p.simDuration}
-                onSimDuration={p.onSimDuration}
-                onRunSim={p.onRunSim}
-                busy={p.busy}
-                hilStatus={p.hilStatus}
-                hilFrame={p.hilFrame}
-                hilConnected={p.hilConnected}
-                onHilConnect={p.onHilConnect}
-              />
+              <MobileSimControls engine={p.simEngine} />
+              <TelemetryPanel engine={p.simEngine} hilStatus={p.hilStatus} hilConnected={p.hilConnected} onHilConnect={p.onHilConnect} />
             </>
           )}
 
@@ -554,37 +517,10 @@ export function MobileApp(p: MobileAppProps) {
           <div className="m-sheet-handle" />
           <div className="m-tele-head">
             <b>Telemetry</b>
-            <span className="mono">{p.simRunning ? `t=${(p.simElapsedMs / 1000).toFixed(1)}s` : 'idle'}</span>
+            <span className="mono">MuJoCo WASM · 240 Hz</span>
           </div>
-          <EnvStrip
-            env={p.env}
-            onEnv={p.onEnv}
-            doc={p.doc}
-            catalog={p.catalog}
-            simInputs={p.simInputs}
-            onToggleSimInput={p.onToggleSimInput}
-            brokenDemo={p.brokenDemo}
-            onBrokenDemo={p.onBrokenDemo}
-            canToggleBroken={p.canToggleBroken}
-            onResetEnv={p.onResetEnv}
-          />
-          <TelemetryContent
-            doc={p.doc}
-            catalog={p.catalog}
-            verifyRes={p.verifyRes}
-            simRes={p.simRes}
-            simRunning={p.simRunning}
-            simElapsedMs={p.simElapsedMs}
-            env={p.env}
-            simDuration={p.simDuration}
-            onSimDuration={p.onSimDuration}
-            onRunSim={p.onRunSim}
-            busy={p.busy}
-            hilStatus={p.hilStatus}
-            hilFrame={p.hilFrame}
-            hilConnected={p.hilConnected}
-            onHilConnect={p.onHilConnect}
-          />
+          <MobileSimControls engine={p.simEngine} />
+          <TelemetryPanel engine={p.simEngine} hilStatus={p.hilStatus} hilConnected={p.hilConnected} onHilConnect={p.onHilConnect} />
         </div>
       )}
 
@@ -838,6 +774,41 @@ function MobileCodeSheet({
           {proposal && agentLog && <div className="agent-log">{agentLog}</div>}
         </div>
       )}
+    </div>
+  );
+}
+
+function MobileSimControls({ engine }: { engine: SimEngineClient }) {
+  useSimTick(engine);
+  const state = useSimState(engine);
+  const frame = engine.latestFrame;
+  return (
+    <div className="m-sim-bar">
+      <button type="button" className={`sim-play-btn ${!state.paused ? 'is-running' : ''}`} onClick={() => engine.togglePlay()} aria-label={state.paused ? 'Play' : 'Pause'}>
+        <Icon name={state.paused ? 'play' : 'pause'} size={14} />
+      </button>
+      <button type="button" className="sim-tool-btn" onClick={() => engine.stepOnce(4)} disabled={!state.paused}>
+        Step
+      </button>
+      <button type="button" className="sim-tool-btn" onClick={() => engine.reset()} aria-label="Reset simulation">
+        <Icon name="reset" size={13} />
+      </button>
+      <label className="sim-soc">
+        <span className="sim-tool-label">SoC</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          value={Math.round(state.initialSoc * 100)}
+          onChange={(e) => engine.setInitialSoc(Number(e.target.value) / 100)}
+          aria-label="Battery starting state of charge"
+        />
+        <b className="mono">{Math.round(state.initialSoc * 100)}%</b>
+      </label>
+      <button type="button" className={`sim-toggle ${state.randomization ? 'is-on' : ''}`} onClick={() => engine.setRandomization(!state.randomization)}>
+        Rand
+      </button>
+      <span className="mono m-sim-time">{(frame?.simTime ?? 0).toFixed(1)}s</span>
     </div>
   );
 }

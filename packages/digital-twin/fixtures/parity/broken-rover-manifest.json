@@ -430,7 +430,8 @@
     ],
     "range": null,
     "damping": 0,
-    "frictionloss": 0
+    "frictionloss": 0,
+    "armature": 0
    },
    {
     "id": "wheel_motor-left_joint",
@@ -443,7 +444,8 @@
     ],
     "range": null,
     "damping": 0.0005,
-    "frictionloss": 0.002
+    "frictionloss": 0.002,
+    "armature": 0
    },
    {
     "id": "wheel_motor-right_joint",
@@ -456,7 +458,8 @@
     ],
     "range": null,
     "damping": 0.0005,
-    "frictionloss": 0.002
+    "frictionloss": 0.002,
+    "armature": 0
    },
    {
     "id": "servo_servo_joint",
@@ -471,8 +474,9 @@
      -1.5707963267948966,
      1.5707963267948966
     ],
-    "damping": 0.002,
-    "frictionloss": 0.001
+    "damping": 0.01,
+    "frictionloss": 0.002,
+    "armature": 0.002
    }
   ],
   "actuators": [
@@ -519,8 +523,8 @@
      -0.176,
      0.176
     ],
-    "kp": 4,
-    "kv": 0.05,
+    "kp": 20,
+    "kv": 0.6,
     "gear": 1
    }
   ],
@@ -562,7 +566,7 @@
     "pins": {
      "in1": "D8",
      "in2": "D4",
-     "en": "D9"
+     "en": "D11"
     },
     "electrical": {
      "resistanceOhm": 7.5,
@@ -862,7 +866,7 @@
    },
    "pins": {
     "trig": "D10",
-    "echo": "D11"
+    "echo": "D12"
    },
    "attachJointId": "servo_servo_joint"
   },
@@ -1021,15 +1025,9 @@
     },
     {
      "pinId": "D9",
-     "netId": "enb",
+     "netId": null,
      "role": "gpio",
-     "targets": [
-      {
-       "componentId": "driver",
-       "pinId": "ENB",
-       "kind": "motor_driver"
-      }
-     ]
+     "targets": []
     },
     {
      "pinId": "D10",
@@ -1045,6 +1043,18 @@
     },
     {
      "pinId": "D11",
+     "netId": "enb",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "driver",
+       "pinId": "ENB",
+       "kind": "motor_driver"
+      }
+     ]
+    },
+    {
+     "pinId": "D12",
      "netId": "echo",
      "role": "gpio",
      "targets": [
@@ -1054,12 +1064,6 @@
        "kind": "hc_sr04"
       }
      ]
-    },
-    {
-     "pinId": "D12",
-     "netId": null,
-     "role": "gpio",
-     "targets": []
     },
     {
      "pinId": "D13",
@@ -1325,7 +1329,7 @@
     "dropoutV": 0,
     "maxCurrentA": 0.5,
     "rintOhm": 0.1,
-    "foldbackOhm": 10,
+    "foldbackOhm": 25,
     "brownoutV": 4.3,
     "capacitanceF": 0.00047,
     "efficiency": 1
@@ -1352,7 +1356,7 @@
      "B": {
       "in1": "D8",
       "in2": "D4",
-      "en": "D9",
+      "en": "D11",
       "out1": "OUT3",
       "out2": "OUT4"
      }
@@ -1475,14 +1479,8 @@
     ]
    },
    "D9": {
-    "netId": "enb",
-    "targets": [
-     {
-      "componentId": "driver",
-      "pinId": "ENB",
-      "kind": "motor_driver"
-     }
-    ]
+    "netId": null,
+    "targets": []
    },
    "D10": {
     "netId": "trig",
@@ -1495,6 +1493,16 @@
     ]
    },
    "D11": {
+    "netId": "enb",
+    "targets": [
+     {
+      "componentId": "driver",
+      "pinId": "ENB",
+      "kind": "motor_driver"
+     }
+    ]
+   },
+   "D12": {
     "netId": "echo",
     "targets": [
      {
@@ -1503,10 +1511,6 @@
       "kind": "hc_sr04"
      }
     ]
-   },
-   "D12": {
-    "netId": null,
-    "targets": []
    },
    "D13": {
     "netId": null,
@@ -1782,7 +1786,7 @@
    }
   ]
  },
- "mjcf": "<mujoco model=\"breadbox_obstacle_avoiding_rover\">\n  <compiler angle=\"radian\" autolimits=\"true\"/>\n  <option timestep=\"0.0041666667\" gravity=\"0 0 -9.81\" integrator=\"implicitfast\" iterations=\"20\" solver=\"Newton\" cone=\"pyramidal\"/>\n  <default>\n    <geom contype=\"2\" conaffinity=\"1\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    <joint damping=\"0.0005\" frictionloss=\"0.002\"/>\n  </default>\n  <worldbody>\n    <geom name=\"floor\" type=\"plane\" size=\"8 8 0.1\" priority=\"1\" friction=\"0.7 0.005 0.0001\" rgba=\"0.92549 0.92549 0.905882 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-carpet\" type=\"box\" pos=\"0.35 -0.45 0.0002\" quat=\"1 0 0 0\" size=\"0.17 0.17 0.0002\" priority=\"2\" friction=\"0.95 0.005 0.0001\" rgba=\"0.788235 0.733333 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-gravel\" type=\"box\" pos=\"1 0.5 0.0002\" quat=\"1 0 0 0\" size=\"0.18 0.15 0.0002\" priority=\"2\" friction=\"0.45 0.005 0.0001\" rgba=\"0.721569 0.698039 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-ahead\" type=\"box\" pos=\"0.95 0 0.16\" quat=\"1 0 0 0\" size=\"0.03 0.45 0.16\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_box-right\" type=\"box\" pos=\"0.55 0.42 0.09\" quat=\"1 0 0 0\" size=\"0.09 0.09 0.09\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.94902 0.701961 0.419608 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_cylinder-left\" type=\"cylinder\" pos=\"0.38 -0.4 0.11\" quat=\"1 0 0 0\" size=\"0.07 0.11\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.498039 0.658824 0.788235 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_ramp\" type=\"box\" pos=\"1.5925 -0.45 0.0618\" quat=\"0.994522 0 -0.104528 0\" size=\"0.25 0.18 0.01\" priority=\"1\" friction=\"0.75 0.005 0.0001\" rgba=\"0.72549 0.768627 0.658824 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-far\" type=\"box\" pos=\"2.15 0 0.175\" quat=\"1 0 0 0\" size=\"0.03 1.1 0.175\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <body name=\"chassis\" pos=\"0 0 0.0325\" quat=\"1 0 0 0\">\n      <freejoint name=\"root\"/>\n      <inertial pos=\"-0.0064 0.0086 0.0293\" mass=\"0.211\" diaginertia=\"0.000176 0.000392 0.000539\"/>\n      <geom name=\"chassis_plate\" type=\"box\" pos=\"0.02 0 0.02\" quat=\"1 0 0 0\" size=\"0.09 0.0615 0.002\" friction=\"0.6 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_uno\" type=\"box\" pos=\"-0.0317 -0.0308 0.0295\" quat=\"1 0 0 0\" size=\"0.0343 0.0267 0.0075\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_driver\" type=\"box\" pos=\"0.0342 0.0214 0.0355\" quat=\"1 0 0 0\" size=\"0.0215 0.0215 0.0135\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_battery\" type=\"box\" pos=\"-0.0286 0.02 0.0332\" quat=\"1 0 0 0\" size=\"0.0374 0.0201 0.0112\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_cap\" type=\"box\" pos=\"-0.061 0.0521 0.028\" quat=\"1 0 0 0\" size=\"0.005 0.0052 0.006\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <body name=\"wheel_motor-left\" pos=\"0 0.0775 0\" quat=\"1 0 0 0\">\n        <joint name=\"wheel_motor-left_joint\" type=\"hinge\" axis=\"0 1 0\" damping=\"0.0005\" frictionloss=\"0.002\"/>\n        <geom name=\"wheel_motor-left_geom\" type=\"cylinder\" pos=\"0 0 0\" quat=\"0.707107 0.707107 0 0\" size=\"0.0325 0.01\" mass=\"0.035\" friction=\"1 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n      <body name=\"wheel_motor-right\" pos=\"0 -0.0775 0\" quat=\"1 0 0 0\">\n        <joint name=\"wheel_motor-right_joint\" type=\"hinge\" axis=\"0 1 0\" damping=\"0.0005\" frictionloss=\"0.002\"/>\n        <geom name=\"wheel_motor-right_geom\" type=\"cylinder\" pos=\"0 0 0\" quat=\"0.707107 0.707107 0 0\" size=\"0.0325 0.01\" mass=\"0.035\" friction=\"1 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n      <body name=\"caster\" pos=\"0.095 0 -0.0205\" quat=\"1 0 0 0\">\n        <geom name=\"caster_geom\" type=\"sphere\" pos=\"0 0 0\" quat=\"1 0 0 0\" size=\"0.012\" mass=\"0.015\" friction=\"0.05 0.005 0.0001\" priority=\"3\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n      <body name=\"servo_servo\" pos=\"0.0878 0 0.037\" quat=\"1 0 0 0\">\n        <joint name=\"servo_servo_joint\" type=\"hinge\" axis=\"0 0 1\" range=\"-1.570796 1.570796\" damping=\"0.002\" frictionloss=\"0.001\"/>\n        <geom name=\"servo_servo_geom\" type=\"box\" pos=\"0 0 0\" quat=\"1 0 0 0\" size=\"0.0163 0.006 0.015\" mass=\"0.009\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n        <body name=\"ultrasonic\" pos=\"0 0 0.0245\" quat=\"1 0 0 0\">\n          <geom name=\"ultrasonic_geom\" type=\"box\" pos=\"0 0 0\" quat=\"1 0 0 0\" size=\"0.0225 0.01 0.0075\" mass=\"0.008\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n          <site name=\"site_ultrasonic_ultrasonic\" pos=\"0.0245 0 0\" quat=\"1 0 0 0\" size=\"0.005\" rgba=\"1 0.35 0 1\"/>\n        </body>\n      </body>\n    </body>\n  </worldbody>\n  <actuator>\n    <motor name=\"motor_motor-left\" joint=\"wheel_motor-left_joint\" gear=\"1\" ctrllimited=\"true\" ctrlrange=\"-0.078 0.078\" forcerange=\"-0.117 0.117\"/>\n    <motor name=\"motor_motor-right\" joint=\"wheel_motor-right_joint\" gear=\"1\" ctrllimited=\"true\" ctrlrange=\"-0.078 0.078\" forcerange=\"-0.117 0.117\"/>\n    <position name=\"servo_servo\" joint=\"servo_servo_joint\" gear=\"1\" kp=\"4\" kv=\"0.05\" ctrllimited=\"true\" ctrlrange=\"-1.570796 1.570796\" forcerange=\"-0.176 0.176\"/>\n  </actuator>\n</mujoco>\n",
+ "mjcf": "<mujoco model=\"breadbox_obstacle_avoiding_rover\">\n  <compiler angle=\"radian\" autolimits=\"true\"/>\n  <option timestep=\"0.0041666667\" gravity=\"0 0 -9.81\" integrator=\"implicitfast\" iterations=\"20\" solver=\"Newton\" cone=\"pyramidal\"/>\n  <default>\n    <geom contype=\"2\" conaffinity=\"1\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    <joint damping=\"0.0005\" frictionloss=\"0.002\"/>\n  </default>\n  <worldbody>\n    <geom name=\"floor\" type=\"plane\" size=\"8 8 0.1\" priority=\"1\" friction=\"0.7 0.005 0.0001\" rgba=\"0.92549 0.92549 0.905882 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-carpet\" type=\"box\" pos=\"0.35 -0.45 0.0002\" quat=\"1 0 0 0\" size=\"0.17 0.17 0.0002\" priority=\"2\" friction=\"0.95 0.005 0.0001\" rgba=\"0.788235 0.733333 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-gravel\" type=\"box\" pos=\"1 0.5 0.0002\" quat=\"1 0 0 0\" size=\"0.18 0.15 0.0002\" priority=\"2\" friction=\"0.45 0.005 0.0001\" rgba=\"0.721569 0.698039 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-ahead\" type=\"box\" pos=\"0.95 0 0.16\" quat=\"1 0 0 0\" size=\"0.03 0.45 0.16\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_box-right\" type=\"box\" pos=\"0.55 0.42 0.09\" quat=\"1 0 0 0\" size=\"0.09 0.09 0.09\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.94902 0.701961 0.419608 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_cylinder-left\" type=\"cylinder\" pos=\"0.38 -0.4 0.11\" quat=\"1 0 0 0\" size=\"0.07 0.11\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.498039 0.658824 0.788235 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_ramp\" type=\"box\" pos=\"1.5925 -0.45 0.0618\" quat=\"0.994522 0 -0.104528 0\" size=\"0.25 0.18 0.01\" priority=\"1\" friction=\"0.75 0.005 0.0001\" rgba=\"0.72549 0.768627 0.658824 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-far\" type=\"box\" pos=\"2.15 0 0.175\" quat=\"1 0 0 0\" size=\"0.03 1.1 0.175\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <body name=\"chassis\" pos=\"0 0 0.0325\" quat=\"1 0 0 0\">\n      <freejoint name=\"root\"/>\n      <inertial pos=\"-0.0064 0.0086 0.0293\" mass=\"0.211\" diaginertia=\"0.000176 0.000392 0.000539\"/>\n      <geom name=\"chassis_plate\" type=\"box\" pos=\"0.02 0 0.02\" quat=\"1 0 0 0\" size=\"0.09 0.0615 0.002\" friction=\"0.6 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_uno\" type=\"box\" pos=\"-0.0317 -0.0308 0.0295\" quat=\"1 0 0 0\" size=\"0.0343 0.0267 0.0075\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_driver\" type=\"box\" pos=\"0.0342 0.0214 0.0355\" quat=\"1 0 0 0\" size=\"0.0215 0.0215 0.0135\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_battery\" type=\"box\" pos=\"-0.0286 0.02 0.0332\" quat=\"1 0 0 0\" size=\"0.0374 0.0201 0.0112\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_cap\" type=\"box\" pos=\"-0.061 0.0521 0.028\" quat=\"1 0 0 0\" size=\"0.005 0.0052 0.006\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <body name=\"wheel_motor-left\" pos=\"0 0.0775 0\" quat=\"1 0 0 0\">\n        <joint name=\"wheel_motor-left_joint\" type=\"hinge\" axis=\"0 1 0\" damping=\"0.0005\" frictionloss=\"0.002\"/>\n        <geom name=\"wheel_motor-left_geom\" type=\"cylinder\" pos=\"0 0 0\" quat=\"0.707107 0.707107 0 0\" size=\"0.0325 0.01\" mass=\"0.035\" friction=\"1 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n      <body name=\"wheel_motor-right\" pos=\"0 -0.0775 0\" quat=\"1 0 0 0\">\n        <joint name=\"wheel_motor-right_joint\" type=\"hinge\" axis=\"0 1 0\" damping=\"0.0005\" frictionloss=\"0.002\"/>\n        <geom name=\"wheel_motor-right_geom\" type=\"cylinder\" pos=\"0 0 0\" quat=\"0.707107 0.707107 0 0\" size=\"0.0325 0.01\" mass=\"0.035\" friction=\"1 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n      <body name=\"caster\" pos=\"0.095 0 -0.0205\" quat=\"1 0 0 0\">\n        <geom name=\"caster_geom\" type=\"sphere\" pos=\"0 0 0\" quat=\"1 0 0 0\" size=\"0.012\" mass=\"0.015\" friction=\"0.05 0.005 0.0001\" priority=\"3\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n      <body name=\"servo_servo\" pos=\"0.0878 0 0.037\" quat=\"1 0 0 0\">\n        <joint name=\"servo_servo_joint\" type=\"hinge\" axis=\"0 0 1\" range=\"-1.570796 1.570796\" damping=\"0.01\" frictionloss=\"0.002\" armature=\"0.002\"/>\n        <geom name=\"servo_servo_geom\" type=\"box\" pos=\"0 0 0\" quat=\"1 0 0 0\" size=\"0.0163 0.006 0.015\" mass=\"0.009\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n        <body name=\"ultrasonic\" pos=\"0 0 0.0245\" quat=\"1 0 0 0\">\n          <geom name=\"ultrasonic_geom\" type=\"box\" pos=\"0 0 0\" quat=\"1 0 0 0\" size=\"0.0225 0.01 0.0075\" mass=\"0.008\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n          <site name=\"site_ultrasonic_ultrasonic\" pos=\"0.0245 0 0\" quat=\"1 0 0 0\" size=\"0.005\" rgba=\"1 0.35 0 1\"/>\n        </body>\n      </body>\n    </body>\n  </worldbody>\n  <actuator>\n    <motor name=\"motor_motor-left\" joint=\"wheel_motor-left_joint\" gear=\"1\" ctrllimited=\"true\" ctrlrange=\"-0.078 0.078\" forcerange=\"-0.117 0.117\"/>\n    <motor name=\"motor_motor-right\" joint=\"wheel_motor-right_joint\" gear=\"1\" ctrllimited=\"true\" ctrlrange=\"-0.078 0.078\" forcerange=\"-0.117 0.117\"/>\n    <position name=\"servo_servo\" joint=\"servo_servo_joint\" gear=\"1\" kp=\"20\" kv=\"0.6\" ctrllimited=\"true\" ctrlrange=\"-1.570796 1.570796\" forcerange=\"-0.176 0.176\"/>\n  </actuator>\n</mujoco>\n",
  "urdf": "<?xml version=\"1.0\"?>\n<robot name=\"breadbox_obstacle_avoiding_rover\">\n  <link name=\"chassis\">\n    <inertial>\n      <origin xyz=\"-0.0064 0.0086 0.0293\" rpy=\"0 0 0\"/>\n      <mass value=\"0.211\"/>\n      <inertia ixx=\"0.000176\" ixy=\"0\" ixz=\"0\" iyy=\"0.000392\" iyz=\"0\" izz=\"0.000539\"/>\n    </inertial>\n    <visual name=\"chassis_plate\">\n      <origin xyz=\"0.02 0 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.18 0.123 0.004\"/></geometry>\n    </visual>\n    <visual name=\"comp_uno\">\n      <origin xyz=\"-0.0317 -0.0308 0.0295\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </visual>\n    <visual name=\"comp_driver\">\n      <origin xyz=\"0.0342 0.0214 0.0355\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.043 0.043 0.027\"/></geometry>\n    </visual>\n    <visual name=\"comp_battery\">\n      <origin xyz=\"-0.0286 0.02 0.0332\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0748 0.0402 0.0224\"/></geometry>\n    </visual>\n    <visual name=\"comp_cap\">\n      <origin xyz=\"-0.061 0.0521 0.028\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.01 0.0104 0.012\"/></geometry>\n    </visual>\n    <collision name=\"chassis_plate\">\n      <origin xyz=\"0.02 0 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.18 0.123 0.004\"/></geometry>\n    </collision>\n    <collision name=\"comp_uno\">\n      <origin xyz=\"-0.0317 -0.0308 0.0295\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </collision>\n    <collision name=\"comp_driver\">\n      <origin xyz=\"0.0342 0.0214 0.0355\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.043 0.043 0.027\"/></geometry>\n    </collision>\n    <collision name=\"comp_battery\">\n      <origin xyz=\"-0.0286 0.02 0.0332\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0748 0.0402 0.0224\"/></geometry>\n    </collision>\n    <collision name=\"comp_cap\">\n      <origin xyz=\"-0.061 0.0521 0.028\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.01 0.0104 0.012\"/></geometry>\n    </collision>\n  </link>\n  <link name=\"wheel_motor-left\">\n    <inertial>\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <mass value=\"0.035\"/>\n      <inertia ixx=\"0.00001\" ixy=\"0\" ixz=\"0\" iyy=\"0.00001\" iyz=\"0\" izz=\"0.000018\"/>\n    </inertial>\n    <visual name=\"wheel_motor-left_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"1.570796 0 0\"/>\n      <geometry><cylinder radius=\"0.0325\" length=\"0.02\"/></geometry>\n    </visual>\n    <collision name=\"wheel_motor-left_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"1.570796 0 0\"/>\n      <geometry><cylinder radius=\"0.0325\" length=\"0.02\"/></geometry>\n    </collision>\n  </link>\n  <link name=\"wheel_motor-right\">\n    <inertial>\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <mass value=\"0.035\"/>\n      <inertia ixx=\"0.00001\" ixy=\"0\" ixz=\"0\" iyy=\"0.00001\" iyz=\"0\" izz=\"0.000018\"/>\n    </inertial>\n    <visual name=\"wheel_motor-right_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"1.570796 0 0\"/>\n      <geometry><cylinder radius=\"0.0325\" length=\"0.02\"/></geometry>\n    </visual>\n    <collision name=\"wheel_motor-right_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"1.570796 0 0\"/>\n      <geometry><cylinder radius=\"0.0325\" length=\"0.02\"/></geometry>\n    </collision>\n  </link>\n  <link name=\"caster\">\n    <inertial>\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <mass value=\"0.015\"/>\n      <inertia ixx=\"0.000001\" ixy=\"0\" ixz=\"0\" iyy=\"0.000001\" iyz=\"0\" izz=\"0.000001\"/>\n    </inertial>\n    <visual name=\"caster_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <geometry><sphere radius=\"0.012\"/></geometry>\n    </visual>\n    <collision name=\"caster_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <geometry><sphere radius=\"0.012\"/></geometry>\n    </collision>\n  </link>\n  <link name=\"servo_servo\">\n    <inertial>\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <mass value=\"0.009\"/>\n      <inertia ixx=\"0.000001\" ixy=\"0\" ixz=\"0\" iyy=\"0.000001\" iyz=\"0\" izz=\"0.000001\"/>\n    </inertial>\n    <visual name=\"servo_servo_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0326 0.012 0.03\"/></geometry>\n    </visual>\n    <collision name=\"servo_servo_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0326 0.012 0.03\"/></geometry>\n    </collision>\n  </link>\n  <link name=\"ultrasonic\">\n    <inertial>\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <mass value=\"0.008\"/>\n      <inertia ixx=\"0.000001\" ixy=\"0\" ixz=\"0\" iyy=\"0.000001\" iyz=\"0\" izz=\"0.000002\"/>\n    </inertial>\n    <visual name=\"ultrasonic_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.045 0.02 0.015\"/></geometry>\n    </visual>\n    <collision name=\"ultrasonic_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.045 0.02 0.015\"/></geometry>\n    </collision>\n  </link>\n  <joint name=\"wheel_motor-left_joint\" type=\"continuous\">\n      <parent link=\"chassis\"/>\n      <child link=\"wheel_motor-left\"/>\n      <origin xyz=\"0 0.0775 0\" rpy=\"0 0 0\"/>\n\n      <axis xyz=\"0 1 0\"/>\n  </joint>\n  <joint name=\"wheel_motor-right_joint\" type=\"continuous\">\n      <parent link=\"chassis\"/>\n      <child link=\"wheel_motor-right\"/>\n      <origin xyz=\"0 -0.0775 0\" rpy=\"0 0 0\"/>\n\n      <axis xyz=\"0 1 0\"/>\n  </joint>\n  <joint name=\"caster_fixed\" type=\"fixed\">\n      <parent link=\"chassis\"/>\n      <child link=\"caster\"/>\n      <origin xyz=\"0.095 0 -0.0205\" rpy=\"0 0 0\"/>\n  </joint>\n  <joint name=\"servo_servo_joint\" type=\"revolute\">\n      <parent link=\"chassis\"/>\n      <child link=\"servo_servo\"/>\n      <origin xyz=\"0.0878 0 0.037\" rpy=\"0 0 0\"/>\n\n      <axis xyz=\"0 0 1\"/>\n\n      <limit lower=\"-1.570796\" upper=\"1.570796\" effort=\"50\" velocity=\"100\"/>\n  </joint>\n  <joint name=\"ultrasonic_fixed\" type=\"fixed\">\n      <parent link=\"servo_servo\"/>\n      <child link=\"ultrasonic\"/>\n      <origin xyz=\"0 0 0.0245\" rpy=\"0 0 0\"/>\n  </joint>\n</robot>\n",
  "capabilities": {
   "firmwareLoop": true,

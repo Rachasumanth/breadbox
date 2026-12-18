@@ -20,7 +20,6 @@ import {
   runAgent,
   saveProject,
   shareProject,
-  simulate,
   syncSourcing,
   verify,
 } from './api';
@@ -37,8 +36,14 @@ import { TopBar, type FileMenuActions, type Mode } from './ui/TopBar';
 import { PartsPanel, OutlinerContent } from './ui/PartsPanel';
 import { InspectorPanel, NetInspector, NetlistPanel } from './ui/Inspector';
 import { AIPanel, buildExplanation, fixStepsFor, type AgentDial, type ChatMessage } from './ui/AIPanel';
-import { EnvStrip, TelemetryContent, TelemetryDrawer, DEFAULT_ENV, type EnvState } from './ui/Telemetry';
-import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, FaultCallouts, type Tool } from './ui/CanvasOverlays';
+import { TelemetryDrawer } from './ui/Telemetry';
+import { useSimEngine } from './sim/useSimEngine';
+import { SimArena } from './sim/render/SimArena';
+import { SimulateLayer } from './ui/sim/SimulateLayer';
+import { TelemetryPanel } from './ui/sim/TelemetryPanel';
+import type { CameraMode } from './sim/render/SimRenderer';
+import type { RlBackendBadge } from './ui/sim/RLStudio';
+import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, type Tool } from './ui/CanvasOverlays';
 import { CodeView } from './ui/CodeView';
 import { ExportKit, type CadItemState, type ExportTab } from './ui/ExportKit';
 import { Welcome, type RecentProject } from './ui/Welcome';
@@ -136,19 +141,17 @@ export default function App() {
 
   // ── Simulation / telemetry state ──────────────────────────────────────────
   const [compileRes, setCompileRes] = useState<any>(null);
-  const [simRes, setSimRes] = useState<any>(null);
-  const [simDuration, setSimDuration] = useState(1500);
-  const [simInputs, setSimInputs] = useState<Record<string, number>>({});
-  const [simRunning, setSimRunning] = useState(false);
-  const [simPaused, setSimPaused] = useState(false);
-  const [simElapsedMs, setSimElapsedMs] = useState(0);
-  const [env, setEnv] = useState<EnvState>(DEFAULT_ENV);
+  const [simSubMode, setSimSubMode] = useState<'sandbox' | 'rl'>('sandbox');
+  const [cameraMode, setCameraMode] = useState<CameraMode>('orbit');
   const [telemetryOpen, setTelemetryOpen] = useState(true);
   const [flashStatus, setFlashStatus] = useState<string | null>(null);
   const [hilStatus, setHilStatus] = useState<string>('not connected');
   const [hilFrame, setHilFrame] = useState<any>(null);
   const [hilConnected, setHilConnected] = useState(false);
   const hilConnRef = useRef<HilConnection | null>(null);
+
+  // Real-time WebGPU physics sandbox engine (worker + MuJoCo WASM + coupled solver)
+  const simEngine = useSimEngine({ active: mode === 'simulate' && view === 'workspace', doc, catalog });
 
   // ── AI co-pilot state ──────────────────────────────────────────────────────
   const [agentPrompt, setAgentPrompt] = useState('');
@@ -195,9 +198,9 @@ export default function App() {
   }, [toastMsg]);
 
   const roverTemplate = useMemo(() => templates.find((t) => t.id === 'tpl-obstacle-rover')?.doc ?? null, [templates]);
-  const canToggleBroken = !!doc && !!roverTemplate && roverTemplateExists(doc);
-  const brokenDemo = !!doc && isBrokenRover(doc);
   const engine: 'local' | 'cloud' = mode === 'simulate' || agentBusy || !!busy ? 'cloud' : 'local';
+  // RL backend badge (Milestone 3/4 wires this to the live FastAPI RL service)
+  const rlBackend: RlBackendBadge = { connected: false, label: 'RL Backend: Offline', training: null };
 
   // ── Recent projects (with fault counts) ────────────────────────────────────
   const refreshRecent = async () => {
@@ -339,22 +342,6 @@ export default function App() {
     return () => clearTimeout(t);
   }, [doc, readOnly]);
 
-  // ── Simulation timer ───────────────────────────────────────────────────────
-  useEffect(() => {
-    if (!simRunning || simPaused) return;
-    const iv = setInterval(() => {
-      setSimElapsedMs((prev) => {
-        const next = prev + 100;
-        if (next >= simDuration) {
-          setSimRunning(false);
-          return simDuration;
-        }
-        return next;
-      });
-    }, 100);
-    return () => clearInterval(iv);
-  }, [simRunning, simPaused, simDuration]);
-
   // ── Derived ────────────────────────────────────────────────────────────────
   const selectedComp = doc && selectedId ? doc.components[selectedId] : null;
   const selectedPart = selectedComp ? catalog.find((p) => p.id === selectedComp.partId) : null;
@@ -434,11 +421,7 @@ export default function App() {
     setProposal(null);
     setAgentError(null);
     setAgentLog(null);
-    setSimRes(null);
     setCompileRes(null);
-    setSimRunning(false);
-    setSimPaused(false);
-    setSimElapsedMs(0);
     setVerifyRes(null);
     setMessages([]);
     setSelectedNetId(null);
@@ -613,7 +596,7 @@ export default function App() {
     setFileMenuOpen(false);
     setModal(null);
     setExportOpen(false);
-    setSimRunning(false);
+    simEngine.setPaused(true);
     setView('welcome');
     setMobileTab('workspace');
     refreshRecent();
@@ -774,91 +757,11 @@ export default function App() {
       setAgentLog(null);
       setMessages([]);
       toast('Deterministic repair applied: 18650 pack reconnected to the L298N feed with common ground.');
-      if (modeRef.current === 'simulate') startSimulation(next);
       return;
     }
     const diag = (verifyRes?.diagnostics ?? []).find((d) => d.fix?.patch);
     if (diag) await applyDiagnosticFix(diag);
     else toast('No deterministic fix is available for these diagnostics — use Auto-Fix via AI.');
-  };
-
-  // ── Simulation ─────────────────────────────────────────────────────────────
-  const runSimulationFor = async (docArg: ProjectDoc, opts?: { silentBusy?: boolean }) => {
-    if (!docArg) return;
-    if (!opts?.silentBusy) setBusy('Running simulation…');
-    setSimRes(null);
-    try {
-      const inputs: Array<{ atMs: number; componentId: string; pinId: string; value: number }> = [];
-      for (const [cid, comp] of Object.entries(docArg.components)) {
-        const part = catalog.find((p) => p.id === comp.partId);
-        const kind = part?.behavioral?.kind;
-        if (kind === 'button') {
-          inputs.push({ atMs: 300, componentId: cid, pinId: 'A', value: simInputs[cid] ?? 1 });
-        } else if (kind === 'analog_sensor') {
-          const outPin = part?.electrical.pins.find((p) => p.id === 'OUT') ? 'OUT' : 'AO';
-          inputs.push({ atMs: 300, componentId: cid, pinId: outPin, value: simInputs[cid] ?? 0 });
-        }
-      }
-      const res = await simulate(docArg, simDuration, inputs);
-      setSimRes(res);
-    } catch (e) {
-      setSimRes({ ok: false, error: (e as Error).message });
-    } finally {
-      if (!opts?.silentBusy) setBusy(null);
-    }
-  };
-
-  const startSimulation = (docArg?: ProjectDoc) => {
-    const d = docArg ?? docRef.current;
-    if (!d) return;
-    setSimRunning(true);
-    setSimPaused(false);
-    setSimElapsedMs(0);
-    void runSimulationFor(d, { silentBusy: true });
-  };
-
-  const simPlay = () => {
-    if (simRunning && !simPaused) {
-      setSimPaused(true);
-      return;
-    }
-    if (simPaused && simRes) {
-      setSimPaused(false);
-      return;
-    }
-    startSimulation();
-  };
-  const simPause = () => {
-    if (simRunning) setSimPaused(true);
-  };
-  const simReset = () => {
-    setSimRunning(false);
-    setSimPaused(false);
-    setSimElapsedMs(0);
-    setSimRes(null);
-  };
-
-  const toggleSimInput = (cid: string, next: number) => {
-    setSimInputs((s) => ({ ...s, [cid]: next }));
-  };
-
-  const handleBrokenDemo = (v: boolean) => {
-    if (!doc || readOnly) return;
-    pushHistory();
-    let next: ProjectDoc;
-    if (v) next = makeBrokenRover(doc);
-    else if (roverTemplate) next = restoreHealthyRover(roverTemplate, doc);
-    else return;
-    setDoc(next);
-    setProposal(null);
-    setAgentError(null);
-    setAgentLog(null);
-    setMessages([]);
-    setSimRes(null);
-    toast(v ? 'Broken Robot demo: L298N motor power moved onto the 5V logic rail.' : 'Healthy wiring restored: motors powered from the 2S 18650 pack.');
-    if (modeRef.current === 'simulate') {
-      setTimeout(() => startSimulation(next), 60);
-    }
   };
 
   // ── Compile / flash ────────────────────────────────────────────────────────
@@ -1076,7 +979,6 @@ export default function App() {
       setAgentError(null);
       setMessages([]);
       toast('AI proposal applied.');
-      if (modeRef.current === 'simulate') setTimeout(() => startSimulation(res.doc ?? docRef.current ?? undefined), 80);
     } catch (e) {
       setAgentError((e as Error).message);
       setError((e as Error).message);
@@ -1356,11 +1258,8 @@ export default function App() {
       setRightTab('agent');
       setRightOpen(true);
       setTelemetryOpen(true);
-      if (isMobile) setMobileTab('agent');
-      startSimulation();
+      if (isMobile) setMobileTab('workspace');
     } else {
-      setSimRunning(false);
-      setSimPaused(false);
       if (isMobile) setMobileTab('workspace');
       if (m === 'design' || m === 'wire') {
         setRightTab('inspector');
@@ -1390,8 +1289,7 @@ export default function App() {
     }
     if (modeRef.current !== 'design') {
       setMode('design');
-      setSimRunning(false);
-      setSimPaused(false);
+      simEngine.setPaused(true);
       setRightTab('inspector');
     }
     setLeftTab('parts');
@@ -1484,7 +1382,7 @@ export default function App() {
       }
       if (e.key === ' ' || e.code === 'Space') {
         e.preventDefault();
-        if (modeRef.current === 'simulate') simPlay();
+        if (modeRef.current === 'simulate') simEngine.togglePlay();
         else changeMode('simulate');
         return;
       }
@@ -1683,46 +1581,6 @@ export default function App() {
     onToast: toast,
   };
 
-  const simNode = (simRes: any) => (
-    <TelemetryContent
-      doc={doc}
-      catalog={catalog}
-      verifyRes={verifyRes}
-      simRes={simRes}
-      simRunning={simRunning && !simPaused}
-      simElapsedMs={simElapsedMs}
-      env={env}
-      simDuration={simDuration}
-      onSimDuration={setSimDuration}
-      onRunSim={() => {
-        startSimulation();
-      }}
-      busy={busy}
-      hilStatus={hilStatus}
-      hilFrame={hilFrame}
-      hilConnected={hilConnected}
-      onHilConnect={() => void hilConnectAction()}
-    />
-  );
-
-  const envStripNode = (
-    <EnvStrip
-      env={env}
-      onEnv={(patch) => setEnv((e) => ({ ...e, ...patch }))}
-      doc={doc}
-      catalog={catalog}
-      simInputs={simInputs}
-      onToggleSimInput={toggleSimInput}
-      brokenDemo={brokenDemo}
-      onBrokenDemo={handleBrokenDemo}
-      canToggleBroken={canToggleBroken}
-      onResetEnv={() => {
-        setEnv(DEFAULT_ENV);
-        toast('Virtual environment reset.');
-      }}
-    />
-  );
-
   const leftPanel =
     mode === 'wire' ? (
       <div className="side-card left-card float-left">
@@ -1878,14 +1736,8 @@ export default function App() {
         onShare={() => void shareProjectAction()}
         onClassroom={() => void openClassroom()}
         menu={fileMenu}
-        sim={{
-          running: simRunning,
-          paused: simPaused,
-          elapsedMs: simElapsedMs,
-          onPlay: simPlay,
-          onPause: simPause,
-          onReset: simReset,
-        }}
+        simEngine={simEngine}
+        rlBackend={rlBackend}
         busy={busy}
       />
 
@@ -1939,22 +1791,23 @@ export default function App() {
         >
           <div className="dot-grid" />
           <div className="scene-layer">
-            <Scene3D
-              doc={sceneDoc}
-              catalog={catalog}
-              selectedId={previewing ? null : selectedId}
-              onSelect={(id) => {
-                if (!previewing) setSelectedId(id);
-              }}
-              pendingPin={previewing || readOnly ? null : pendingPin}
-              onPinClick={(ref) => {
-                if (!previewing && !readOnly) handlePinAction(ref);
-              }}
-              ghost={previewing}
-              simState={mode === 'simulate' && simRes?.ok ? simRes.data : null}
-              simInputs={simInputs}
-              simRunning={simRunning && !simPaused}
-            />
+            {mode === 'simulate' ? (
+              <SimArena engine={simEngine} cameraMode={cameraMode} />
+            ) : (
+              <Scene3D
+                doc={sceneDoc}
+                catalog={catalog}
+                selectedId={previewing ? null : selectedId}
+                onSelect={(id) => {
+                  if (!previewing) setSelectedId(id);
+                }}
+                pendingPin={previewing || readOnly ? null : pendingPin}
+                onPinClick={(ref) => {
+                  if (!previewing && !readOnly) handlePinAction(ref);
+                }}
+                ghost={previewing}
+              />
+            )}
           </div>
 
           {mode === 'wire' && (
@@ -1985,8 +1838,6 @@ export default function App() {
               </div>
             </>
           )}
-
-          {mode === 'simulate' && <FaultCallouts doc={sceneDoc} diagnostics={verifyRes?.diagnostics ?? []} visible={!previewing} compact={isNarrow} />}
 
           {!readOnly && mode !== 'simulate' && leftOpen && leftPanel}
           {!leftOpen && mode !== 'simulate' && !readOnly && (
@@ -2055,14 +1906,26 @@ export default function App() {
 
           {mode === 'simulate' && (
             <>
-              <div className="env-strip-wrap">{envStripNode}</div>
+              <SimulateLayer
+                engine={simEngine}
+                subMode={simSubMode}
+                onSubMode={setSimSubMode}
+                rlBackend={rlBackend}
+                cameraMode={cameraMode}
+                onCameraMode={setCameraMode}
+              />
               <TelemetryDrawer
                 open={telemetryOpen}
                 onToggle={() => setTelemetryOpen(!telemetryOpen)}
                 title="Telemetry"
-                subtitle={`${simRunning && !simPaused ? 'live' : 'idle'} · ${(simElapsedMs / 1000).toFixed(2)}s`}
+                subtitle="MuJoCo WASM · 240 Hz · passive live monitor"
               >
-                {simNode(simRes)}
+                <TelemetryPanel
+                  engine={simEngine}
+                  hilStatus={hilStatus}
+                  hilConnected={hilConnected}
+                  onHilConnect={() => void hilConnectAction()}
+                />
               </TelemetryDrawer>
             </>
           )}
@@ -2149,23 +2012,7 @@ export default function App() {
       onPreviewProposal={setPreviewProposal}
       onQuick={(q) => sendAgentPrompt(q)}
       onToast={toast}
-      simRes={simRes}
-      simRunning={simRunning && !simPaused}
-      simElapsedMs={simElapsedMs}
-      env={env}
-      onEnv={(patch) => setEnv((e) => ({ ...e, ...patch }))}
-      simInputs={simInputs}
-      onToggleSimInput={toggleSimInput}
-      brokenDemo={brokenDemo}
-      onBrokenDemo={handleBrokenDemo}
-      canToggleBroken={canToggleBroken}
-      onResetEnv={() => {
-        setEnv(DEFAULT_ENV);
-        toast('Virtual environment reset.');
-      }}
-      simDuration={simDuration}
-      onSimDuration={setSimDuration}
-      onRunSim={() => startSimulation()}
+      simEngine={simEngine}
       hilStatus={hilStatus}
       hilFrame={hilFrame}
       hilConnected={hilConnected}
@@ -2472,9 +2319,6 @@ function PartGlyphSmall({ part }: { part: Part }) {
   );
 }
 
-function roverTemplateExists(doc: ProjectDoc): boolean {
-  return ['battery', 'driver', 'uno', 'cap', 'ultrasonic', 'servo'].every((id) => !!doc.components[id]) && !!doc.nets['rail-5v'];
-}
 
 // keep some helpers referenced for type-only imports used in other modules
 export type { CadResponse, TemplateSummary, Part, BomItem, Diagnostic };

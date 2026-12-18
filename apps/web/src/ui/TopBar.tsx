@@ -4,6 +4,9 @@ import type { ProjectDoc } from '../types';
 import type { CollabStatus } from '../collab';
 import { Icon } from './icons';
 import { IconButton } from './controls';
+import type { SimEngineClient } from '../sim/SimEngineClient';
+import { useSimState, useSimTick } from '../sim/useSimEngine';
+import type { RlBackendBadge } from './sim/RLStudio';
 
 export type Mode = 'design' | 'wire' | 'code' | 'simulate';
 
@@ -51,7 +54,8 @@ export function TopBar({
   onShare,
   onClassroom,
   menu,
-  sim,
+  simEngine,
+  rlBackend,
   busy,
 }: {
   doc: ProjectDoc;
@@ -76,7 +80,8 @@ export function TopBar({
   onShare: () => void;
   onClassroom: () => void;
   menu: FileMenuActions;
-  sim: { running: boolean; paused: boolean; elapsedMs: number; onPlay: () => void; onPause: () => void; onReset: () => void };
+  simEngine: SimEngineClient | null;
+  rlBackend?: RlBackendBadge;
   busy: string | null;
 }) {
   const importRef = useRef<HTMLInputElement>(null);
@@ -188,25 +193,7 @@ export function TopBar({
             </button>
           ))}
         </div>
-        {mode === 'simulate' && (
-          <div className="transport" role="group" aria-label="Simulation transport">
-            <button
-              type="button"
-              className={`transport-play ${sim.running && !sim.paused ? 'is-running' : ''}`}
-              onClick={sim.running && !sim.paused ? sim.onPause : sim.onPlay}
-              title={sim.running && !sim.paused ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
-            >
-              <Icon name={sim.running && !sim.paused ? 'pause' : 'play'} size={14} />
-            </button>
-            <button type="button" className="transport-btn" onClick={sim.onPause} title="Pause" disabled={!sim.running}>
-              <Icon name="pause" size={14} />
-            </button>
-            <button type="button" className="transport-btn" onClick={sim.onReset} title="Reset simulation">
-              <Icon name="reset" size={14} />
-            </button>
-            <span className="transport-time">{formatClock(sim.elapsedMs)}</span>
-          </div>
-        )}
+        {mode === 'simulate' && simEngine && <SimTransport engine={simEngine} />}
       </div>
 
       <div className="topbar-right">
@@ -236,16 +223,72 @@ export function TopBar({
               ? `${warningCount} Warning${warningCount === 1 ? '' : 's'}`
               : '0 Faults'}
         </button>
-        <span className={`engine-pill ${engine === 'cloud' ? 'is-cloud' : ''}`} title="Hybrid compute engine">
-          <Icon name="chip" size={14} />
-          Engine: {engine === 'cloud' ? 'Cloud Sim' : busy ? 'Cloud Sim' : 'Local WASM'}
-        </span>
+        {mode === 'simulate' && simEngine ? (
+          <SimHardwareBadges engine={simEngine} rlBackend={rlBackend} />
+        ) : (
+          <span className={`engine-pill ${engine === 'cloud' ? 'is-cloud' : ''}`} title="Hybrid compute engine">
+            <Icon name="chip" size={14} />
+            Engine: {engine === 'cloud' ? 'Cloud Sim' : busy ? 'Cloud Sim' : 'Local WASM'}
+          </span>
+        )}
         <button type="button" className="btn btn-primary export-btn" onClick={onExport}>
           <Icon name="download" size={15} />
           Export Kit
         </button>
       </div>
     </header>
+  );
+}
+
+function SimTransport({ engine }: { engine: SimEngineClient }) {
+  useSimTick(engine);
+  const state = useSimState(engine);
+  const frame = engine.latestFrame;
+  const running = !state.paused;
+  const elapsedMs = (frame?.simTime ?? 0) * 1000;
+  return (
+    <div className="transport" role="group" aria-label="Simulation transport">
+      <button
+        type="button"
+        className={`transport-play ${running ? 'is-running' : ''}`}
+        onClick={() => engine.togglePlay()}
+        title={running ? 'Pause simulation (Space)' : 'Play simulation (Space)'}
+      >
+        <Icon name={running ? 'pause' : 'play'} size={14} />
+      </button>
+      <button type="button" className="transport-btn" onClick={() => engine.setPaused(true)} title="Pause" disabled={!running}>
+        <Icon name="pause" size={14} />
+      </button>
+      <button type="button" className="transport-btn" onClick={() => engine.reset()} title="Reset simulation">
+        <Icon name="reset" size={14} />
+      </button>
+      <span className="transport-time">{formatClock(elapsedMs)}</span>
+    </div>
+  );
+}
+
+function SimHardwareBadges({ engine, rlBackend }: { engine: SimEngineClient; rlBackend?: RlBackendBadge }) {
+  useSimState(engine);
+  const state = engine.state;
+  const clientLabel = state.clientBackend === 'webgpu' ? 'Client: WebGPU' : state.clientBackend === 'webgl2' ? 'Client: WebGL2 Fallback' : 'Client: …';
+  const rlLabel = rlBackend?.label ?? 'RL Backend: Offline';
+  return (
+    <>
+      <span className={`engine-pill sim-hw-pill ${state.clientBackend === 'webgpu' ? 'is-cloud' : ''}`} title={state.gpuRaycast || 'Renderer backend'}>
+        <Icon name="chip" size={14} />
+        {clientLabel}
+      </span>
+      <span className={`engine-pill sim-hw-pill ${rlBackend?.connected ? 'is-cloud' : ''}`} title="Detached backend VM RL training service">
+        <Icon name="simulate" size={14} />
+        {rlLabel}
+      </span>
+      {rlBackend?.training && (
+        <span className="engine-pill sim-hw-pill is-cloud" title="Detached training progress — keeps running if you close this tab">
+          <Icon name="activity" size={14} />
+          {rlBackend.training}
+        </span>
+      )}
+    </>
   );
 }
 
