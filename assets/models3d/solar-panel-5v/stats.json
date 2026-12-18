@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 500196,
+  "objects": 239,
+  "triangles": 7888,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#1A1B1F",
+    "Junction_Black",
+    "Junction_Lid",
+    "Junction_Screw",
+    "Solar_Backsheet",
+    "Solar_Cell_0",
+    "Solar_Cell_1",
+    "Solar_Cell_2",
+    "Solar_Frame",
+    "Solar_Grid",
+    "Wire_#1B1B1F",
+    "Wire_#D22B2B",
+    "Wire_Tin"
+  ],
+  "bboxMinMm": [
+    -55.0,
+    -35.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    55.0,
+    35.0,
+    5.93
+  ],
+  "sizeMm": [
+    110.0,
+    70.0,
+    5.93
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "solar-panel-5v",
+  "expectedBboxMm": [
+    110.0,
+    70.0,
+    5.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.93
+  ],
+  "bboxWithinTolerance": true
+}

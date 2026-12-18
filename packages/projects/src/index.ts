@@ -134,7 +134,7 @@ export const TEMPLATE_SPECS: TemplateSpec[] = [
       { id: 'pump', partId: 'pump-5v-mini', label: 'Water Pump', position: [55, 15, 0] },
       { id: 'lcd', partId: 'lcd-16x2-i2c', label: 'LCD', position: [0, -95, 0] },
       { id: 'button', partId: 'push-button', label: 'Water Button', position: [-55, 40, 0] },
-      { id: 'pump-psu', partId: 'usb-power-5v', label: 'Pump 5V Supply', position: [-45, 15, 0] },
+      { id: 'pump-psu', partId: 'usb-power-5v', label: 'Pump 5V Supply', position: [-65, 15, 0] },
     ],
     nets: [
       { id: 'rail-5v', kind: 'power', pins: ['uno.5V', 'soil.VCC', 'relay.VCC', 'lcd.VCC'] },

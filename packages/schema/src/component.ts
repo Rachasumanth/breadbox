@@ -117,6 +117,14 @@ export const deviceKindSchema = z.enum([
   'mcu_board',
   'mechanical',
   'rfid_rc522',
+  'stepper',
+  'solenoid',
+  'display_generic',
+  'comm_module',
+  'power_module',
+  'diode',
+  'transistor',
+  'logic',
 ]);
 export type DeviceKind = z.infer<typeof deviceKindSchema>;
 
@@ -124,7 +132,7 @@ export const componentPackageSchema = z.object({
   schemaVersion: z.literal('0.1'),
   id: z.string().min(1),
   name: z.string().min(1),
-  category: z.enum(['board', 'sensor', 'actuator', 'display', 'driver', 'power', 'passive', 'mechanical']),
+  category: z.enum(['board', 'sensor', 'actuator', 'display', 'driver', 'power', 'passive', 'mechanical', 'connectivity']),
   shape: z
     .object({
       kind: z.enum(['box', 'cylinder']),

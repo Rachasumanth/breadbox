@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 456964,
+  "objects": 50,
+  "triangles": 12236,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -10.0,
+    -7.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.0,
+    7.5,
+    5.9
+  ],
+  "sizeMm": [
+    20.0,
+    15.0,
+    5.9
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "drv8833-motor-driver",
+  "expectedBboxMm": [
+    20.0,
+    15.0,
+    6.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.1
+  ],
+  "bboxWithinTolerance": true
+}

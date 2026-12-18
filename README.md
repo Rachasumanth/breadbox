@@ -61,9 +61,10 @@ The AI backend uses Fireworks' OpenAI-compatible `/chat/completions` endpoint wi
 | HIL telemetry (M3) | `@B:{json}` serial protocol, firmware instrumentation (`breadbox_telemetry.h`, 115200 baud), parser + compare, UI HIL bench connect | `packages/sim/src/hil.test.ts` instruments + compiles + simulates telemetry frames from emulated UART |
 | MCP adapter (M3) | stdio JSON-RPC MCP server exposing all 15 tools to external agents | `cloud/mcp-server` test (initialize/list/call/mutate) |
 | Bench export + CI/Docker | `bench:export` → cases.jsonl/predictions.jsonl/summary.json; GitHub Actions (core/AVR/ESP32/CAD); Dockerfile + compose | `npm run bench:export`; files in `.github/workflows`, `Dockerfile`, `infra/` |
+| 100-part IoT catalog + working 3D | 29 curated parts + 71 global top-100 additions (boards, sensors, actuators, drivers, displays, connectivity, power, passives, mechanical); **100 GLB models**, 90 built in Wave 2 with simulation-bound `ANIM_*` nodes; 1,034,823 triangles, 36.7 MB | `npm run catalog:validate` → 100 parts; `npm run models:sync` → 100/100; `docs/3d-models/QA-REPORT-WAVE2.md`; `assets/models3d/_qa/all-100-contact-sheet.png` |
 | 5 canonical student projects | Line follower, obstacle-avoiding rover, weather station, smart plant waterer, smart dustbin — full wiring + Arduino sketches | `packages/projects`, all pass ERC + power with zero diagnostics |
 | AI agent harness (Fireworks) | 15 typed tools over the same tool surface as the UI (scene, catalog, wiring, ERC, power, firmware, compile, simulation incl. stall events, BOM); staged proposals with diff, verifier report, accept/reject; anchor locks; turn/token budgets | 4 live runs: `led-button`, `from-scratch`, `fix-9v` (diagnosed 9V sag → 2S pack + TB6612 swap), HTTP `/agent` |
-| Web app ("Figma for robotics") | **Tactile Hardware UI** + 10 detailed GLB component models (light workbench chrome, Inter + JetBrains Mono, signal-orange actions): Welcome dashboard, Design, Wire, Code (split editor + live 3D pin reference), Simulate (3D fault callouts, virtual-environment sliders, power/scope/serial telemetry, AI Co-Pilot), Export Kit (BOM / STL / step-by-step wiring / flash; real `.zip` download). Three.js workbench (orbit/zoom, click-select, labels, wire tubes, 3D pin picking, ghost-diff preview, STL preview), live collaboration presence, Share, Classroom | `apps/web/dist` served at `http://localhost:4311/`; verified at 1512×900, 1280×800, 1024×768 and 390×844 (no console errors) |
+| Web app ("Figma for robotics") | **Tactile Hardware UI** + 100 working GLB component models (light workbench chrome, Inter + JetBrains Mono, signal-orange actions): Welcome dashboard, Design, Wire, Code (split editor + live 3D pin reference), Simulate (3D fault callouts, virtual-environment sliders, power/scope/serial telemetry, AI Co-Pilot), Export Kit (BOM / STL / step-by-step wiring / flash; real `.zip` download). Three.js workbench (orbit/zoom, click-select, labels, wire tubes, 3D pin picking, ghost-diff preview, STL preview), live collaboration presence, Share, Classroom | `apps/web/dist` served at `http://localhost:4311/`; verified at 1512×900, 1280×800, 1024×768 and 390×844 (no console errors) |
 | API server | Fastify modular monolith: projects, templates, catalog, verify, power, compile, simulate (T3 stalls), bom, fix, agent, proposals, artifacts/guide, cad/generate, sourcing, share, comments, classroom, WebSocket collab | `GET /health` etc. |
 
 ### Frontend — Tactile Hardware UI
@@ -97,6 +98,17 @@ Ten real, market-available IoT components were modelled as self-contained GLB fi
 - **In the app:** `Scene3D.tsx` loads `/models/<part-id>.glb` via `GLTFLoader` with per-instance cloned materials, primitive fallback, selection/ghost highlights, click-to-select, wires and pin dots. Catalog entries set `mechanical.model`.
 - **Sync / rebuild:** `npm run models:sync` → `npm run build:web`. Full QA evidence and limitations: [`docs/3d-models/QA-REPORT.md`](docs/3d-models/QA-REPORT.md); market list: [`docs/3d-models/iot-components-market.md`](docs/3d-models/iot-components-market.md).
 
+### 3D models — Wave 2: 100 working IoT components
+
+Breadbox now carries a **100-part global top-100 IoT catalog** with **100 working GLB models**. 90 new models (71 new parts + the 19 existing primitive-only parts) were built by 15 sub-agents in 3 waves of 5 (6 models per batch).
+
+- **Working, not static:** models carry `ANIM_*` nodes bound to live simulator state (`relays`, `sensors`, `activity`, `leds`, `buzzers`, `servos`, `motors`, `displays`). Wheels/gears/impellers spin, servo horns turn, LEDs/RGB LEDs light, buzzers vibrate, relay/solenoid armatures click, buttons depress, sensors pulse, HC-SR04 emits pulse rings, and OLED/LCD/TM1637/MAX7219/ILI9341 render live canvas screens. See [`docs/3d-models/WORKING-MODELS.md`](docs/3d-models/WORKING-MODELS.md).
+- **Research:** 5 parallel research agents produced [`docs/3d-models/research/`](docs/3d-models/research/) and the canonical ranked list [`05-global-popularity-synthesis.md`](docs/3d-models/research/05-global-popularity-synthesis.md).
+- **Catalog:** `packages/catalog/src/parts-extra.ts` (71 new parts, generated by `scripts/gen-parts-extra.py`), new `connectivity` category and 8 new device kinds. `npm run catalog:validate` → `catalog ok: 100 parts`.
+- **Build/QA:** `assets/models3d/_batches/batch-01…15/` (configs + `generate_batch.py` + per-batch `tweaks.py`), per-part `qa.md`/renders under `assets/models3d/<part-id>/`, batch sheets in `assets/models3d/_qa/batches/`, 100-model sheet `assets/models3d/_qa/all-100-contact-sheet.png`.
+- **App:** `apps/web/src/modelAnim.ts` + `Scene3D.tsx`; `App.tsx`/`Mobile.tsx` pass `simState`, `simInputs`, `simRunning`; `npm run models:sync` copies all 100 GLBs into `apps/web/public/models`.
+- **Evidence:** [`docs/3d-models/QA-REPORT-WAVE2.md`](docs/3d-models/QA-REPORT-WAVE2.md) · in-app working showcase screenshot [`docs/3d-models/screenshots/app-working-showcase-sim.png`](docs/3d-models/screenshots/app-working-showcase-sim.png).
+
 ### Live agent runs (Fireworks, project key `fw_…`)
 
 1. **`led-button`** — on the weather station: agent resolved a D2 conflict by moving DHT22 to D4, placed LED + 220Ω resistor + push button, wired them, rewrote firmware, ran ERC (0/0), compile (18,486 bytes), power (0 diagnostics) and simulation (`pressed` printed on injected presses). **10 turns, 75,154 tokens, $0.0070, 30 s.**
@@ -117,7 +129,7 @@ breadbox/
     agent-service/        PROPRIETARY: Fireworks client, prompt, orchestrator, diff, smoke CLI
   packages/
     schema/               Zod schemas: ProjectDoc, ComponentPackage, Diagnostic
-    catalog/              29 parts + validation scripts
+    catalog/              100 parts (29 base + 71 top-100 additions) + validation scripts
     projects/             5 canonical project fixtures + Arduino sketches
     verifiers/            netlist, ERC rules, power-rail solver, deterministic fix patches
     sim/                  arduino-cli compile service, Intel HEX parser, avr8js runtime + devices
@@ -133,7 +145,7 @@ breadbox/
     mcp-server/           MCP stdio server exposing all tools to external agents
   services/
     cad/generate.py       build123d + trimesh CAD/DFM worker
-  assets/models3d/        Wave-1 Blender sources, GLBs, QA renders, contact sheet
+  assets/models3d/        100 model sources/GLBs/QA renders, 15 batch folders, contact sheets
   bench/                  Planted-fault benchmark (cases, runner, export, vitest gate)
   docs/                   design-argument.md, implementation-plan.md, STATUS.md, 3d-models/, adr/, pilot/
   .github/workflows/      CI (core, AVR sim, ESP32, CAD)
@@ -148,7 +160,7 @@ breadbox/
 | `npm run bench` | Planted-fault benchmark with pass/fail gate (catch ≥ 85%, false positives ≤ 5%) |
 | `npm run typecheck` | TypeScript check for packages, API, agent, bench |
 | `npm run typecheck:web` | TypeScript check for the web app |
-| `npm run models:sync` | Copy the ten accepted GLBs into `apps/web/public/models` |
+| `npm run models:sync` | Copy all 100 accepted GLBs into `apps/web/public/models` |
 | `npm run build:web` | Build the web UI |
 | `npm run start:api` | Run API (+ built web UI) on `:4311` |
 | `npm run dev:api` / `dev:web` | Dev servers |
@@ -195,6 +207,6 @@ ProjectDoc (Zod) ──► Netlist ──► Verifiers (ERC, power, collision) �
 - **Physical hardware steps** (WebSerial flashing, HIL from a real board) are covered by protocol-level tests (STK500 mock bootloader, telemetry from emulated UART) but not on physical boards in this environment.
 - **Student pilots** are prepared (`docs/pilot/`) but not executed here.
 - Persistence is a JSON file (`.data/store.json`); Postgres/Redis and Docker/CI were not executed in this environment (Docker unavailable).
-- 3D models: the ten Wave-1 parts use detailed GLBs; the remaining catalog parts still render as dimension-accurate primitives with labels. Models use geometry + materials (no image textures); header pitches on some parts follow catalog pin dots rather than physical 2.54 mm. See `docs/3d-models/QA-REPORT.md` for per-part limitations.
+- 3D models: all 100 catalog parts use bundled GLBs (10 hand-built Wave-1 models + 90 batch-built Wave-2 working models). Passive/mechanical parts are static by nature; new boards beyond Uno/Nano/ESP32/Pico are catalogued with boardRules and working 3D status nodes but are not compiled/simulated yet; generic displays (TM1637/MAX7219/ILI9341/WS2812B/RGB) animate from clock/activity rather than protocol emulation. See `docs/3d-models/QA-REPORT-WAVE2.md` for details.
 - `ngspice` transient co-simulation is replaced by the deterministic T3 coupled DC/RC power model.
 - See `docs/STATUS.md` for the full milestone matrix and evidence.

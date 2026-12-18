@@ -1,0 +1,62 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 737604,
+  "objects": 128,
+  "triangles": 21364,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Green",
+    "ANIM_LED_Red",
+    "ANIM_Screen_Mat",
+    "Barrel_Jack",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "ESP32_Shield",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Matrix_Dark",
+    "Matrix_Frame",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Port_Dark",
+    "Silk_#F5F5F0",
+    "USB_C"
+  ],
+  "bboxMinMm": [
+    -35.5,
+    -26.7,
+    0.0
+  ],
+  "bboxMaxMm": [
+    35.2,
+    26.7,
+    15.4
+  ],
+  "sizeMm": [
+    70.7,
+    53.4,
+    15.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "arduino-uno-r4-wifi",
+  "expectedBboxMm": [
+    68.6,
+    53.4,
+    15.0
+  ],
+  "bboxDiffMm": [
+    2.1,
+    0.0,
+    0.4
+  ],
+  "bboxWithinTolerance": true
+}

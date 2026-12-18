@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 81392,
+  "objects": 8,
+  "triangles": 2296,
+  "materials": [
+    "Buzzer_Black",
+    "Buzzer_Hole",
+    "Buzzer_Top",
+    "Ink_#E5E7EB",
+    "Metal_Silver"
+  ],
+  "bboxMinMm": [
+    -5.8,
+    -5.81,
+    0.0
+  ],
+  "bboxMaxMm": [
+    5.8,
+    5.81,
+    9.14
+  ],
+  "sizeMm": [
+    11.6,
+    11.61,
+    9.14
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "piezo-buzzer",
+  "expectedBboxMm": [
+    12.0,
+    12.0,
+    9.0
+  ],
+  "bboxDiffMm": [
+    -0.4,
+    -0.39,
+    0.14
+  ],
+  "bboxWithinTolerance": true
+}

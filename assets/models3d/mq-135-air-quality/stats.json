@@ -1,0 +1,61 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 648920,
+  "objects": 92,
+  "triangles": 17766,
+  "materials": [
+    "ANIM_LED_Green",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "MQ_Band",
+    "MQ_Mesh",
+    "MQ_Rim",
+    "MQ_TopDark",
+    "MQ_Wire",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Resistor_Black",
+    "SMD_Ceramic",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -16.0,
+    -11.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.0,
+    11.0,
+    15.29
+  ],
+  "sizeMm": [
+    32.0,
+    22.0,
+    15.29
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mq-135-air-quality",
+  "expectedBboxMm": [
+    32.0,
+    22.0,
+    16.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.71
+  ],
+  "bboxWithinTolerance": true
+}

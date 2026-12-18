@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 381132,
+  "objects": 40,
+  "triangles": 10544,
+  "materials": [
+    "ANIM_LED_Green",
+    "Encoder_Bushing",
+    "Encoder_Dark",
+    "Encoder_Knob",
+    "Encoder_Line",
+    "Encoder_Metal",
+    "Encoder_Shaft",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -16.0,
+    -10.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.0,
+    10.0,
+    23.66
+  ],
+  "sizeMm": [
+    32.0,
+    20.0,
+    23.66
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "rotary-encoder-module",
+  "expectedBboxMm": [
+    32.0,
+    20.0,
+    24.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.34
+  ],
+  "bboxWithinTolerance": true
+}

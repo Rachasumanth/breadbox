@@ -62,6 +62,8 @@ interface DeviceBinding {
   lcd?: LCD1602Device;
   motor?: { driverId: string; in1?: string; in2?: string; en?: string };
   relayIn?: string;
+  analogVolts?: number;
+  digitalValue?: number;
 }
 
 export interface SimState {
@@ -76,6 +78,12 @@ export interface SimState {
     | { kind: 'oled'; width: number; height: number; litPixels: number; displayOn: boolean; framebufferBase64: string }
     | { kind: 'lcd'; width: number; height: number; text: string[] }
   >;
+  /** Relay / MOSFET switch states, keyed by component id. */
+  relays: Record<string, { on: boolean }>;
+  /** Virtual sensor readings (HC-SR04 cm, analog volts, button pressed/released), keyed by component id. */
+  sensors: Record<string, { value: number; unit?: string; label?: string }>;
+  /** Per-component activity derived from connected board pin levels — drives generic 3D actuators/sensors. */
+  activity: Record<string, { signal: number; powered: boolean }>;
   serial: string;
   power?: DynamicPowerState;
 }
@@ -344,6 +352,16 @@ export class AvrSimulator {
           }
           break;
         }
+        case 'relay':
+          binding.boardPins.signal = this.boardPinForComponentPin(componentId, 'IN');
+          break;
+        case 'ws2812b':
+          binding.boardPins.signal = this.boardPinForComponentPin(componentId, 'DIN') ?? this.boardPinForComponentPin(componentId, 'IN');
+          break;
+        case 'dht11':
+        case 'dht22':
+          binding.boardPins.signal = this.boardPinForComponentPin(componentId, 'DATA');
+          break;
         default:
           break;
       }
@@ -632,8 +650,11 @@ export class AvrSimulator {
   setDigitalInput(componentId: string, pinId: string, value: number | boolean): boolean {
     const boardPin = this.boardPinForComponentPin(componentId, pinId) ?? this.bindings.get(componentId)?.boardPins.signal;
     if (!boardPin) return false;
-    this.driveBoardInput(boardPin, value ? 1 : 0);
-    this.pinValues.set(boardPin, value ? 1 : 0);
+    const v = value ? 1 : 0;
+    this.driveBoardInput(boardPin, v);
+    this.pinValues.set(boardPin, v);
+    const b = this.bindings.get(componentId);
+    if (b) b.digitalValue = v;
     return true;
   }
 
@@ -643,6 +664,7 @@ export class AvrSimulator {
     if (!b || b.kind !== 'button') return false;
     const pin = b.boardPins.signal;
     if (!pin) return false;
+    b.digitalValue = pressed ? 0 : 1;
     this.driveBoardInput(pin, pressed ? 0 : 1);
     this.pinValues.set(pin, pressed ? 0 : 1);
     return true;
@@ -652,6 +674,8 @@ export class AvrSimulator {
   setAnalogInput(componentId: string, pinId: string, volts: number): boolean {
     const boardPin = this.boardPinForComponentPin(componentId, pinId) ?? this.bindings.get(componentId)?.boardPins.signal;
     if (!boardPin) return false;
+    const b = this.bindings.get(componentId);
+    if (b) b.analogVolts = Math.max(0, Math.min(5, volts));
     return this.setBoardAnalog(boardPin, volts);
   }
 
@@ -724,6 +748,9 @@ export class AvrSimulator {
     const servos: Record<string, number> = {};
     const motors: Record<string, { speed: number; duty: number; direction: number }> = {};
     const displays: SimState['displays'] = {};
+    const relays: SimState['relays'] = {};
+    const sensors: SimState['sensors'] = {};
+    const activity: SimState['activity'] = {};
 
     for (const [componentId, b] of this.bindings) {
       switch (b.kind) {
@@ -790,9 +817,49 @@ export class AvrSimulator {
           };
           break;
         }
+        case 'relay': {
+          const high = this.pinValue(b.boardPins.signal) > 0.5;
+          relays[componentId] = { on: b.params.triggerActiveHigh === false ? !high : high };
+          break;
+        }
+        case 'ws2812b': {
+          leds[componentId] = Math.round(Math.max(this.dutyOf(b.boardPins.signal), this.pinValue(b.boardPins.signal)) * 1000) / 1000;
+          break;
+        }
+        case 'hc_sr04': {
+          const cm = b.distanceCm ?? 0;
+          sensors[componentId] = { value: cm, unit: 'cm', label: `${Math.round(cm)} cm` };
+          break;
+        }
+        case 'analog_sensor': {
+          const volts = b.analogVolts ?? (b.digitalValue !== undefined ? b.digitalValue * 5 : 0);
+          sensors[componentId] = { value: Math.round(volts * 100) / 100, unit: 'V', label: `${volts.toFixed(2)} V` };
+          break;
+        }
+        case 'button': {
+          const pressed = b.digitalValue === 0;
+          sensors[componentId] = { value: pressed ? 0 : 1, unit: '', label: pressed ? 'Pressed' : 'Released' };
+          break;
+        }
         default:
           break;
       }
+    }
+
+    // Generic activity map: does any board pin connected to this component sit HIGH / PWM?
+    for (const componentId of Object.keys(this.netlist.doc.components)) {
+      let signal = 0;
+      for (const rp of this.netlist.pins.values()) {
+        if (rp.componentId !== componentId || !rp.netId) continue;
+        const net = this.netlist.nets.find((n) => n.id === rp.netId);
+        if (!net) continue;
+        for (const p of net.pins) {
+          if (!p.boardRules) continue;
+          const v = this.pinValues.get(p.pin.id) ?? 0;
+          if (v > signal) signal = v;
+        }
+      }
+      activity[componentId] = { signal: Math.round(signal * 1000) / 1000, powered: signal > 0.05 };
     }
 
     const pm = this.powerModel;
@@ -804,6 +871,9 @@ export class AvrSimulator {
       servos,
       motors,
       displays,
+      relays,
+      sensors,
+      activity,
       serial: this.serialBuffer,
       ...(pm
         ? {

@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 664760,
+  "objects": 255,
+  "triangles": 10848,
+  "materials": [
+    "BB_Channel",
+    "BB_Hole",
+    "BB_Rail_B",
+    "BB_Rail_R",
+    "BB_White",
+    "Ink_#1E5BC6",
+    "Ink_#6A6A64",
+    "Ink_#7A7A74",
+    "Ink_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -41.0,
+    -27.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    41.0,
+    27.5,
+    10.11
+  ],
+  "sizeMm": [
+    82.0,
+    55.0,
+    10.11
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mini-breadboard",
+  "expectedBboxMm": [
+    82.0,
+    55.0,
+    10.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.11
+  ],
+  "bboxWithinTolerance": true
+}

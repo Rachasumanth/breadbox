@@ -1,0 +1,70 @@
+[
+ {
+  "id": "ws2812b-led-strip",
+  "name": "WS2812B Addressable RGB Strip",
+  "archetype": "led_strip",
+  "bbox": [
+   100,
+   12,
+   6
+  ],
+  "pixels": 8,
+  "color": "#17191D"
+ },
+ {
+  "id": "rgb-led-module",
+  "name": "RGB LED Module",
+  "archetype": "rgb_led",
+  "bbox": [
+   15,
+   15,
+   8
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "active-buzzer-5v",
+  "name": "5V Active Buzzer",
+  "archetype": "buzzer",
+  "bbox": [
+   12,
+   12,
+   10
+  ],
+  "variant": "active",
+  "marking": "ACTIVE"
+ },
+ {
+  "id": "28byj-48-stepper",
+  "name": "28BYJ-48 Geared Stepper Motor",
+  "archetype": "stepper_28byj",
+  "bbox": [
+   33,
+   30,
+   27
+  ],
+  "color": "#2E7BD6"
+ },
+ {
+  "id": "uln2003-stepper-driver",
+  "name": "ULN2003 Stepper Driver Board",
+  "archetype": "driver_uln2003",
+  "bbox": [
+   40,
+   28,
+   10
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "drv8833-motor-driver",
+  "name": "DRV8833 Dual Motor Driver",
+  "archetype": "driver_drv8833",
+  "bbox": [
+   20,
+   15,
+   6
+  ],
+  "color": "#5B2A86"
+ }
+]

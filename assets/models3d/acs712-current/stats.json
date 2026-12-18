@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 421096,
+  "objects": 49,
+  "triangles": 10932,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Resistor_Black",
+    "SMD_Ceramic",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -15.0,
+    -9.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    15.0,
+    9.0,
+    12.0
+  ],
+  "sizeMm": [
+    30.0,
+    18.0,
+    12.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "acs712-current",
+  "expectedBboxMm": [
+    30.0,
+    18.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 685696,
+  "objects": 120,
+  "triangles": 17004,
+  "materials": [
+    "ANIM_LED_Green",
+    "Cap_Can",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "MLCC_Tan",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -31.0,
+    -12.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    31.0,
+    12.5,
+    9.3
+  ],
+  "sizeMm": [
+    62.0,
+    25.0,
+    9.3
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pca9685-servo-driver",
+  "expectedBboxMm": [
+    62.0,
+    25.0,
+    10.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.7
+  ],
+  "bboxWithinTolerance": true
+}

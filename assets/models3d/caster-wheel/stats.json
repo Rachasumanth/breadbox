@@ -1,0 +1,43 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 80820,
+  "objects": 7,
+  "triangles": 2388,
+  "materials": [
+    "Caster_Ball",
+    "Caster_Collar",
+    "Caster_Metal"
+  ],
+  "bboxMinMm": [
+    -15.0,
+    -15.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    15.0,
+    15.0,
+    20.0
+  ],
+  "sizeMm": [
+    30.0,
+    30.0,
+    20.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "caster-wheel",
+  "expectedBboxMm": [
+    30.0,
+    30.0,
+    20.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

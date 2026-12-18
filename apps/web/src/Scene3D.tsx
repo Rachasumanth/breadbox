@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { Part, ProjectDoc } from './types';
+import { applySimulationAnimations, createAnimRegistry, registerAnimatedModel, type AnimRegistry, type SimSceneState, type SimSnapshot } from './modelAnim';
 
 const S = 0.1; // 1 three.js unit = 10 mm
 
@@ -145,6 +146,10 @@ interface Props {
   onPinClick?: (ref: { componentId: string; pinId: string }) => void;
   ghost?: boolean;
   previewStlBase64?: string | null;
+  /** Live simulator state; when provided the models animate as working digital twins. */
+  simState?: SimSceneState | null;
+  simInputs?: Record<string, number>;
+  simRunning?: boolean;
 }
 
 interface SceneHandles {
@@ -157,9 +162,10 @@ interface SceneHandles {
   cadGroup: THREE.Group;
   materials: Map<string, THREE.MeshStandardMaterial[]>;
   pinDots: Map<string, THREE.Mesh>;
+  anim: AnimRegistry;
 }
 
-export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinClick, ghost, previewStlBase64 }: Props) {
+export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinClick, ghost, previewStlBase64, simState, simInputs, simRunning }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -168,6 +174,8 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
   onPinClickRef.current = onPinClick;
   const pendingPinRef = useRef(pendingPin);
   pendingPinRef.current = pendingPin;
+  const simRef = useRef<SimSnapshot>({ state: null, inputs: {}, running: false });
+  simRef.current = { state: simState ?? null, inputs: simInputs ?? {}, running: !!simRunning };
 
   // ── Init once ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -235,6 +243,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
       cadGroup,
       materials: new Map(),
       pinDots: new Map(),
+      anim: createAnimRegistry(),
     };
     handlesRef.current = handles;
 
@@ -289,6 +298,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
     let raf = 0;
     const loop = () => {
       controls.update();
+      applySimulationAnimations(handles.anim, simRef.current, performance.now());
       renderer.render(scene, camera);
       raf = requestAnimationFrame(loop);
     };
@@ -325,6 +335,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
     disposeGroup(h.selection);
     h.materials.clear();
     h.pinDots.clear();
+    h.anim.clear();
 
     const partMap = new Map(catalog.map((p) => [p.id, p]));
 
@@ -411,6 +422,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
             edges.visible = false;
             group.add(model);
             h.materials.set(cid, modelMats);
+            registerAnimatedModel(h.anim, cid, group, model, part, !!ghost);
             if (selectedId === cid) refreshSelectionBox(h, cid);
           })
           .catch(() => {

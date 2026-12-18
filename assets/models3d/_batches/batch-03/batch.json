@@ -1,0 +1,65 @@
+[
+ {
+  "id": "capacitor-470uf",
+  "name": "Capacitor 470uF 16V",
+  "archetype": "electrolytic",
+  "bbox": [
+   10,
+   10,
+   12
+  ]
+ },
+ {
+  "id": "battery-9v-pp3",
+  "name": "9V PP3 Battery",
+  "archetype": "battery_9v",
+  "bbox": [
+   48,
+   26,
+   17
+  ]
+ },
+ {
+  "id": "battery-2s-18650",
+  "name": "2S 18650 Li-ion Pack",
+  "archetype": "battery_pack",
+  "bbox": [
+   75,
+   40,
+   22
+  ],
+  "variant": "2s"
+ },
+ {
+  "id": "battery-4xaa",
+  "name": "4xAA Battery Holder",
+  "archetype": "battery_pack",
+  "bbox": [
+   60,
+   55,
+   15
+  ],
+  "variant": "4xaa"
+ },
+ {
+  "id": "usb-power-5v",
+  "name": "USB 5V Power Adapter",
+  "archetype": "usb_adapter",
+  "bbox": [
+   36,
+   36,
+   26
+  ]
+ },
+ {
+  "id": "mini-breadboard",
+  "name": "Mini Breadboard 400",
+  "archetype": "breadboard",
+  "bbox": [
+   82,
+   55,
+   10
+  ],
+  "variant": "mini"
+ }
+]

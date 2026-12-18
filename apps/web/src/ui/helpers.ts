@@ -14,6 +14,7 @@ export const CATEGORY_FILTERS: CategoryFilter[] = [
   { id: 'power', label: 'Power' },
   { id: 'motion', label: 'Motion' },
   { id: 'sensors', label: 'Sensors' },
+  { id: 'connectivity', label: 'Connectivity' },
   { id: 'io', label: 'IO' },
   { id: 'mounts', label: 'Mounts' },
 ];
@@ -24,6 +25,7 @@ const CATEGORY_MEMBERS: Record<string, string[]> = {
   power: ['power', 'passive'],
   motion: ['actuator', 'driver'],
   sensors: ['sensor'],
+  connectivity: ['connectivity'],
   io: ['display'],
   mounts: ['mechanical'],
 };
@@ -43,16 +45,18 @@ export function categoryLabel(category: string): string {
     power: 'Power',
     passive: 'Passive',
     mechanical: 'Mount',
+    connectivity: 'Connectivity',
   };
   return m[category] ?? category;
 }
 
-export function categoryIcon(category: string): 'cpu' | 'power' | 'motor' | 'sensor' | 'display' | 'mount' {
+export function categoryIcon(category: string): 'cpu' | 'power' | 'motor' | 'sensor' | 'display' | 'mount' | 'wifi' {
   if (category === 'board') return 'cpu';
   if (category === 'power' || category === 'passive') return 'power';
   if (category === 'actuator' || category === 'driver') return 'motor';
   if (category === 'sensor') return 'sensor';
   if (category === 'display') return 'display';
+  if (category === 'connectivity') return 'wifi';
   return 'mount';
 }
 

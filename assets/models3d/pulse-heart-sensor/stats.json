@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 396888,
+  "objects": 54,
+  "triangles": 10624,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Pulse_Base",
+    "Pulse_Glass",
+    "Pulse_LED_IR",
+    "Pulse_LED_R",
+    "Pulse_PD",
+    "Resistor_Black",
+    "SMD_Ceramic",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -7.0,
+    -11.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    7.0,
+    11.0,
+    8.0
+  ],
+  "sizeMm": [
+    14.0,
+    22.0,
+    8.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pulse-heart-sensor",
+  "expectedBboxMm": [
+    14.0,
+    22.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

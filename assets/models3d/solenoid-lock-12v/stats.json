@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 117388,
+  "objects": 21,
+  "triangles": 3692,
+  "materials": [
+    "Rubber_Black",
+    "Solenoid_Collar",
+    "Solenoid_Flange",
+    "Solenoid_Front",
+    "Solenoid_Latch",
+    "Solenoid_Mount",
+    "Solenoid_Notch",
+    "Solenoid_Rear",
+    "Solenoid_Red",
+    "Wire_#1B1B1F",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -25.41,
+    -9.4,
+    0.0
+  ],
+  "bboxMaxMm": [
+    25.41,
+    9.4,
+    21.5
+  ],
+  "sizeMm": [
+    50.81,
+    18.8,
+    21.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "solenoid-lock-12v",
+  "expectedBboxMm": [
+    50.0,
+    20.0,
+    22.0
+  ],
+  "bboxDiffMm": [
+    0.81,
+    -1.2,
+    -0.5
+  ],
+  "bboxWithinTolerance": true
+}

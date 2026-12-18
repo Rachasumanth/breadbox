@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 72188,
+  "objects": 7,
+  "triangles": 2056,
+  "materials": [
+    "Buzzer_Black",
+    "Buzzer_Hole",
+    "Buzzer_Top",
+    "Ink_#F1F1EC",
+    "Metal_Silver"
+  ],
+  "bboxMinMm": [
+    -5.88,
+    -5.94,
+    0.0
+  ],
+  "bboxMaxMm": [
+    5.88,
+    5.88,
+    10.02
+  ],
+  "sizeMm": [
+    11.76,
+    11.82,
+    10.02
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "active-buzzer-5v",
+  "expectedBboxMm": [
+    12.0,
+    12.0,
+    10.0
+  ],
+  "bboxDiffMm": [
+    -0.24,
+    -0.18,
+    0.02
+  ],
+  "bboxWithinTolerance": true
+}

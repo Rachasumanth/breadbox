@@ -1,0 +1,63 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 468332,
+  "objects": 68,
+  "triangles": 12636,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "MQ_Band",
+    "MQ_Base",
+    "MQ_Dark",
+    "MQ_Mesh",
+    "MQ_Rib",
+    "MQ_Rim",
+    "MQ_SMD",
+    "MQ_SMD_Tan",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -16.0,
+    -11.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.0,
+    11.0,
+    16.2
+  ],
+  "sizeMm": [
+    32.0,
+    22.0,
+    16.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mq-2-gas",
+  "expectedBboxMm": [
+    32.0,
+    22.0,
+    16.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

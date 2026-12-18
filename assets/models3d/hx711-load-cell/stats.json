@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 520176,
+  "objects": 64,
+  "triangles": 13690,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Ink_#2A2D33",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "LoadCell_Alu",
+    "LoadCell_Line",
+    "LoadCell_Pocket",
+    "LoadCell_Ring",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Resistor_Black",
+    "SMD_Ceramic",
+    "Strain_Gauge",
+    "Strain_Grid"
+  ],
+  "bboxMinMm": [
+    -26.0,
+    -11.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    26.0,
+    11.0,
+    8.75
+  ],
+  "sizeMm": [
+    52.0,
+    22.0,
+    8.75
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "hx711-load-cell",
+  "expectedBboxMm": [
+    52.0,
+    22.0,
+    9.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.25
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 472056,
+  "objects": 89,
+  "triangles": 14046,
+  "materials": [
+    "Chassis_Acrylic",
+    "Chassis_Axle",
+    "Chassis_Ball",
+    "Chassis_Bracket",
+    "Chassis_Can",
+    "Chassis_Cap",
+    "Chassis_CasterCollar",
+    "Chassis_Hub",
+    "Chassis_Motor",
+    "Chassis_MotorEnd",
+    "Chassis_MotorShade",
+    "Chassis_Tread",
+    "Chassis_Wheel",
+    "Metal_Silver",
+    "Standoff"
+  ],
+  "bboxMinMm": [
+    -82.5,
+    -54.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    82.5,
+    54.0,
+    60.0
+  ],
+  "sizeMm": [
+    165.0,
+    108.0,
+    60.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "robot-chassis-2wd-kit",
+  "expectedBboxMm": [
+    165.0,
+    108.0,
+    60.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

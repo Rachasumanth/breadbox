@@ -1,0 +1,76 @@
+[
+ {
+  "id": "arduino-nano-v3",
+  "name": "Arduino Nano V3",
+  "archetype": "board_nano",
+  "bbox": [
+   43.2,
+   18.3,
+   10
+  ],
+  "color": "#116b73"
+ },
+ {
+  "id": "raspberry-pi-pico",
+  "name": "Raspberry Pi Pico",
+  "archetype": "board_pico",
+  "bbox": [
+   51,
+   21,
+   8
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "tb6612fng-module",
+  "name": "TB6612FNG Motor Driver",
+  "archetype": "driver_tb6612",
+  "bbox": [
+   20,
+   20,
+   8
+  ],
+  "color": "#5B2A86"
+ },
+ {
+  "id": "piezo-buzzer",
+  "name": "Piezo Buzzer",
+  "archetype": "buzzer",
+  "bbox": [
+   12,
+   12,
+   9
+  ],
+  "variant": "piezo",
+  "marking": "PIEZO"
+ },
+ {
+  "id": "pump-5v-mini",
+  "name": "Mini Submersible Pump 5V",
+  "archetype": "pump",
+  "bbox": [
+   40,
+   25,
+   25
+  ]
+ },
+ {
+  "id": "ir-line-sensor",
+  "name": "IR Line Tracking Sensor",
+  "archetype": "ir_sensor",
+  "bbox": [
+   32,
+   10,
+   9
+  ],
+  "variant": "line",
+  "color": "#2c7c3c",
+  "pins": 3,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "marking": "IR LINE"
+ }
+]

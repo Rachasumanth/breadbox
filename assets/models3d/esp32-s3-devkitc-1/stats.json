@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 633744,
+  "objects": 40,
+  "triangles": 15788,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Blue",
+    "ANIM_LED_RGB_0",
+    "ANIM_LED_Red",
+    "Antenna",
+    "Button_Base",
+    "ESP32S3_Shield",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "USB_C",
+    "USB_C_Dark",
+    "WS2812_Pkg"
+  ],
+  "bboxMinMm": [
+    -28.49,
+    -14.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    28.49,
+    14.0,
+    11.5
+  ],
+  "sizeMm": [
+    56.97,
+    28.0,
+    11.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "esp32-s3-devkitc-1",
+  "expectedBboxMm": [
+    55.0,
+    28.0,
+    13.0
+  ],
+  "bboxDiffMm": [
+    1.97,
+    0.0,
+    -1.5
+  ],
+  "bboxWithinTolerance": true
+}

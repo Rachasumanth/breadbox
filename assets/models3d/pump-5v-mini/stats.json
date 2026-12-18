@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 111896,
+  "objects": 17,
+  "triangles": 3396,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Dupont_#1A1B1F",
+    "Metal_Silver",
+    "Pump_Base",
+    "Pump_Blue",
+    "Pump_Impeller",
+    "Pump_Intake",
+    "Pump_Nozzle",
+    "Wire_#1B1B1F",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -19.05,
+    -12.6,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.05,
+    12.6,
+    24.62
+  ],
+  "sizeMm": [
+    38.1,
+    25.2,
+    24.62
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pump-5v-mini",
+  "expectedBboxMm": [
+    40.0,
+    25.0,
+    25.0
+  ],
+  "bboxDiffMm": [
+    -1.9,
+    0.2,
+    -0.38
+  ],
+  "bboxWithinTolerance": true
+}

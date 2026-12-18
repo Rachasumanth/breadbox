@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 331248,
+  "objects": 40,
+  "triangles": 9060,
+  "materials": [
+    "ANIM_LED_Green",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Joy_Base",
+    "Joy_Cap",
+    "Joy_CapDish",
+    "Joy_Gimbal",
+    "Joy_Pot",
+    "Joy_PotShaft",
+    "Joy_Stick",
+    "Joy_Switch",
+    "Joy_SwitchCap",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -19.0,
+    -19.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.0,
+    19.0,
+    21.62
+  ],
+  "sizeMm": [
+    38.0,
+    38.0,
+    21.62
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "joystick-module",
+  "expectedBboxMm": [
+    38.0,
+    38.0,
+    22.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.38
+  ],
+  "bboxWithinTolerance": true
+}

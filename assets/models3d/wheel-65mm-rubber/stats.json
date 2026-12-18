@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 180904,
+  "objects": 36,
+  "triangles": 4696,
+  "materials": [
+    "Wheel_AxleHole",
+    "Wheel_Cap",
+    "Wheel_Hub",
+    "Wheel_Rubber",
+    "Wheel_Tread"
+  ],
+  "bboxMinMm": [
+    -32.5,
+    -7.01,
+    0.0
+  ],
+  "bboxMaxMm": [
+    32.5,
+    7.01,
+    65.0
+  ],
+  "sizeMm": [
+    65.0,
+    14.02,
+    65.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "wheel-65mm-rubber",
+  "expectedBboxMm": [
+    65.0,
+    14.0,
+    65.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.02,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

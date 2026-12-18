@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 515816,
+  "objects": 88,
+  "triangles": 14648,
+  "materials": [
+    "ANIM_LED_Red",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Heatsink",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -10.0,
+    -7.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.0,
+    7.5,
+    12.2
+  ],
+  "sizeMm": [
+    20.0,
+    15.0,
+    12.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "a4988-stepper-driver",
+  "expectedBboxMm": [
+    20.0,
+    15.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

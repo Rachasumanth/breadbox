@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 140428,
+  "objects": 27,
+  "triangles": 3832,
+  "materials": [
+    "ANIM_Sense_Housing",
+    "DHT_Pin",
+    "DHT_Plastic",
+    "DHT_Vent",
+    "Ink_#233040"
+  ],
+  "bboxMinMm": [
+    -7.5,
+    -5.83,
+    0.0
+  ],
+  "bboxMaxMm": [
+    7.5,
+    5.9,
+    5.62
+  ],
+  "sizeMm": [
+    15.0,
+    11.73,
+    5.62
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "dht22",
+  "expectedBboxMm": [
+    15.0,
+    12.0,
+    6.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    -0.27,
+    -0.38
+  ],
+  "bboxWithinTolerance": true
+}

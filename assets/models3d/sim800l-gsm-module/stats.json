@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 518004,
+  "objects": 47,
+  "triangles": 13816,
+  "materials": [
+    "ANIM_LED_Blue",
+    "Antenna",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Pad",
+    "Plastic_Black",
+    "Port_Dark",
+    "SIM_Shield",
+    "SIM_Slot",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -12.5,
+    -11.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    12.5,
+    11.5,
+    18.0
+  ],
+  "sizeMm": [
+    25.0,
+    23.0,
+    18.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "sim800l-gsm-module",
+  "expectedBboxMm": [
+    25.0,
+    23.0,
+    18.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 631928,
+  "objects": 95,
+  "triangles": 17370,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Matrix_Dark",
+    "Matrix_LED_Dot",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -20.0,
+    -20.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    20.0,
+    20.0,
+    12.2
+  ],
+  "sizeMm": [
+    40.0,
+    40.0,
+    12.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "max7219-led-matrix",
+  "expectedBboxMm": [
+    40.0,
+    40.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

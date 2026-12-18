@@ -8,6 +8,8 @@ import type {
   Offer,
 } from '@breadbox/schema';
 
+import { EXTRA_PARTS } from './parts-extra.js';
+
 const Q0: [number, number, number, number] = [0, 0, 0, 1];
 const V = (x: number, y: number, z: number): Vec3 => [x, y, z];
 const CHECKED = '2026-12-18T00:00:00.000Z';
@@ -249,7 +251,7 @@ function makeRaspberryPiPico(): ComponentPackage {
     name: 'Raspberry Pi Pico (RP2040)',
     category: 'board',
     shape: { kind: 'box', size: [51, 21, 5], color: '#7a1f3d' },
-    mechanical: { bbox: [51, 21, 5], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/raspberry-pi-pico.glb', bbox: [52.4, 21.0, 7.9], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: { pins, boardRules: picoRules, typicalCurrentMa: 30 },
     behavioral: { kind: 'mcu_board', params: { idleMa: 30, burstMa: 80, clockHz: 125000000, flashBytes: 2097152 } },
     sourcing: {
@@ -265,7 +267,7 @@ function makeRaspberryPiPico(): ComponentPackage {
   };
 }
 
-export const PARTS: ComponentPackage[] = [
+const BASE_PARTS: ComponentPackage[] = [
   // ───────────────────────────── Boards ─────────────────────────────
   {
     schemaVersion: '0.1',
@@ -297,7 +299,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Arduino Nano V3',
     category: 'board',
     shape: { kind: 'box', size: [43.2, 18.3, 8], color: '#116b73' },
-    mechanical: { bbox: [43.2, 18.3, 10], massGrams: 7, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/arduino-nano-v3.glb', bbox: [44.3, 18.3, 10.4], massGrams: 7, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         ...['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12', 'D13'].map((id, i) =>
@@ -452,7 +454,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'TB6612FNG Motor Driver Module',
     category: 'driver',
     shape: { kind: 'box', size: [20, 20, 8], color: '#3f8f5a' },
-    mechanical: { bbox: [20, 20, 8], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/tb6612fng-module.glb', bbox: [20.0, 20.0, 8.2], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         pin('PWMA', 'pwm', 'in', { pos: V(-8, 9, 0), voltageDomain: 5, capabilities: ['pwm'] }),
@@ -510,7 +512,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Piezo Buzzer',
     category: 'actuator',
     shape: { kind: 'cylinder', size: [12, 12, 9], color: '#222222' },
-    mechanical: { bbox: [12, 12, 9], massGrams: 2, frames: [] },
+    mechanical: { model: 'models/piezo-buzzer.glb', bbox: [11.6, 11.6, 9.1], massGrams: 2, frames: [] },
     electrical: {
       pins: [
         pin('PLUS', 'gpio', 'in', { pos: V(-4, 0, 0), voltageDomain: 5, maxCurrentMa: 30 }),
@@ -531,7 +533,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Mini Submersible Pump (5V)',
     category: 'actuator',
     shape: { kind: 'cylinder', size: [40, 25, 25], color: '#4b8bbf' },
-    mechanical: { bbox: [40, 25, 25], massGrams: 45, frames: [] },
+    mechanical: { model: 'models/pump-5v-mini.glb', bbox: [38.1, 25.2, 24.6], massGrams: 45, frames: [] },
     electrical: {
       pins: [
         pin('PLUS', 'power', 'power', { pos: V(-6, 0, 0), voltageDomain: 5, rail: 'VM', maxCurrentMa: 600 }),
@@ -577,7 +579,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'IR Line Tracking Sensor (TCRT5000)',
     category: 'sensor',
     shape: { kind: 'box', size: [32, 10, 9], color: '#2c7c3c' },
-    mechanical: { bbox: [32, 10, 9], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/ir-line-sensor.glb', bbox: [32.0, 10.0, 9.2], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         pin('VCC', 'power', 'power', { pos: V(-12, 5, 0), voltageDomain: 5, rail: '5V' }),
@@ -621,7 +623,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'DHT22 / AM2302 Temperature & Humidity Sensor',
     category: 'sensor',
     shape: { kind: 'box', size: [15, 12, 6], color: '#d8e6ee' },
-    mechanical: { bbox: [15, 12, 6], massGrams: 2, frames: [] },
+    mechanical: { model: 'models/dht22.glb', bbox: [15.0, 11.7, 5.6], massGrams: 2, frames: [] },
     electrical: {
       pins: [
         pin('VCC', 'power', 'power', { pos: V(-5, 6, 0), voltageDomain: 3.3, fiveVoltTolerant: true, rail: '5V' }),
@@ -643,7 +645,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Soil Moisture Sensor Module',
     category: 'sensor',
     shape: { kind: 'box', size: [60, 20, 10], color: '#6b4f2a' },
-    mechanical: { bbox: [60, 20, 10], massGrams: 9, frames: [] },
+    mechanical: { model: 'models/soil-moisture-sensor.glb', bbox: [58.8, 20.0, 10.2], massGrams: 9, frames: [] },
     electrical: {
       pins: [
         pin('VCC', 'power', 'power', { pos: V(-22, 10, 0), voltageDomain: 5, rail: '5V' }),
@@ -666,7 +668,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'LDR Light Sensor Module',
     category: 'sensor',
     shape: { kind: 'box', size: [32, 14, 9], color: '#7a5c2e' },
-    mechanical: { bbox: [32, 14, 9], massGrams: 3, frames: [] },
+    mechanical: { model: 'models/ldr-module.glb', bbox: [32.0, 14.0, 9.2], massGrams: 3, frames: [] },
     electrical: {
       pins: [
         pin('VCC', 'power', 'power', { pos: V(-12, 7, 0), voltageDomain: 5, rail: '5V' }),
@@ -689,7 +691,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Push Button (tactile)',
     category: 'sensor',
     shape: { kind: 'box', size: [12, 12, 7], color: '#333333' },
-    mechanical: { bbox: [12, 12, 7], massGrams: 1, frames: [] },
+    mechanical: { model: 'models/push-button.glb', bbox: [11.0, 11.0, 7.6], massGrams: 1, frames: [] },
     electrical: {
       pins: [
         pin('A', 'gpio', 'io', { pos: V(-5, 0, 0), voltageDomain: 5 }),
@@ -758,7 +760,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'LED 5mm (Red)',
     category: 'display',
     shape: { kind: 'cylinder', size: [5, 5, 8], color: '#e23b3b' },
-    mechanical: { bbox: [5, 5, 8], massGrams: 0.3, frames: [] },
+    mechanical: { model: 'models/led-5mm.glb', bbox: [4.6, 4.6, 8.0], massGrams: 0.3, frames: [] },
     electrical: {
       pins: [
         pin('A', 'other', 'in', { pos: V(-2, 0, 0), voltageDomain: 5, maxCurrentMa: 20 }),
@@ -779,7 +781,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Resistor 220Ω (1/4W)',
     category: 'passive',
     shape: { kind: 'box', size: [10, 4, 4], color: '#c9a26b' },
-    mechanical: { bbox: [10, 4, 4], massGrams: 0.2, frames: [] },
+    mechanical: { model: 'models/resistor-220.glb', bbox: [9.8, 3.2, 3.2], massGrams: 0.2, frames: [] },
     electrical: {
       pins: [
         pin('1', 'other', 'io', { pos: V(-5, 0, 0), voltageDomain: 5 }),
@@ -800,7 +802,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Electrolytic Capacitor 470µF 16V',
     category: 'passive',
     shape: { kind: 'cylinder', size: [10, 10, 12], color: '#2b4a7a' },
-    mechanical: { bbox: [10, 8, 12], massGrams: 1, frames: [] },
+    mechanical: { model: 'models/capacitor-470uf.glb', bbox: [9.9, 10.3, 11.9], massGrams: 1, frames: [] },
     electrical: {
       pins: [
         pin('PLUS', 'power', 'power', { pos: V(-3, 0, 0), voltageDomain: 16 }),
@@ -823,7 +825,7 @@ export const PARTS: ComponentPackage[] = [
     name: '9V PP3 Battery + Clip',
     category: 'power',
     shape: { kind: 'box', size: [48, 26, 17], color: '#3a3a3a' },
-    mechanical: { bbox: [48, 26, 17], massGrams: 45, frames: [] },
+    mechanical: { model: 'models/battery-9v-pp3.glb', bbox: [48.0, 26.1, 16.9], massGrams: 45, frames: [] },
     electrical: {
       pins: [
         pin('PLUS', 'power', 'power', { pos: V(-8, 13, 0), voltageDomain: 9, rail: 'VIN' }),
@@ -847,7 +849,7 @@ export const PARTS: ComponentPackage[] = [
     name: '2S 18650 Li-ion Pack (7.4V) with Holder',
     category: 'power',
     shape: { kind: 'box', size: [75, 40, 22], color: '#2e7d32' },
-    mechanical: { bbox: [75, 40, 22], massGrams: 95, frames: [] },
+    mechanical: { model: 'models/battery-2s-18650.glb', bbox: [74.7, 40.2, 22.4], massGrams: 95, frames: [] },
     electrical: {
       pins: [
         pin('PLUS', 'power', 'power', { pos: V(-10, 20, 0), voltageDomain: 8.4, rail: 'VIN' }),
@@ -868,7 +870,7 @@ export const PARTS: ComponentPackage[] = [
     name: '4×AA Battery Holder (6V)',
     category: 'power',
     shape: { kind: 'box', size: [60, 55, 15], color: '#444444' },
-    mechanical: { bbox: [60, 55, 15], massGrams: 90, frames: [] },
+    mechanical: { model: 'models/battery-4xaa.glb', bbox: [60.0, 55.1, 14.7], massGrams: 90, frames: [] },
     electrical: {
       pins: [
         pin('PLUS', 'power', 'power', { pos: V(-10, 27, 0), voltageDomain: 6, rail: 'VM' }),
@@ -889,7 +891,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'USB 5V Power Source',
     category: 'power',
     shape: { kind: 'box', size: [20, 20, 10], color: '#555555' },
-    mechanical: { bbox: [20, 20, 10], massGrams: 10, frames: [] },
+    mechanical: { model: 'models/usb-power-5v.glb', bbox: [36.0, 37.0, 25.7], massGrams: 10, frames: [] },
     electrical: {
       pins: [
         pin('PLUS', 'power', 'power', { pos: V(-5, 10, 0), voltageDomain: 5, rail: '5V' }),
@@ -910,7 +912,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Mini Breadboard (400 tie-point)',
     category: 'mechanical',
     shape: { kind: 'box', size: [82, 55, 10], color: '#f0f0ea' },
-    mechanical: { bbox: [82, 55, 10], massGrams: 12, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/mini-breadboard.glb', bbox: [82.0, 55.0, 10.1], massGrams: 12, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: { pins: [] },
     behavioral: { kind: 'mechanical', params: {} },
     sourcing: {
@@ -925,7 +927,7 @@ export const PARTS: ComponentPackage[] = [
     name: 'Caster Wheel / Ball Caster',
     category: 'mechanical',
     shape: { kind: 'cylinder', size: [30, 30, 20], color: '#888888' },
-    mechanical: { bbox: [30, 30, 20], massGrams: 15, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: { model: 'models/caster-wheel.glb', bbox: [30.0, 30.0, 20.0], massGrams: 15, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: { pins: [] },
     behavioral: { kind: 'mechanical', params: {} },
     sourcing: {
@@ -935,3 +937,7 @@ export const PARTS: ComponentPackage[] = [
     education: { summary: 'Third support point for a two-wheel robot.' },
   },
 ];
+
+/** Full 100-part IoT catalog: 29 curated baseline parts + 71 global top-100 additions. */
+export const PARTS: ComponentPackage[] = [...BASE_PARTS, ...EXTRA_PARTS];
+

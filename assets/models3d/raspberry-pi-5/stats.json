@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 666268,
+  "objects": 116,
+  "triangles": 16278,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_LED_Red",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Ethernet",
+    "HDMI",
+    "Heatsink",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "USB_Shell",
+    "WiFi_Shield"
+  ],
+  "bboxMinMm": [
+    -45.5,
+    -33.08,
+    0.0
+  ],
+  "bboxMaxMm": [
+    45.5,
+    33.07,
+    18.2
+  ],
+  "sizeMm": [
+    91.0,
+    66.15,
+    18.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "raspberry-pi-5",
+  "expectedBboxMm": [
+    91.0,
+    65.0,
+    18.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    1.15,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

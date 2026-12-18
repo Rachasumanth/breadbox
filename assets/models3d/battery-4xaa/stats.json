@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 360432,
+  "objects": 55,
+  "triangles": 10922,
+  "materials": [
+    "AA_Band",
+    "AA_Bus",
+    "AA_Contact",
+    "AA_Gold",
+    "AA_Term",
+    "ANIM_Sense_Mat",
+    "Holder_Black",
+    "Ink_#2A2415",
+    "Ink_#F2F2EC",
+    "JST_Slot",
+    "JST_White",
+    "Wire_#0F1013",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -30.0,
+    -27.56,
+    0.0
+  ],
+  "bboxMaxMm": [
+    30.0,
+    27.56,
+    14.68
+  ],
+  "sizeMm": [
+    60.0,
+    55.12,
+    14.68
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "battery-4xaa",
+  "expectedBboxMm": [
+    60.0,
+    55.0,
+    15.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.12,
+    -0.32
+  ],
+  "bboxWithinTolerance": true
+}

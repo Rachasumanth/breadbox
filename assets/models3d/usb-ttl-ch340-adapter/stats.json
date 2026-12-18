@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 601872,
+  "objects": 64,
+  "triangles": 15554,
+  "materials": [
+    "ANIM_LED_Red",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Header_Plastic",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Silk_#F5F5F0",
+    "USB_Cavity",
+    "USB_Contact",
+    "USB_Crystal",
+    "USB_LatchDark",
+    "USB_Shell",
+    "USB_Tongue"
+  ],
+  "bboxMinMm": [
+    -16.5,
+    -9.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.5,
+    9.0,
+    8.0
+  ],
+  "sizeMm": [
+    33.0,
+    18.0,
+    8.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "usb-ttl-ch340-adapter",
+  "expectedBboxMm": [
+    33.0,
+    18.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

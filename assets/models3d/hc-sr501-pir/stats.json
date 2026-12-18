@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 517692,
+  "objects": 56,
+  "triangles": 14460,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Dome",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "PIR_Rib",
+    "PIR_White",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -16.0,
+    -12.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.0,
+    12.0,
+    26.0
+  ],
+  "sizeMm": [
+    32.0,
+    24.0,
+    26.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "hc-sr501-pir",
+  "expectedBboxMm": [
+    32.0,
+    24.0,
+    26.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

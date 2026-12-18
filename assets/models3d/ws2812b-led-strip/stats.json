@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 280308,
+  "objects": 41,
+  "triangles": 7152,
+  "materials": [
+    "ANIM_LED_RGB_0",
+    "ANIM_LED_RGB_1",
+    "ANIM_LED_RGB_2",
+    "ANIM_LED_RGB_3",
+    "ANIM_LED_RGB_4",
+    "ANIM_LED_RGB_5",
+    "ANIM_LED_RGB_6",
+    "ANIM_LED_RGB_7",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Pixel_Notch",
+    "Pixel_White",
+    "Silkscreen_White",
+    "Strip_Pad"
+  ],
+  "bboxMinMm": [
+    -50.0,
+    -6.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    50.0,
+    6.0,
+    5.4
+  ],
+  "sizeMm": [
+    100.0,
+    12.0,
+    5.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ws2812b-led-strip",
+  "expectedBboxMm": [
+    100.0,
+    12.0,
+    6.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.6
+  ],
+  "bboxWithinTolerance": true
+}

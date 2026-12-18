@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 393876,
+  "objects": 18,
+  "triangles": 9856,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Adapter_White",
+    "Ink_#22242A",
+    "Ink_#4A4D55",
+    "Prong_Hole",
+    "Prong_Metal",
+    "USB_Contact",
+    "USB_Dark",
+    "USB_Shell",
+    "USB_Tongue"
+  ],
+  "bboxMinMm": [
+    -18.0,
+    -18.49,
+    0.0
+  ],
+  "bboxMaxMm": [
+    18.0,
+    18.49,
+    25.71
+  ],
+  "sizeMm": [
+    36.0,
+    36.98,
+    25.71
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "usb-power-5v",
+  "expectedBboxMm": [
+    36.0,
+    36.0,
+    26.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.98,
+    -0.29
+  ],
+  "bboxWithinTolerance": true
+}

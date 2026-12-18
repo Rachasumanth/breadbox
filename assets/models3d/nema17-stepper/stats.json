@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 221612,
+  "objects": 39,
+  "triangles": 5944,
+  "materials": [
+    "Connector_Dark",
+    "Ink_Dark",
+    "JST_White",
+    "Label_White",
+    "Metal_Silver",
+    "NEMA_Black",
+    "NEMA_Boss",
+    "NEMA_Face",
+    "NEMA_Seam",
+    "NEMA_Shaft",
+    "NEMA_Shaft_Flat",
+    "Wire_#1B1B1F",
+    "Wire_#22A65A",
+    "Wire_#2563EB",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -21.62,
+    -20.79,
+    0.0
+  ],
+  "bboxMaxMm": [
+    21.62,
+    20.79,
+    51.76
+  ],
+  "sizeMm": [
+    43.23,
+    41.59,
+    51.76
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "nema17-stepper",
+  "expectedBboxMm": [
+    42.0,
+    42.0,
+    52.0
+  ],
+  "bboxDiffMm": [
+    1.23,
+    -0.41,
+    -0.24
+  ],
+  "bboxWithinTolerance": true
+}

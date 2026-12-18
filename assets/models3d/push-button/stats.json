@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 78420,
+  "objects": 16,
+  "triangles": 2352,
+  "materials": [
+    "ANIM_Button_Mat",
+    "Button_Base",
+    "Metal_Silver",
+    "Tact_Base",
+    "Tact_Top"
+  ],
+  "bboxMinMm": [
+    -5.48,
+    -5.48,
+    0.0
+  ],
+  "bboxMaxMm": [
+    5.48,
+    5.48,
+    7.6
+  ],
+  "sizeMm": [
+    10.96,
+    10.96,
+    7.6
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "push-button",
+  "expectedBboxMm": [
+    12.0,
+    12.0,
+    7.0
+  ],
+  "bboxDiffMm": [
+    -1.04,
+    -1.04,
+    0.6
+  ],
+  "bboxWithinTolerance": true
+}

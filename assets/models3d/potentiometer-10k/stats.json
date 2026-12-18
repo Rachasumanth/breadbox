@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 155780,
+  "objects": 8,
+  "triangles": 4496,
+  "materials": [
+    "Ink_#F5F5F0",
+    "Pot_Blue",
+    "Pot_Bushing",
+    "Pot_Knob",
+    "Pot_Line",
+    "Pot_Nut",
+    "Pot_Pin_Metal",
+    "Pot_Shaft"
+  ],
+  "bboxMinMm": [
+    -7.05,
+    -7.05,
+    0.0
+  ],
+  "bboxMaxMm": [
+    7.05,
+    7.05,
+    22.14
+  ],
+  "sizeMm": [
+    14.1,
+    14.1,
+    22.14
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "potentiometer-10k",
+  "expectedBboxMm": [
+    15.0,
+    15.0,
+    22.0
+  ],
+  "bboxDiffMm": [
+    -0.9,
+    -0.9,
+    0.14
+  ],
+  "bboxWithinTolerance": true
+}

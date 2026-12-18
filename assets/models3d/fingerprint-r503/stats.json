@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 202800,
+  "objects": 17,
+  "triangles": 6932,
+  "materials": [
+    "ANIM_LED_Blue",
+    "ANIM_Sense_Mat",
+    "FP_Bezel",
+    "FP_Black",
+    "FP_Glass",
+    "FP_Gold",
+    "FP_InnerRing",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "Plastic_Black",
+    "Silkscreen_White"
+  ],
+  "bboxMinMm": [
+    -15.0,
+    -10.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    15.0,
+    10.0,
+    12.0
+  ],
+  "sizeMm": [
+    30.0,
+    20.0,
+    12.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "fingerprint-r503",
+  "expectedBboxMm": [
+    30.0,
+    20.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

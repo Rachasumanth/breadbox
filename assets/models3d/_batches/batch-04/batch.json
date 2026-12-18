@@ -1,0 +1,70 @@
+[
+ {
+  "id": "caster-wheel",
+  "name": "Caster Wheel",
+  "archetype": "caster",
+  "bbox": [
+   30,
+   30,
+   20
+  ]
+ },
+ {
+  "id": "esp8266-nodemcu-v3",
+  "name": "NodeMCU ESP8266 V3",
+  "archetype": "board_nodemcu",
+  "bbox": [
+   49,
+   26,
+   13
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "mpu6050-imu",
+  "name": "MPU6050 6-Axis IMU (GY-521)",
+  "archetype": "gy521",
+  "bbox": [
+   21,
+   16,
+   9
+  ],
+  "color": "#5B2A86"
+ },
+ {
+  "id": "hc-sr501-pir",
+  "name": "HC-SR501 PIR Motion Sensor",
+  "archetype": "pir",
+  "bbox": [
+   32,
+   24,
+   26
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "raspberry-pi-5",
+  "name": "Raspberry Pi 5",
+  "archetype": "board_sbc",
+  "bbox": [
+   91,
+   65,
+   18
+  ],
+  "variant": "pi5",
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "bmp280-barometer",
+  "name": "BMP280 Barometric Pressure Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20,
+   16,
+   6
+  ],
+  "variant": "bmp280",
+  "marking": "BMP280",
+  "color": "#5B2A86"
+ }
+]

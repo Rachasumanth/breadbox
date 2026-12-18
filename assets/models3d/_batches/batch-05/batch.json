@@ -1,0 +1,69 @@
+[
+ {
+  "id": "bme280-environmental",
+  "name": "BME280 Temp/Humidity/Pressure",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20,
+   16,
+   6
+  ],
+  "variant": "bme280",
+  "marking": "BME280",
+  "color": "#5B2A86"
+ },
+ {
+  "id": "rc522-rfid",
+  "name": "RC522 RFID Reader 13.56MHz",
+  "archetype": "rfid",
+  "bbox": [
+   40,
+   40,
+   6
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "ds18b20-temperature",
+  "name": "DS18B20 Waterproof Temperature Probe",
+  "archetype": "sensor_probe",
+  "bbox": [
+   46,
+   9,
+   8
+  ]
+ },
+ {
+  "id": "neo-6m-gps",
+  "name": "NEO-6M GPS Module",
+  "archetype": "gps",
+  "bbox": [
+   25,
+   25,
+   9
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "mq-2-gas",
+  "name": "MQ-2 Gas & Smoke Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   32,
+   22,
+   16
+  ],
+  "marking": "MQ-2"
+ },
+ {
+  "id": "arduino-mega-2560",
+  "name": "Arduino Mega 2560 R3",
+  "archetype": "board_mega",
+  "bbox": [
+   101,
+   53,
+   15
+  ],
+  "color": "#0B7C85"
+ }
+]

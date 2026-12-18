@@ -1,0 +1,68 @@
+[
+ {
+  "id": "l9110s-motor-driver",
+  "name": "L9110S Dual Motor Driver",
+  "archetype": "driver_l9110s",
+  "bbox": [
+   28,
+   16,
+   7
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "a4988-stepper-driver",
+  "name": "A4988 Stepper Driver (StepStick)",
+  "archetype": "driver_a4988",
+  "bbox": [
+   20,
+   15,
+   12
+  ],
+  "color": "#B3232B"
+ },
+ {
+  "id": "nema17-stepper",
+  "name": "NEMA 17 Stepper Motor",
+  "archetype": "stepper_nema17",
+  "bbox": [
+   42,
+   42,
+   52
+  ],
+  "color": "#1A1B1F"
+ },
+ {
+  "id": "solenoid-lock-12v",
+  "name": "12V Solenoid Cabinet Lock",
+  "archetype": "solenoid",
+  "bbox": [
+   50,
+   20,
+   22
+  ],
+  "color": "#B3202A"
+ },
+ {
+  "id": "pca9685-servo-driver",
+  "name": "PCA9685 16-Channel PWM Driver",
+  "archetype": "driver_pca9685",
+  "bbox": [
+   62,
+   25,
+   10
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "tm1637-7seg-display",
+  "name": "TM1637 4-Digit 7-Segment Display",
+  "archetype": "display_7seg",
+  "bbox": [
+   30,
+   14,
+   8
+  ],
+  "color": "#17191D"
+ }
+]

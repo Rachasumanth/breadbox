@@ -1,0 +1,76 @@
+[
+ {
+  "id": "nrf24l01-module",
+  "name": "nRF24L01+ 2.4GHz Transceiver",
+  "archetype": "comm_nrf24",
+  "bbox": [
+   29,
+   15,
+   6
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lora-sx1278-module",
+  "name": "LoRa SX1278 Ra-02 433MHz",
+  "archetype": "comm_lora",
+  "bbox": [
+   30,
+   18,
+   13
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "esp32-cam",
+  "name": "ESP32-CAM (OV2640)",
+  "archetype": "board_esp32cam",
+  "bbox": [
+   40,
+   27,
+   14
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "esp32-s3-devkitc-1",
+  "name": "ESP32-S3 DevKitC-1",
+  "archetype": "board_esp32s3",
+  "bbox": [
+   55,
+   28,
+   13
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "mg996r-servo",
+  "name": "MG996R Metal-Gear Servo",
+  "archetype": "servo_large",
+  "bbox": [
+   45,
+   34,
+   33
+  ],
+  "color": "#1C4E9C"
+ },
+ {
+  "id": "ttp223-touch",
+  "name": "TTP223 Capacitive Touch Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   20,
+   16,
+   7
+  ],
+  "variant": "touch",
+  "color": "#1553A0",
+  "pins": 3,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "marking": "TTP223"
+ }
+]

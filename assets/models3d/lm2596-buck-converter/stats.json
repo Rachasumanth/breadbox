@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 466804,
+  "objects": 50,
+  "triangles": 11984,
+  "materials": [
+    "ANIM_LED_Green",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Inductor_Copper",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -21.67,
+    -10.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    21.67,
+    10.5,
+    11.14
+  ],
+  "sizeMm": [
+    43.34,
+    21.0,
+    11.14
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "lm2596-buck-converter",
+  "expectedBboxMm": [
+    43.0,
+    21.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.34,
+    0.0,
+    -0.86
+  ],
+  "bboxWithinTolerance": true
+}

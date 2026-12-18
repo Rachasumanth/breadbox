@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 252520,
+  "objects": 33,
+  "triangles": 6930,
+  "materials": [
+    "ANIM_LED_B",
+    "ANIM_LED_G",
+    "ANIM_LED_R",
+    "Ink_#F5F5F0",
+    "LED_Package",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "RGB_Dome_Clear",
+    "SMD_Cap",
+    "SMD_Resistor",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -7.5,
+    -7.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    7.5,
+    7.5,
+    7.95
+  ],
+  "sizeMm": [
+    15.0,
+    15.0,
+    7.95
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "rgb-led-module",
+  "expectedBboxMm": [
+    15.0,
+    15.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.05
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 322636,
+  "objects": 56,
+  "triangles": 8612,
+  "materials": [
+    "ANIM_LED_Green",
+    "Antenna",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal",
+    "Ink_#E5E7EB",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -14.5,
+    -7.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    14.5,
+    7.5,
+    6.0
+  ],
+  "sizeMm": [
+    29.0,
+    15.0,
+    6.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "nrf24l01-module",
+  "expectedBboxMm": [
+    29.0,
+    15.0,
+    6.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 485776,
+  "objects": 87,
+  "triangles": 13142,
+  "materials": [
+    "ANIM_LED_Green",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "SMD_Cap",
+    "SMD_Resistor",
+    "SOT23_Black",
+    "SOT23_Dimple",
+    "SOT_Pin",
+    "Silkscreen_White"
+  ],
+  "bboxMinMm": [
+    -10.0,
+    -6.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.0,
+    6.0,
+    8.2
+  ],
+  "sizeMm": [
+    20.0,
+    12.0,
+    8.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "level-shifter-4ch",
+  "expectedBboxMm": [
+    20.0,
+    12.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

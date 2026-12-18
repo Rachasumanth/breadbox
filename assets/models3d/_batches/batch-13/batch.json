@@ -1,0 +1,65 @@
+[
+ {
+  "id": "fingerprint-r503",
+  "name": "R503 Fingerprint Sensor Module",
+  "archetype": "fingerprint",
+  "bbox": [
+   30,
+   20,
+   12
+  ]
+ },
+ {
+  "id": "irf520-mosfet-module",
+  "name": "IRF520 MOSFET Switch Module",
+  "archetype": "mosfet_module",
+  "bbox": [
+   34,
+   18,
+   16
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "mt3608-boost-converter",
+  "name": "MT3608 Boost Converter",
+  "archetype": "power_mt3608",
+  "bbox": [
+   30,
+   17,
+   5
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lipo-battery-3v7",
+  "name": "3.7V LiPo Battery 2000mAh",
+  "archetype": "lipo",
+  "bbox": [
+   50,
+   27,
+   12
+  ]
+ },
+ {
+  "id": "breadboard-power-module",
+  "name": "Breadboard Power Supply Module",
+  "archetype": "power_bbps",
+  "bbox": [
+   53,
+   32,
+   12
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "solar-panel-5v",
+  "name": "5V Solar Panel 1W",
+  "archetype": "solar_panel",
+  "bbox": [
+   110,
+   70,
+   5
+  ]
+ }
+]

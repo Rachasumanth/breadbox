@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 347780,
+  "objects": 78,
+  "triangles": 10632,
+  "materials": [
+    "Dupont_Black",
+    "Dupont_Ridge",
+    "Dupont_Window",
+    "Jumper_#1E5BC6",
+    "Jumper_#22A65A",
+    "Jumper_#8B5CF6",
+    "Jumper_#D22B2B",
+    "Jumper_#F2C230",
+    "Jumper_#F47A20",
+    "Metal_Silver"
+  ],
+  "bboxMinMm": [
+    -35.1,
+    -18.27,
+    0.0
+  ],
+  "bboxMaxMm": [
+    35.1,
+    18.27,
+    8.08
+  ],
+  "sizeMm": [
+    70.2,
+    36.55,
+    8.08
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "jumper-wires-dupont",
+  "expectedBboxMm": [
+    70.0,
+    38.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.2,
+    -1.45,
+    0.08
+  ],
+  "bboxWithinTolerance": true
+}

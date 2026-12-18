@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 237872,
+  "objects": 34,
+  "triangles": 6256,
+  "materials": [
+    "Dupont_#1A1B1F",
+    "Grommet",
+    "Hole_Dark",
+    "Horn_Hole",
+    "Horn_Screw",
+    "Ink_#F0F0EA",
+    "Metal_Silver",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Servo_Blue",
+    "Servo_Horn",
+    "Servo_Seam",
+    "Wire_#6B4226",
+    "Wire_#D22B2B",
+    "Wire_#F47A20"
+  ],
+  "bboxMinMm": [
+    -22.5,
+    -17.32,
+    0.0
+  ],
+  "bboxMaxMm": [
+    22.5,
+    17.32,
+    32.78
+  ],
+  "sizeMm": [
+    45.0,
+    34.64,
+    32.78
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mg996r-servo",
+  "expectedBboxMm": [
+    45.0,
+    34.0,
+    33.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.64,
+    -0.22
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 649600,
+  "objects": 83,
+  "triangles": 15917,
+  "materials": [
+    "ANIM_LED_Red",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -10.0,
+    -10.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.0,
+    10.0,
+    8.2
+  ],
+  "sizeMm": [
+    20.0,
+    20.0,
+    8.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tb6612fng-module",
+  "expectedBboxMm": [
+    20.0,
+    20.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

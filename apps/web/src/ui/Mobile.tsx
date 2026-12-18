@@ -255,6 +255,9 @@ export function MobileApp(p: MobileAppProps) {
               if (!p.previewing && !p.readOnly) p.onPinClick(ref);
             }}
             ghost={p.previewing}
+            simState={isSim && p.simRes?.ok ? p.simRes.data : null}
+            simInputs={p.simInputs}
+            simRunning={p.simRunning}
           />
           {p.previewing && <div className="m-stage-banner">Previewing AI proposal — staged changes shown in orange</div>}
           {p.pendingPin && !p.previewing && (

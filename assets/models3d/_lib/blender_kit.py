@@ -456,7 +456,7 @@ def export_glb(path: str) -> dict:
     return {"file": path, "objects": len(model_objs)}
 
 
-def _studio_scene(bbox_min: Vector, bbox_max: Vector):
+def _studio_scene(bbox_min: Vector, bbox_max: Vector, samples: int = 48):
     """Create a neutral studio (backdrop, lights, cameras) around the imported GLB."""
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"
@@ -468,7 +468,7 @@ def _studio_scene(bbox_min: Vector, bbox_max: Vector):
     scene.view_settings.exposure = 0.0
     scene.view_settings.gamma = 1.0
     try:
-        scene.eevee.taa_render_samples = 48
+        scene.eevee.taa_render_samples = samples
         scene.eevee.use_raytracing = True
     except Exception:
         pass
@@ -544,7 +544,22 @@ def _place_camera(cam, centre: Vector, bbox_min: Vector, bbox_max: Vector, az_de
     cam.location = centre + mid + direction * (span * 8 + 10)
 
 
-def render_glb(glb_path: str, out_dir: str, prefix: str = "") -> dict:
+DEFAULT_VIEWS = [
+    ("iso", 38, 26, 1200, 900),
+    ("front", 0, 10, 1100, 800),
+    ("top", 0, 89, 1100, 800),
+    ("back", 218, 24, 1100, 800),
+]
+
+
+def render_glb(
+    glb_path: str,
+    out_dir: str,
+    prefix: str = "",
+    views: Sequence[Sequence] | None = None,
+    res_scale: float = 1.0,
+    samples: int = 48,
+) -> dict:
     """Re-import the exported GLB into an empty scene, render QA views, return stats."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=glb_path)
@@ -553,22 +568,17 @@ def render_glb(glb_path: str, out_dir: str, prefix: str = "") -> dict:
         raise RuntimeError("GLB import produced no meshes")
     bpy.context.view_layer.update()
     bbox_min, bbox_max = _scene_bbox(imported)
-    cam, centre, bmin, bmax = _studio_scene(bbox_min, bbox_max)
+    cam, centre, bmin, bmax = _studio_scene(bbox_min, bbox_max, samples=samples)
 
     shots_dir = os.path.join(out_dir, "shots")
     os.makedirs(shots_dir, exist_ok=True)
     scene = bpy.context.scene
-    views = [
-        ("iso", 38, 26, 1200, 900),
-        ("front", 0, 10, 1100, 800),
-        ("top", 0, 89, 1100, 800),
-        ("back", 218, 24, 1100, 800),
-    ]
+    view_list = list(views) if views is not None else DEFAULT_VIEWS
     rendered = []
-    for view, az, el, w, h in views:
+    for view, az, el, w, h in view_list:
         _place_camera(cam, centre, bmin, bmax, az, el)
-        scene.render.resolution_x = w
-        scene.render.resolution_y = h
+        scene.render.resolution_x = max(320, int(w * res_scale))
+        scene.render.resolution_y = max(240, int(h * res_scale))
         name = f"{prefix}{view}.png" if prefix else f"{view}.png"
         scene.render.filepath = os.path.join(shots_dir, name)
         bpy.ops.render.render(write_still=True)
@@ -599,11 +609,14 @@ def finalize(
     out_dir: str,
     expected_bbox_mm: Sequence[float] | None = None,
     tolerance_mm: float = 1.5,
+    views: Sequence[Sequence] | None = None,
+    res_scale: float = 1.0,
+    samples: int = 48,
 ) -> dict:
     """Export `out_dir/model.glb`, render QA shots from the GLB, write `stats.json`."""
     glb_path = os.path.join(out_dir, "model.glb")
     export_glb(glb_path)
-    stats = render_glb(glb_path, out_dir)
+    stats = render_glb(glb_path, out_dir, views=views, res_scale=res_scale, samples=samples)
     stats["partId"] = part_id
     if expected_bbox_mm is not None:
         stats["expectedBboxMm"] = [float(v) for v in expected_bbox_mm]

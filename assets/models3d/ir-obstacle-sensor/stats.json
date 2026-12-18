@@ -1,0 +1,59 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 364612,
+  "objects": 42,
+  "triangles": 9740,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat_IR",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "IR_0",
+    "IR_1",
+    "IR_Lens_0",
+    "IR_Lens_1",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -16.0,
+    -7.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.0,
+    7.0,
+    10.2
+  ],
+  "sizeMm": [
+    32.0,
+    14.0,
+    10.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ir-obstacle-sensor",
+  "expectedBboxMm": [
+    32.0,
+    14.0,
+    10.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

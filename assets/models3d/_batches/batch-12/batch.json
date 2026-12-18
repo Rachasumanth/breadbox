@@ -1,0 +1,75 @@
+[
+ {
+  "id": "acs712-current",
+  "name": "ACS712 20A Current Sensor",
+  "archetype": "acs712",
+  "bbox": [
+   30,
+   18,
+   12
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "water-level-sensor",
+  "name": "Water Level Sensor Module",
+  "archetype": "water_level",
+  "bbox": [
+   60,
+   20,
+   8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lm35-temperature",
+  "name": "LM35 Analog Temperature Sensor",
+  "archetype": "lm35",
+  "bbox": [
+   8,
+   6,
+   10
+  ]
+ },
+ {
+  "id": "mq-135-air-quality",
+  "name": "MQ-135 Air Quality Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   32,
+   22,
+   16
+  ],
+  "marking": "MQ-135"
+ },
+ {
+  "id": "hall-sensor-a3144",
+  "name": "A3144 Hall Effect Sensor Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   20,
+   14,
+   8
+  ],
+  "variant": "hall",
+  "color": "#1553A0",
+  "pins": 3,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "marking": "A3144"
+ },
+ {
+  "id": "pulse-heart-sensor",
+  "name": "MAX30102 Pulse / Heart-Rate Sensor",
+  "archetype": "pulse_sensor",
+  "bbox": [
+   14,
+   22,
+   8
+  ],
+  "color": "#B3232B"
+ }
+]

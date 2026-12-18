@@ -1,0 +1,81 @@
+[
+ {
+  "id": "dht22",
+  "name": "DHT22 Temp & Humidity",
+  "archetype": "dht",
+  "bbox": [
+   15,
+   12,
+   6
+  ],
+  "variant": "dht22",
+  "marking": "DHT22"
+ },
+ {
+  "id": "soil-moisture-sensor",
+  "name": "Soil Moisture Sensor",
+  "archetype": "soil_probe",
+  "bbox": [
+   60,
+   20,
+   10
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "ldr-module",
+  "name": "LDR Light Sensor Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   32,
+   14,
+   9
+  ],
+  "variant": "ldr",
+  "color": "#1553A0",
+  "pins": 4,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "marking": "LDR"
+ },
+ {
+  "id": "push-button",
+  "name": "Push Button Tactile",
+  "archetype": "push_button",
+  "bbox": [
+   12,
+   12,
+   7
+  ]
+ },
+ {
+  "id": "led-5mm",
+  "name": "LED 5mm Red",
+  "archetype": "led",
+  "bbox": [
+   5,
+   5,
+   8
+  ]
+ },
+ {
+  "id": "resistor-220",
+  "name": "Resistor 220\u03a9",
+  "archetype": "resistor",
+  "bbox": [
+   10,
+   4,
+   4
+  ],
+  "bands": [
+   "#D22B2B",
+   "#D22B2B",
+   "#8B5A2B",
+   "#D4A437"
+  ]
+ }
+]

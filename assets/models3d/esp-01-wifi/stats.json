@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 457408,
+  "objects": 65,
+  "triangles": 11742,
+  "materials": [
+    "ANIM_LED_Blue",
+    "ANIM_LED_Red",
+    "Antenna",
+    "Chip_#1A1B1F",
+    "Chip_Flash",
+    "Chip_Pin",
+    "Header_Plastic",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -7.0,
+    -12.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    7.0,
+    12.5,
+    8.0
+  ],
+  "sizeMm": [
+    14.0,
+    25.0,
+    8.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "esp-01-wifi",
+  "expectedBboxMm": [
+    14.0,
+    25.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

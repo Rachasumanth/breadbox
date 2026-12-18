@@ -102,6 +102,30 @@ describe('AVR compile + simulation (T1)', () => {
     expect(sim.state().serial).toContain('Rover ready');
   }, 30_000);
 
+  it('exposes relay, sensor and activity state for working 3D models', async () => {
+    const { sim } = await boot('plant-waterer');
+    sim.runMs(1500);
+    sim.setAnalogInput('soil', 'AO', 1.0);
+    sim.pressButton('button', true);
+    sim.runMs(600);
+    const st = sim.state();
+    expect(st.sensors['soil']?.value).toBeCloseTo(1.0, 1);
+    expect(st.sensors['button']?.label).toBe('Pressed');
+    expect(st.relays['relay']?.on).toBe(true);
+    expect(st.activity['relay']?.powered).toBe(true);
+    expect(st.motors['pump']?.speed).toBe(1);
+  }, 30_000);
+
+  it('reports ultrasonic distance in sensors state for 3D wave animation', async () => {
+    const { sim } = await boot('smart-dustbin');
+    sim.runMs(500);
+    sim.setDistanceCm('ultrasonic', 12);
+    sim.runMs(200);
+    const st = sim.state();
+    expect(st.sensors['ultrasonic']?.value).toBe(12);
+    expect(st.sensors['ultrasonic']?.unit).toBe('cm');
+  }, 30_000);
+
   it('reports compile errors with structured diagnostics', async () => {
     clearCompileCache();
     const res = await compileFirmware({

@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 116712,
+  "objects": 21,
+  "triangles": 3756,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Dupont_#1A1B1F",
+    "Metal_Silver",
+    "Probe_Collar",
+    "Probe_Steel",
+    "Wire_#1B1B1F",
+    "Wire_#D22B2B",
+    "Wire_#F2C230"
+  ],
+  "bboxMinMm": [
+    -23.0,
+    -4.31,
+    0.0
+  ],
+  "bboxMaxMm": [
+    23.0,
+    4.31,
+    7.95
+  ],
+  "sizeMm": [
+    46.0,
+    8.62,
+    7.95
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ds18b20-temperature",
+  "expectedBboxMm": [
+    46.0,
+    9.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    -0.38,
+    -0.05
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,62 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 515796,
+  "objects": 64,
+  "triangles": 14136,
+  "materials": [
+    "ANIM_LED_Red",
+    "Barrel_Black",
+    "Barrel_Dark",
+    "Barrel_Pin",
+    "Barrel_Ring",
+    "Cap_Can",
+    "Cap_Stripe",
+    "Cap_Top",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Jumper_Black",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "SMD_#1A1B1F",
+    "SMD_#8C6A43",
+    "Silk_#F5F5F0",
+    "USB_Cavity",
+    "USB_Contact",
+    "USB_Shell",
+    "USB_Tongue"
+  ],
+  "bboxMinMm": [
+    -26.5,
+    -16.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    26.5,
+    16.0,
+    11.4
+  ],
+  "sizeMm": [
+    53.0,
+    32.0,
+    11.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "breadboard-power-module",
+  "expectedBboxMm": [
+    53.0,
+    32.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.6
+  ],
+  "bboxWithinTolerance": true
+}

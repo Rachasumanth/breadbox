@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 488088,
+  "objects": 59,
+  "triangles": 12884,
+  "materials": [
+    "ANIM_LED_Red",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "JST_Slot",
+    "JST_White",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -20.0,
+    -14.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    20.0,
+    14.0,
+    10.2
+  ],
+  "sizeMm": [
+    40.0,
+    28.0,
+    10.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "uln2003-stepper-driver",
+  "expectedBboxMm": [
+    40.0,
+    28.0,
+    10.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

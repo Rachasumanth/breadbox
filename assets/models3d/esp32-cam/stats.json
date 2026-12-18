@@ -1,0 +1,59 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 428912,
+  "objects": 46,
+  "triangles": 11682,
+  "materials": [
+    "ANIM_LED_Red",
+    "Antenna",
+    "Cam_Barrel",
+    "Cam_Glass_Lens",
+    "Cam_Housing",
+    "Cam_Lens",
+    "ESP32S_Shield",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#BFC5CC",
+    "Ink_#F5F5F0",
+    "Lens_Bezel",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "SD_Slit",
+    "SD_Slot",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -20.0,
+    -13.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    20.0,
+    13.5,
+    14.0
+  ],
+  "sizeMm": [
+    40.0,
+    27.0,
+    14.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "esp32-cam",
+  "expectedBboxMm": [
+    40.0,
+    27.0,
+    14.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

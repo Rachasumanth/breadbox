@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 598412,
+  "objects": 34,
+  "triangles": 16566,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Cell_Band",
+    "Cell_Blue",
+    "Cell_Green",
+    "Cell_Term",
+    "Holder_Black",
+    "Ink_#C9CCD0",
+    "Ink_#F2F2EC",
+    "Ink_#F2F4F0",
+    "JST_Slot",
+    "JST_White",
+    "Pack_BusBar",
+    "Pack_Contact",
+    "Wire_#0F1013",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -37.35,
+    -20.11,
+    0.0
+  ],
+  "bboxMaxMm": [
+    37.35,
+    20.11,
+    22.4
+  ],
+  "sizeMm": [
+    74.7,
+    40.23,
+    22.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "battery-2s-18650",
+  "expectedBboxMm": [
+    75.0,
+    40.0,
+    22.0
+  ],
+  "bboxDiffMm": [
+    -0.3,
+    0.23,
+    0.4
+  ],
+  "bboxWithinTolerance": true
+}

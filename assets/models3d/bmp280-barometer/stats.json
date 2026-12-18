@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 305740,
+  "objects": 29,
+  "triangles": 7978,
+  "materials": [
+    "ANIM_LED_Green",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Sensor_Lid",
+    "Silk_#F5F5F0",
+    "Vent_Dark"
+  ],
+  "bboxMinMm": [
+    -10.0,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.0,
+    8.0,
+    6.0
+  ],
+  "sizeMm": [
+    20.0,
+    16.0,
+    6.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "bmp280-barometer",
+  "expectedBboxMm": [
+    20.0,
+    16.0,
+    6.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

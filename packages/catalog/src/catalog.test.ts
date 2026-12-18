@@ -3,11 +3,17 @@ import { createCatalog, PARTS } from './index.js';
 import type { ComponentPackage } from '@breadbox/schema';
 
 describe('catalog validation invariants', () => {
-  it('accepts the curated catalog (29 parts, 3 boards)', () => {
+  it('accepts the curated catalog (100 parts, 11 boards)', () => {
     const cat = createCatalog(PARTS);
     expect(cat.validate().ok).toBe(true);
-    expect(cat.all().length).toBe(29);
-    expect(cat.boards().map((b) => b.id).sort()).toEqual(['arduino-nano-v3', 'arduino-uno-r3', 'esp32-devkit-v1', 'raspberry-pi-pico'].sort());
+    expect(cat.all().length).toBe(100);
+    expect(cat.boards().map((b) => b.id).sort()).toEqual([
+      'arduino-mega-2560', 'arduino-nano-v3', 'arduino-uno-r3', 'arduino-uno-r4-wifi',
+      'esp32-cam', 'esp32-devkit-v1', 'esp32-s3-devkitc-1', 'esp8266-nodemcu-v3',
+      'raspberry-pi-4-model-b', 'raspberry-pi-5', 'raspberry-pi-pico',
+    ].sort());
+    expect(new Set(cat.all().map((p) => p.id)).size).toBe(100);
+    expect(cat.all().every((p) => !!p.mechanical.model)).toBe(true);
   });
 
   it('rejects duplicate pin ids, missing board rules, duplicate part ids and negative prices', () => {

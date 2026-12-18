@@ -1,0 +1,59 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 864164,
+  "objects": 159,
+  "triangles": 25438,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_LED_Red",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Ethernet",
+    "HDMI",
+    "Heatsink",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Port_Dark",
+    "Silk_#F5F5F0",
+    "USB_C",
+    "USB_Shell",
+    "WiFi_Shield"
+  ],
+  "bboxMinMm": [
+    -45.5,
+    -33.22,
+    0.0
+  ],
+  "bboxMaxMm": [
+    45.5,
+    33.07,
+    18.2
+  ],
+  "sizeMm": [
+    91.0,
+    66.3,
+    18.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "raspberry-pi-4-model-b",
+  "expectedBboxMm": [
+    91.0,
+    65.0,
+    18.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    1.3,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

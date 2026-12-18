@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 680708,
+  "objects": 79,
+  "triangles": 17598,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal_Metal",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#D0D0D0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "RFID_Antenna",
+    "SMD_Dark",
+    "SMD_Tan",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -20.0,
+    -20.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    20.0,
+    20.0,
+    7.4
+  ],
+  "sizeMm": [
+    40.0,
+    40.0,
+    7.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "rc522-rfid",
+  "expectedBboxMm": [
+    40.0,
+    40.0,
+    6.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    1.4
+  ],
+  "bboxWithinTolerance": true
+}

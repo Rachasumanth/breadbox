@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 513648,
+  "objects": 44,
+  "triangles": 13478,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "TFT_Dark",
+    "TFT_Rim"
+  ],
+  "bboxMinMm": [
+    -35.0,
+    -25.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    35.0,
+    25.0,
+    8.2
+  ],
+  "sizeMm": [
+    70.0,
+    50.0,
+    8.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ili9341-tft-spi",
+  "expectedBboxMm": [
+    70.0,
+    50.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

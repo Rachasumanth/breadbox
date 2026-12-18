@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 113616,
+  "objects": 17,
+  "triangles": 2938,
+  "materials": [
+    "Cap_Blue",
+    "Cap_Ink",
+    "Cap_Leg",
+    "Cap_Rubber",
+    "Cap_Stripe",
+    "Cap_Top",
+    "Cap_Vent",
+    "Ink_#EEF2F8"
+  ],
+  "bboxMinMm": [
+    -4.95,
+    -5.14,
+    0.0
+  ],
+  "bboxMaxMm": [
+    4.95,
+    5.14,
+    11.86
+  ],
+  "sizeMm": [
+    9.9,
+    10.27,
+    11.86
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "capacitor-470uf",
+  "expectedBboxMm": [
+    10.0,
+    10.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    -0.1,
+    0.27,
+    -0.14
+  ],
+  "bboxWithinTolerance": true
+}

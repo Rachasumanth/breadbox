@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 45952,
+  "objects": 7,
+  "triangles": 1652,
+  "materials": [
+    "Band_#1A1A1A",
+    "Band_#8B5A2B",
+    "Band_#D22B2B",
+    "Band_#D4A437",
+    "Metal_Silver",
+    "Resistor_Beige"
+  ],
+  "bboxMinMm": [
+    -4.98,
+    -1.84,
+    0.16
+  ],
+  "bboxMaxMm": [
+    4.98,
+    1.84,
+    3.84
+  ],
+  "sizeMm": [
+    9.95,
+    3.68,
+    3.68
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "resistor-1k",
+  "expectedBboxMm": [
+    10.0,
+    4.0,
+    4.0
+  ],
+  "bboxDiffMm": [
+    -0.05,
+    -0.32,
+    -0.32
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 808604,
+  "objects": 119,
+  "triangles": 23192,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Blue",
+    "Antenna",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "ESP12_Shield",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "USB_Micro"
+  ],
+  "bboxMinMm": [
+    -25.09,
+    -13.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    25.09,
+    13.0,
+    13.4
+  ],
+  "sizeMm": [
+    50.19,
+    26.0,
+    13.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "esp8266-nodemcu-v3",
+  "expectedBboxMm": [
+    49.0,
+    26.0,
+    13.0
+  ],
+  "bboxDiffMm": [
+    1.19,
+    0.0,
+    0.4
+  ],
+  "bboxWithinTolerance": true
+}

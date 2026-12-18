@@ -1,0 +1,69 @@
+[
+ {
+  "id": "raspberry-pi-4-model-b",
+  "name": "Raspberry Pi 4 Model B",
+  "archetype": "board_sbc",
+  "bbox": [
+   91,
+   65,
+   18
+  ],
+  "variant": "pi4",
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "arduino-uno-r4-wifi",
+  "name": "Arduino Uno R4 WiFi",
+  "archetype": "board_uno_r4",
+  "bbox": [
+   68.6,
+   53.4,
+   15
+  ],
+  "color": "#1668B3"
+ },
+ {
+  "id": "hc-05-bluetooth",
+  "name": "HC-05 Bluetooth SPP Module",
+  "archetype": "comm_hc05",
+  "bbox": [
+   37,
+   16,
+   8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "sim800l-gsm-module",
+  "name": "SIM800L GSM/GPRS Module",
+  "archetype": "comm_sim800l",
+  "bbox": [
+   25,
+   23,
+   18
+  ],
+  "color": "#B3232B"
+ },
+ {
+  "id": "tp4056-charger-module",
+  "name": "TP4056 Li-ion Charger Module",
+  "archetype": "power_tp4056",
+  "bbox": [
+   26,
+   17,
+   6
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lm2596-buck-converter",
+  "name": "LM2596 Buck Converter",
+  "archetype": "power_lm2596",
+  "bbox": [
+   43,
+   21,
+   12
+  ],
+  "color": "#1553A0"
+ }
+]

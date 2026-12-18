@@ -1,0 +1,44 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 60496,
+  "objects": 5,
+  "triangles": 1696,
+  "materials": [
+    "Diode_Band",
+    "Diode_Black",
+    "Ink_#D8D8D8",
+    "Metal_Silver"
+  ],
+  "bboxMinMm": [
+    -4.93,
+    -1.85,
+    0.16
+  ],
+  "bboxMaxMm": [
+    4.93,
+    1.84,
+    3.84
+  ],
+  "sizeMm": [
+    9.85,
+    3.69,
+    3.68
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "diode-1n4007",
+  "expectedBboxMm": [
+    10.0,
+    4.0,
+    4.0
+  ],
+  "bboxDiffMm": [
+    -0.15,
+    -0.31,
+    -0.32
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,76 @@
+[
+ {
+  "id": "resistor-10k",
+  "name": "Resistor 10k\u03a9",
+  "archetype": "resistor",
+  "bbox": [
+   10,
+   4,
+   4
+  ],
+  "bands": [
+   "#8B5A2B",
+   "#1A1A1A",
+   "#F47A20",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-1k",
+  "name": "Resistor 1k\u03a9",
+  "archetype": "resistor",
+  "bbox": [
+   10,
+   4,
+   4
+  ],
+  "bands": [
+   "#8B5A2B",
+   "#1A1A1A",
+   "#D22B2B",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "capacitor-100nf-ceramic",
+  "name": "100nF Ceramic Capacitor",
+  "archetype": "ceramic_cap",
+  "bbox": [
+   6,
+   3,
+   9
+  ]
+ },
+ {
+  "id": "diode-1n4007",
+  "name": "1N4007 Rectifier Diode",
+  "archetype": "diode",
+  "bbox": [
+   10,
+   4,
+   4
+  ]
+ },
+ {
+  "id": "transistor-bc547",
+  "name": "BC547 NPN Transistor",
+  "archetype": "transistor",
+  "bbox": [
+   6,
+   5,
+   10
+  ],
+  "marking": "BC547"
+ },
+ {
+  "id": "level-shifter-4ch",
+  "name": "4-Channel Logic Level Shifter",
+  "archetype": "level_shifter",
+  "bbox": [
+   20,
+   12,
+   8
+  ],
+  "color": "#1553A0"
+ }
+]

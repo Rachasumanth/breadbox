@@ -1,0 +1,59 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 325720,
+  "objects": 41,
+  "triangles": 8400,
+  "materials": [
+    "ANIM_LED_Red",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "MOSFET_Black",
+    "MOSFET_Hole",
+    "MOSFET_Tab",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "SMD_#1A1B1F",
+    "SMD_#8C6A43",
+    "SMD_#B08A5A",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -17.0,
+    -9.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    17.0,
+    9.0,
+    14.4
+  ],
+  "sizeMm": [
+    34.0,
+    18.0,
+    14.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "irf520-mosfet-module",
+  "expectedBboxMm": [
+    34.0,
+    18.0,
+    16.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -1.6
+  ],
+  "bboxWithinTolerance": true
+}

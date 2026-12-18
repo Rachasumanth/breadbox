@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 46096,
+  "objects": 7,
+  "triangles": 1620,
+  "materials": [
+    "Band_#8B5A2B",
+    "Band_#D22B2B",
+    "Band_#D4A437",
+    "Metal_Silver",
+    "Resistor_Beige"
+  ],
+  "bboxMinMm": [
+    -4.9,
+    -1.6,
+    0.0
+  ],
+  "bboxMaxMm": [
+    4.9,
+    1.6,
+    3.2
+  ],
+  "sizeMm": [
+    9.8,
+    3.2,
+    3.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "resistor-220",
+  "expectedBboxMm": [
+    10.0,
+    4.0,
+    4.0
+  ],
+  "bboxDiffMm": [
+    -0.2,
+    -0.8,
+    -0.8
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 283784,
+  "objects": 26,
+  "triangles": 7304,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#DCE7F8",
+    "Ink_#FFFFFF",
+    "Ink_DCE7F8",
+    "JST_Cavity",
+    "JST_Contact",
+    "JST_White",
+    "Kapton_Tape",
+    "LiPo_Label",
+    "LiPo_Seam",
+    "LiPo_Silver",
+    "Wire_#1B1B1F",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -25.15,
+    -13.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    25.15,
+    13.0,
+    11.7
+  ],
+  "sizeMm": [
+    50.3,
+    26.0,
+    11.7
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "lipo-battery-3v7",
+  "expectedBboxMm": [
+    50.0,
+    27.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.3,
+    -1.0,
+    -0.3
+  ],
+  "bboxWithinTolerance": true
+}

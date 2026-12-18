@@ -70,7 +70,7 @@ describe('syncOffers + snapshot overlay', () => {
     expect(snap.fetchedAt).toBe('2026-12-18T10:00:00.000Z');
     const status = Object.fromEntries(snap.status.map((s) => [s.vendor, s]));
     expect(status.robocraze.ok).toBe(true);
-    expect(status.robocraze.matched).toBe(6);
+    expect(status.robocraze.matched).toBe(8);
     expect(status.zbotic.ok).toBe(true);
     expect(status.zbotic.matched).toBe(5);
     const unoOffers = snap.offers['arduino-uno-r3'];

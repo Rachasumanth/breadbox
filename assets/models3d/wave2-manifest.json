@@ -1,0 +1,1062 @@
+[
+ {
+  "id": "arduino-nano-v3",
+  "name": "Arduino Nano V3",
+  "archetype": "board_nano",
+  "bbox": [
+   44.3,
+   18.3,
+   10.4
+  ],
+  "color": "#116b73"
+ },
+ {
+  "id": "raspberry-pi-pico",
+  "name": "Raspberry Pi Pico",
+  "archetype": "board_pico",
+  "bbox": [
+   52.4,
+   21.0,
+   7.9
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "tb6612fng-module",
+  "name": "TB6612FNG Motor Driver",
+  "archetype": "driver_tb6612",
+  "bbox": [
+   20.0,
+   20.0,
+   8.2
+  ],
+  "color": "#5B2A86"
+ },
+ {
+  "id": "piezo-buzzer",
+  "name": "Piezo Buzzer",
+  "archetype": "buzzer",
+  "bbox": [
+   11.6,
+   11.6,
+   9.1
+  ],
+  "variant": "piezo",
+  "marking": "PIEZO"
+ },
+ {
+  "id": "pump-5v-mini",
+  "name": "Mini Submersible Pump 5V",
+  "archetype": "pump",
+  "bbox": [
+   38.1,
+   25.2,
+   24.6
+  ]
+ },
+ {
+  "id": "ir-line-sensor",
+  "name": "IR Line Tracking Sensor",
+  "archetype": "ir_sensor",
+  "bbox": [
+   32.0,
+   10.0,
+   9.2
+  ],
+  "variant": "line",
+  "color": "#2c7c3c",
+  "pins": 3,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "marking": "IR LINE"
+ },
+ {
+  "id": "dht22",
+  "name": "DHT22 Temp & Humidity",
+  "archetype": "dht",
+  "bbox": [
+   15.0,
+   11.7,
+   5.6
+  ],
+  "variant": "dht22",
+  "marking": "DHT22"
+ },
+ {
+  "id": "soil-moisture-sensor",
+  "name": "Soil Moisture Sensor",
+  "archetype": "soil_probe",
+  "bbox": [
+   58.8,
+   20.0,
+   10.2
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "ldr-module",
+  "name": "LDR Light Sensor Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   32.0,
+   14.0,
+   9.2
+  ],
+  "variant": "ldr",
+  "color": "#1553A0",
+  "pins": 4,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "marking": "LDR"
+ },
+ {
+  "id": "push-button",
+  "name": "Push Button Tactile",
+  "archetype": "push_button",
+  "bbox": [
+   11.0,
+   11.0,
+   7.6
+  ]
+ },
+ {
+  "id": "led-5mm",
+  "name": "LED 5mm Red",
+  "archetype": "led",
+  "bbox": [
+   4.6,
+   4.6,
+   8.0
+  ]
+ },
+ {
+  "id": "resistor-220",
+  "name": "Resistor 220\u03a9",
+  "archetype": "resistor",
+  "bbox": [
+   9.8,
+   3.2,
+   3.2
+  ],
+  "bands": [
+   "#D22B2B",
+   "#D22B2B",
+   "#8B5A2B",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "capacitor-470uf",
+  "name": "Capacitor 470uF 16V",
+  "archetype": "electrolytic",
+  "bbox": [
+   9.9,
+   10.3,
+   11.9
+  ]
+ },
+ {
+  "id": "battery-9v-pp3",
+  "name": "9V PP3 Battery",
+  "archetype": "battery_9v",
+  "bbox": [
+   48.0,
+   26.1,
+   16.9
+  ]
+ },
+ {
+  "id": "battery-2s-18650",
+  "name": "2S 18650 Li-ion Pack",
+  "archetype": "battery_pack",
+  "bbox": [
+   74.7,
+   40.2,
+   22.4
+  ],
+  "variant": "2s"
+ },
+ {
+  "id": "battery-4xaa",
+  "name": "4xAA Battery Holder",
+  "archetype": "battery_pack",
+  "bbox": [
+   60.0,
+   55.1,
+   14.7
+  ],
+  "variant": "4xaa"
+ },
+ {
+  "id": "usb-power-5v",
+  "name": "USB 5V Power Adapter",
+  "archetype": "usb_adapter",
+  "bbox": [
+   36.0,
+   37.0,
+   25.7
+  ]
+ },
+ {
+  "id": "mini-breadboard",
+  "name": "Mini Breadboard 400",
+  "archetype": "breadboard",
+  "bbox": [
+   82.0,
+   55.0,
+   10.1
+  ],
+  "variant": "mini"
+ },
+ {
+  "id": "caster-wheel",
+  "name": "Caster Wheel",
+  "archetype": "caster",
+  "bbox": [
+   30.0,
+   30.0,
+   20.0
+  ]
+ },
+ {
+  "id": "esp8266-nodemcu-v3",
+  "name": "NodeMCU ESP8266 V3",
+  "archetype": "board_nodemcu",
+  "bbox": [
+   50.2,
+   26.0,
+   13.4
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "mpu6050-imu",
+  "name": "MPU6050 6-Axis IMU (GY-521)",
+  "archetype": "gy521",
+  "bbox": [
+   21.0,
+   16.0,
+   9.2
+  ],
+  "color": "#5B2A86"
+ },
+ {
+  "id": "hc-sr501-pir",
+  "name": "HC-SR501 PIR Motion Sensor",
+  "archetype": "pir",
+  "bbox": [
+   32.0,
+   24.0,
+   26.0
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "raspberry-pi-5",
+  "name": "Raspberry Pi 5",
+  "archetype": "board_sbc",
+  "bbox": [
+   91.0,
+   66.2,
+   18.2
+  ],
+  "variant": "pi5",
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "bmp280-barometer",
+  "name": "BMP280 Barometric Pressure Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   6.0
+  ],
+  "variant": "bmp280",
+  "marking": "BMP280",
+  "color": "#5B2A86"
+ },
+ {
+  "id": "bme280-environmental",
+  "name": "BME280 Temp/Humidity/Pressure",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   7.4
+  ],
+  "variant": "bme280",
+  "marking": "BME280",
+  "color": "#5B2A86"
+ },
+ {
+  "id": "rc522-rfid",
+  "name": "RC522 RFID Reader 13.56MHz",
+  "archetype": "rfid",
+  "bbox": [
+   40.0,
+   40.0,
+   7.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "ds18b20-temperature",
+  "name": "DS18B20 Waterproof Temperature Probe",
+  "archetype": "sensor_probe",
+  "bbox": [
+   46.0,
+   8.6,
+   8.0
+  ]
+ },
+ {
+  "id": "neo-6m-gps",
+  "name": "NEO-6M GPS Module",
+  "archetype": "gps",
+  "bbox": [
+   25.0,
+   25.0,
+   9.2
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "mq-2-gas",
+  "name": "MQ-2 Gas & Smoke Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   32.0,
+   22.0,
+   16.2
+  ],
+  "marking": "MQ-2"
+ },
+ {
+  "id": "arduino-mega-2560",
+  "name": "Arduino Mega 2560 R3",
+  "archetype": "board_mega",
+  "bbox": [
+   101.0,
+   53.0,
+   15.0
+  ],
+  "color": "#0B7C85"
+ },
+ {
+  "id": "raspberry-pi-4-model-b",
+  "name": "Raspberry Pi 4 Model B",
+  "archetype": "board_sbc",
+  "bbox": [
+   91.0,
+   66.3,
+   18.2
+  ],
+  "variant": "pi4",
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "arduino-uno-r4-wifi",
+  "name": "Arduino Uno R4 WiFi",
+  "archetype": "board_uno_r4",
+  "bbox": [
+   70.7,
+   53.4,
+   15.4
+  ],
+  "color": "#1668B3"
+ },
+ {
+  "id": "hc-05-bluetooth",
+  "name": "HC-05 Bluetooth SPP Module",
+  "archetype": "comm_hc05",
+  "bbox": [
+   37.0,
+   16.0,
+   8.0
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "sim800l-gsm-module",
+  "name": "SIM800L GSM/GPRS Module",
+  "archetype": "comm_sim800l",
+  "bbox": [
+   25.0,
+   23.0,
+   18.0
+  ],
+  "color": "#B3232B"
+ },
+ {
+  "id": "tp4056-charger-module",
+  "name": "TP4056 Li-ion Charger Module",
+  "archetype": "power_tp4056",
+  "bbox": [
+   27.1,
+   17.0,
+   5.2
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lm2596-buck-converter",
+  "name": "LM2596 Buck Converter",
+  "archetype": "power_lm2596",
+  "bbox": [
+   43.3,
+   21.0,
+   11.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "nrf24l01-module",
+  "name": "nRF24L01+ 2.4GHz Transceiver",
+  "archetype": "comm_nrf24",
+  "bbox": [
+   29.0,
+   15.0,
+   6.0
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lora-sx1278-module",
+  "name": "LoRa SX1278 Ra-02 433MHz",
+  "archetype": "comm_lora",
+  "bbox": [
+   30.0,
+   18.0,
+   12.8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "esp32-cam",
+  "name": "ESP32-CAM (OV2640)",
+  "archetype": "board_esp32cam",
+  "bbox": [
+   40.0,
+   27.0,
+   14.0
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "esp32-s3-devkitc-1",
+  "name": "ESP32-S3 DevKitC-1",
+  "archetype": "board_esp32s3",
+  "bbox": [
+   57.0,
+   28.0,
+   11.5
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "mg996r-servo",
+  "name": "MG996R Metal-Gear Servo",
+  "archetype": "servo_large",
+  "bbox": [
+   45.0,
+   34.6,
+   32.8
+  ],
+  "color": "#1C4E9C"
+ },
+ {
+  "id": "ttp223-touch",
+  "name": "TTP223 Capacitive Touch Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   20.0,
+   16.0,
+   6.8
+  ],
+  "variant": "touch",
+  "color": "#1553A0",
+  "pins": 3,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "marking": "TTP223"
+ },
+ {
+  "id": "ir-obstacle-sensor",
+  "name": "IR Obstacle Avoidance Sensor",
+  "archetype": "ir_sensor",
+  "bbox": [
+   32.0,
+   14.0,
+   10.2
+  ],
+  "variant": "obstacle",
+  "color": "#1553A0",
+  "pins": 3,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "marking": "IR AVOID"
+ },
+ {
+  "id": "flame-sensor",
+  "name": "Flame Sensor Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   32.0,
+   14.0,
+   10.2
+  ],
+  "variant": "flame",
+  "color": "#1553A0",
+  "pins": 4,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "marking": "FLAME"
+ },
+ {
+  "id": "sound-sensor-ky038",
+  "name": "Sound Sensor KY-038",
+  "archetype": "sensor_board",
+  "bbox": [
+   32.0,
+   14.0,
+   10.2
+  ],
+  "variant": "sound",
+  "color": "#1553A0",
+  "pins": 4,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "marking": "SOUND"
+ },
+ {
+  "id": "rotary-encoder-module",
+  "name": "KY-040 Rotary Encoder Module",
+  "archetype": "rotary_encoder",
+  "bbox": [
+   32.0,
+   20.0,
+   23.7
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "joystick-module",
+  "name": "KY-023 2-Axis Joystick Module",
+  "archetype": "joystick",
+  "bbox": [
+   38.0,
+   38.0,
+   21.6
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "potentiometer-10k",
+  "name": "10k Potentiometer with Knob",
+  "archetype": "potentiometer",
+  "bbox": [
+   14.1,
+   14.1,
+   22.1
+  ],
+  "color": "#1E5BC6"
+ },
+ {
+  "id": "ws2812b-led-strip",
+  "name": "WS2812B Addressable RGB Strip",
+  "archetype": "led_strip",
+  "bbox": [
+   100.0,
+   12.0,
+   5.4
+  ],
+  "pixels": 8,
+  "color": "#17191D"
+ },
+ {
+  "id": "rgb-led-module",
+  "name": "RGB LED Module",
+  "archetype": "rgb_led",
+  "bbox": [
+   15.0,
+   15.0,
+   8.0
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "active-buzzer-5v",
+  "name": "5V Active Buzzer",
+  "archetype": "buzzer",
+  "bbox": [
+   11.8,
+   11.8,
+   10.0
+  ],
+  "variant": "active",
+  "marking": "ACTIVE"
+ },
+ {
+  "id": "28byj-48-stepper",
+  "name": "28BYJ-48 Geared Stepper Motor",
+  "archetype": "stepper_28byj",
+  "bbox": [
+   33.0,
+   29.0,
+   27.0
+  ],
+  "color": "#2E7BD6"
+ },
+ {
+  "id": "uln2003-stepper-driver",
+  "name": "ULN2003 Stepper Driver Board",
+  "archetype": "driver_uln2003",
+  "bbox": [
+   40.0,
+   28.0,
+   10.2
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "drv8833-motor-driver",
+  "name": "DRV8833 Dual Motor Driver",
+  "archetype": "driver_drv8833",
+  "bbox": [
+   20.0,
+   15.0,
+   5.9
+  ],
+  "color": "#5B2A86"
+ },
+ {
+  "id": "l9110s-motor-driver",
+  "name": "L9110S Dual Motor Driver",
+  "archetype": "driver_l9110s",
+  "bbox": [
+   28.0,
+   16.0,
+   7.8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "a4988-stepper-driver",
+  "name": "A4988 Stepper Driver (StepStick)",
+  "archetype": "driver_a4988",
+  "bbox": [
+   20.0,
+   15.0,
+   12.2
+  ],
+  "color": "#B3232B"
+ },
+ {
+  "id": "nema17-stepper",
+  "name": "NEMA 17 Stepper Motor",
+  "archetype": "stepper_nema17",
+  "bbox": [
+   43.2,
+   41.6,
+   51.8
+  ],
+  "color": "#1A1B1F"
+ },
+ {
+  "id": "solenoid-lock-12v",
+  "name": "12V Solenoid Cabinet Lock",
+  "archetype": "solenoid",
+  "bbox": [
+   50.8,
+   18.8,
+   21.5
+  ],
+  "color": "#B3202A"
+ },
+ {
+  "id": "pca9685-servo-driver",
+  "name": "PCA9685 16-Channel PWM Driver",
+  "archetype": "driver_pca9685",
+  "bbox": [
+   62.0,
+   25.0,
+   9.3
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "tm1637-7seg-display",
+  "name": "TM1637 4-Digit 7-Segment Display",
+  "archetype": "display_7seg",
+  "bbox": [
+   30.0,
+   14.0,
+   8.2
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "max7219-led-matrix",
+  "name": "MAX7219 8x8 LED Matrix Module",
+  "archetype": "display_matrix",
+  "bbox": [
+   40.0,
+   40.0,
+   12.2
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "ili9341-tft-spi",
+  "name": "ILI9341 2.4 inch TFT SPI Display",
+  "archetype": "display_tft",
+  "bbox": [
+   70.0,
+   50.0,
+   8.2
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lcd-20x4-i2c",
+  "name": "20x4 LCD with I2C Backpack",
+  "archetype": "lcd20x4",
+  "bbox": [
+   98.0,
+   40.0,
+   12.2
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "bh1750-light",
+  "name": "BH1750 Digital Light Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   6.0
+  ],
+  "variant": "bh1750",
+  "marking": "BH1750",
+  "color": "#5B2A86"
+ },
+ {
+  "id": "vl53l0x-tof",
+  "name": "VL53L0X Time-of-Flight Distance Sensor",
+  "archetype": "tof",
+  "bbox": [
+   20.0,
+   12.0,
+   6.0
+  ],
+  "color": "#5B2A86"
+ },
+ {
+  "id": "hx711-load-cell",
+  "name": "HX711 + 5kg Load Cell Kit",
+  "archetype": "hx711",
+  "bbox": [
+   52.0,
+   22.0,
+   8.8
+  ],
+  "color": "#B3232B"
+ },
+ {
+  "id": "acs712-current",
+  "name": "ACS712 20A Current Sensor",
+  "archetype": "acs712",
+  "bbox": [
+   30.0,
+   18.0,
+   12.0
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "water-level-sensor",
+  "name": "Water Level Sensor Module",
+  "archetype": "water_level",
+  "bbox": [
+   60.0,
+   20.0,
+   8.0
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lm35-temperature",
+  "name": "LM35 Analog Temperature Sensor",
+  "archetype": "lm35",
+  "bbox": [
+   6.0,
+   6.1,
+   10.0
+  ]
+ },
+ {
+  "id": "mq-135-air-quality",
+  "name": "MQ-135 Air Quality Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   32.0,
+   22.0,
+   15.3
+  ],
+  "marking": "MQ-135"
+ },
+ {
+  "id": "hall-sensor-a3144",
+  "name": "A3144 Hall Effect Sensor Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   20.0,
+   14.0,
+   8.0
+  ],
+  "variant": "hall",
+  "color": "#1553A0",
+  "pins": 3,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "marking": "A3144"
+ },
+ {
+  "id": "pulse-heart-sensor",
+  "name": "MAX30102 Pulse / Heart-Rate Sensor",
+  "archetype": "pulse_sensor",
+  "bbox": [
+   14.0,
+   22.0,
+   8.0
+  ],
+  "color": "#B3232B"
+ },
+ {
+  "id": "fingerprint-r503",
+  "name": "R503 Fingerprint Sensor Module",
+  "archetype": "fingerprint",
+  "bbox": [
+   30.0,
+   20.0,
+   12.0
+  ]
+ },
+ {
+  "id": "irf520-mosfet-module",
+  "name": "IRF520 MOSFET Switch Module",
+  "archetype": "mosfet_module",
+  "bbox": [
+   34.0,
+   18.0,
+   14.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "mt3608-boost-converter",
+  "name": "MT3608 Boost Converter",
+  "archetype": "power_mt3608",
+  "bbox": [
+   30.0,
+   17.0,
+   5.0
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lipo-battery-3v7",
+  "name": "3.7V LiPo Battery 2000mAh",
+  "archetype": "lipo",
+  "bbox": [
+   50.3,
+   26.0,
+   11.7
+  ]
+ },
+ {
+  "id": "breadboard-power-module",
+  "name": "Breadboard Power Supply Module",
+  "archetype": "power_bbps",
+  "bbox": [
+   53.0,
+   32.0,
+   11.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "solar-panel-5v",
+  "name": "5V Solar Panel 1W",
+  "archetype": "solar_panel",
+  "bbox": [
+   110.0,
+   70.0,
+   5.9
+  ]
+ },
+ {
+  "id": "resistor-10k",
+  "name": "Resistor 10k\u03a9",
+  "archetype": "resistor",
+  "bbox": [
+   9.9,
+   3.7,
+   3.7
+  ],
+  "bands": [
+   "#8B5A2B",
+   "#1A1A1A",
+   "#F47A20",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-1k",
+  "name": "Resistor 1k\u03a9",
+  "archetype": "resistor",
+  "bbox": [
+   9.9,
+   3.7,
+   3.7
+  ],
+  "bands": [
+   "#8B5A2B",
+   "#1A1A1A",
+   "#D22B2B",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "capacitor-100nf-ceramic",
+  "name": "100nF Ceramic Capacitor",
+  "archetype": "ceramic_cap",
+  "bbox": [
+   5.5,
+   2.4,
+   9.1
+  ]
+ },
+ {
+  "id": "diode-1n4007",
+  "name": "1N4007 Rectifier Diode",
+  "archetype": "diode",
+  "bbox": [
+   9.8,
+   3.7,
+   3.7
+  ]
+ },
+ {
+  "id": "transistor-bc547",
+  "name": "BC547 NPN Transistor",
+  "archetype": "transistor",
+  "bbox": [
+   5.6,
+   3.7,
+   9.8
+  ],
+  "marking": "BC547"
+ },
+ {
+  "id": "level-shifter-4ch",
+  "name": "4-Channel Logic Level Shifter",
+  "archetype": "level_shifter",
+  "bbox": [
+   20.0,
+   12.0,
+   8.2
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "jumper-wires-dupont",
+  "name": "Dupont Jumper Wire Set",
+  "archetype": "jumper_wires",
+  "bbox": [
+   70.2,
+   36.5,
+   8.1
+  ]
+ },
+ {
+  "id": "breadboard-830-points",
+  "name": "830-Point Full Breadboard",
+  "archetype": "breadboard",
+  "bbox": [
+   165.0,
+   55.0,
+   10.2
+  ],
+  "variant": "full"
+ },
+ {
+  "id": "robot-chassis-2wd-kit",
+  "name": "2WD Robot Chassis Kit",
+  "archetype": "chassis",
+  "bbox": [
+   165.0,
+   108.0,
+   60.0
+  ],
+  "color": "#1B1E25"
+ },
+ {
+  "id": "wheel-65mm-rubber",
+  "name": "65mm Rubber Wheel",
+  "archetype": "wheel",
+  "bbox": [
+   65.0,
+   14.0,
+   65.0
+  ]
+ },
+ {
+  "id": "esp-01-wifi",
+  "name": "ESP-01 ESP8266 Wi-Fi Module",
+  "archetype": "comm_esp01",
+  "bbox": [
+   14.0,
+   25.0,
+   8.0
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "usb-ttl-ch340-adapter",
+  "name": "USB-to-TTL CH340 Adapter",
+  "archetype": "usb_ttl",
+  "bbox": [
+   33.0,
+   18.0,
+   8.0
+  ],
+  "color": "#1553A0"
+ }
+]

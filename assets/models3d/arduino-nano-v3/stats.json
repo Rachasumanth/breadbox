@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 638052,
+  "objects": 112,
+  "triangles": 18844,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_LED_Red",
+    "ANIM_LED_Yellow",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Reset_Base",
+    "Reset_Cap",
+    "Silk_#F5F5F0",
+    "USB_Mini",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -22.16,
+    -9.15,
+    0.0
+  ],
+  "bboxMaxMm": [
+    22.16,
+    9.15,
+    10.4
+  ],
+  "sizeMm": [
+    44.32,
+    18.3,
+    10.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "arduino-nano-v3",
+  "expectedBboxMm": [
+    43.2,
+    18.3,
+    10.0
+  ],
+  "bboxDiffMm": [
+    1.12,
+    0.0,
+    0.4
+  ],
+  "bboxWithinTolerance": true
+}

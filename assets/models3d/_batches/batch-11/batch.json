@@ -1,0 +1,70 @@
+[
+ {
+  "id": "max7219-led-matrix",
+  "name": "MAX7219 8x8 LED Matrix Module",
+  "archetype": "display_matrix",
+  "bbox": [
+   40,
+   40,
+   12
+  ],
+  "color": "#17191D"
+ },
+ {
+  "id": "ili9341-tft-spi",
+  "name": "ILI9341 2.4 inch TFT SPI Display",
+  "archetype": "display_tft",
+  "bbox": [
+   70,
+   50,
+   8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lcd-20x4-i2c",
+  "name": "20x4 LCD with I2C Backpack",
+  "archetype": "lcd20x4",
+  "bbox": [
+   98,
+   40,
+   12
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "bh1750-light",
+  "name": "BH1750 Digital Light Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20,
+   16,
+   6
+  ],
+  "variant": "bh1750",
+  "marking": "BH1750",
+  "color": "#5B2A86"
+ },
+ {
+  "id": "vl53l0x-tof",
+  "name": "VL53L0X Time-of-Flight Distance Sensor",
+  "archetype": "tof",
+  "bbox": [
+   20,
+   12,
+   6
+  ],
+  "color": "#5B2A86"
+ },
+ {
+  "id": "hx711-load-cell",
+  "name": "HX711 + 5kg Load Cell Kit",
+  "archetype": "hx711",
+  "bbox": [
+   52,
+   22,
+   9
+  ],
+  "color": "#B3232B"
+ }
+]

@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 134440,
+  "objects": 14,
+  "triangles": 3260,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Battery_9V",
+    "Battery_Band",
+    "Battery_Dimple",
+    "Battery_Label",
+    "Battery_Term",
+    "Ink_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -24.0,
+    -13.04,
+    0.0
+  ],
+  "bboxMaxMm": [
+    24.0,
+    13.04,
+    16.91
+  ],
+  "sizeMm": [
+    48.0,
+    26.09,
+    16.91
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "battery-9v-pp3",
+  "expectedBboxMm": [
+    48.0,
+    26.0,
+    17.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.09,
+    -0.09
+  ],
+  "bboxWithinTolerance": true
+}

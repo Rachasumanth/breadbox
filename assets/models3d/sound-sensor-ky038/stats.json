@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 389252,
+  "objects": 43,
+  "triangles": 10304,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat_Sound",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "Mic_Dark",
+    "Mic_Metal",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -16.0,
+    -7.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.0,
+    7.0,
+    10.2
+  ],
+  "sizeMm": [
+    32.0,
+    14.0,
+    10.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "sound-sensor-ky038",
+  "expectedBboxMm": [
+    32.0,
+    14.0,
+    10.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

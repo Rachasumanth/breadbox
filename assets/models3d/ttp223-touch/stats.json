@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 352568,
+  "objects": 31,
+  "triangles": 8986,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Ink_#C9CCD0",
+    "Ink_#DCE7F8",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "Touch_Copper",
+    "Touch_Ink"
+  ],
+  "bboxMinMm": [
+    -10.0,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.0,
+    8.0,
+    6.8
+  ],
+  "sizeMm": [
+    20.0,
+    16.0,
+    6.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ttp223-touch",
+  "expectedBboxMm": [
+    20.0,
+    16.0,
+    7.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.2
+  ],
+  "bboxWithinTolerance": true
+}

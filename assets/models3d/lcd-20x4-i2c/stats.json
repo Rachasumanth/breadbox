@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 402000,
+  "objects": 110,
+  "triangles": 8206,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Screen_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "LCD_Backlight",
+    "LCD_Bezel",
+    "LCD_Cell",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -49.0,
+    -20.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    49.0,
+    20.0,
+    12.2
+  ],
+  "sizeMm": [
+    98.0,
+    40.0,
+    12.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "lcd-20x4-i2c",
+  "expectedBboxMm": [
+    98.0,
+    40.0,
+    12.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

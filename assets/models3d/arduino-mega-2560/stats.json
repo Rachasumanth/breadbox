@@ -1,0 +1,68 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 683536,
+  "objects": 167,
+  "triangles": 14580,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Blue",
+    "ANIM_LED_Green",
+    "ANIM_LED_Red",
+    "ANIM_LED_Yellow",
+    "Barrel_Black",
+    "Barrel_Dark",
+    "Barrel_Pin",
+    "Button_Base",
+    "Cap_Can",
+    "Chip_#1A1B1F",
+    "Chip_DIP",
+    "Chip_Pin",
+    "Crystal",
+    "DIP_Dark",
+    "DIP_Pin1",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Mega_SMD",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "Socket_Black",
+    "USB_B",
+    "USB_Dark"
+  ],
+  "bboxMinMm": [
+    -50.5,
+    -26.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    50.5,
+    26.5,
+    15.0
+  ],
+  "sizeMm": [
+    101.0,
+    53.0,
+    15.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "arduino-mega-2560",
+  "expectedBboxMm": [
+    101.0,
+    53.0,
+    15.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

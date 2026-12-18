@@ -1,0 +1,44 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 73572,
+  "objects": 7,
+  "triangles": 2028,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#D8D8D8",
+    "LM35_Black",
+    "Metal_Silver"
+  ],
+  "bboxMinMm": [
+    -3.0,
+    -3.06,
+    0.0
+  ],
+  "bboxMaxMm": [
+    3.0,
+    3.06,
+    10.0
+  ],
+  "sizeMm": [
+    6.0,
+    6.12,
+    10.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "lm35-temperature",
+  "expectedBboxMm": [
+    8.0,
+    6.0,
+    10.0
+  ],
+  "bboxDiffMm": [
+    -2.0,
+    0.12,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

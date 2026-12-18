@@ -1,0 +1,66 @@
+[
+ {
+  "id": "jumper-wires-dupont",
+  "name": "Dupont Jumper Wire Set",
+  "archetype": "jumper_wires",
+  "bbox": [
+   70,
+   38,
+   8
+  ]
+ },
+ {
+  "id": "breadboard-830-points",
+  "name": "830-Point Full Breadboard",
+  "archetype": "breadboard",
+  "bbox": [
+   165,
+   55,
+   10
+  ],
+  "variant": "full"
+ },
+ {
+  "id": "robot-chassis-2wd-kit",
+  "name": "2WD Robot Chassis Kit",
+  "archetype": "chassis",
+  "bbox": [
+   165,
+   108,
+   60
+  ],
+  "color": "#1B1E25"
+ },
+ {
+  "id": "wheel-65mm-rubber",
+  "name": "65mm Rubber Wheel",
+  "archetype": "wheel",
+  "bbox": [
+   65,
+   14,
+   65
+  ]
+ },
+ {
+  "id": "esp-01-wifi",
+  "name": "ESP-01 ESP8266 Wi-Fi Module",
+  "archetype": "comm_esp01",
+  "bbox": [
+   14,
+   25,
+   8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "usb-ttl-ch340-adapter",
+  "name": "USB-to-TTL CH340 Adapter",
+  "archetype": "usb_ttl",
+  "bbox": [
+   33,
+   18,
+   8
+  ],
+  "color": "#1553A0"
+ }
+]

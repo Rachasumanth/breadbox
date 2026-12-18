@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 319212,
+  "objects": 41,
+  "triangles": 9172,
+  "materials": [
+    "Hole_Dark",
+    "Ink_#2A2F36",
+    "JST_Slot",
+    "JST_White",
+    "Metal_Silver",
+    "Stepper_Blue",
+    "Stepper_HoleRing",
+    "Stepper_Seam",
+    "Stepper_Shaft",
+    "Stepper_Steel"
+  ],
+  "bboxMinMm": [
+    -16.5,
+    -15.23,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.5,
+    13.75,
+    27.0
+  ],
+  "sizeMm": [
+    33.0,
+    28.98,
+    27.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "28byj-48-stepper",
+  "expectedBboxMm": [
+    33.0,
+    30.0,
+    27.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    -1.02,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

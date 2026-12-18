@@ -1951,6 +1951,9 @@ export default function App() {
                 if (!previewing && !readOnly) handlePinAction(ref);
               }}
               ghost={previewing}
+              simState={mode === 'simulate' && simRes?.ok ? simRes.data : null}
+              simInputs={simInputs}
+              simRunning={simRunning && !simPaused}
             />
           </div>
 

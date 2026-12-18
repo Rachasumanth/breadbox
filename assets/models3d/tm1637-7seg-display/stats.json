@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 305488,
+  "objects": 46,
+  "triangles": 8038,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Bezel_Dark2",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Seg_Red_Glow",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -15.0,
+    -7.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    15.0,
+    7.0,
+    8.2
+  ],
+  "sizeMm": [
+    30.0,
+    14.0,
+    8.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tm1637-7seg-display",
+  "expectedBboxMm": [
+    30.0,
+    14.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

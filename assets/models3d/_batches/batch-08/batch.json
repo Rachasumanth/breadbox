@@ -1,0 +1,94 @@
+[
+ {
+  "id": "ir-obstacle-sensor",
+  "name": "IR Obstacle Avoidance Sensor",
+  "archetype": "ir_sensor",
+  "bbox": [
+   32,
+   14,
+   10
+  ],
+  "variant": "obstacle",
+  "color": "#1553A0",
+  "pins": 3,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "marking": "IR AVOID"
+ },
+ {
+  "id": "flame-sensor",
+  "name": "Flame Sensor Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   32,
+   14,
+   10
+  ],
+  "variant": "flame",
+  "color": "#1553A0",
+  "pins": 4,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "marking": "FLAME"
+ },
+ {
+  "id": "sound-sensor-ky038",
+  "name": "Sound Sensor KY-038",
+  "archetype": "sensor_board",
+  "bbox": [
+   32,
+   14,
+   10
+  ],
+  "variant": "sound",
+  "color": "#1553A0",
+  "pins": 4,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "marking": "SOUND"
+ },
+ {
+  "id": "rotary-encoder-module",
+  "name": "KY-040 Rotary Encoder Module",
+  "archetype": "rotary_encoder",
+  "bbox": [
+   32,
+   20,
+   24
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "joystick-module",
+  "name": "KY-023 2-Axis Joystick Module",
+  "archetype": "joystick",
+  "bbox": [
+   38,
+   38,
+   22
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "potentiometer-10k",
+  "name": "10k Potentiometer with Knob",
+  "archetype": "potentiometer",
+  "bbox": [
+   15,
+   15,
+   22
+  ],
+  "color": "#1E5BC6"
+ }
+]

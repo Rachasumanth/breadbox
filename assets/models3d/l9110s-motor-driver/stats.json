@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 541208,
+  "objects": 68,
+  "triangles": 14860,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -14.0,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    14.0,
+    8.0,
+    7.8
+  ],
+  "sizeMm": [
+    28.0,
+    16.0,
+    7.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "l9110s-motor-driver",
+  "expectedBboxMm": [
+    28.0,
+    16.0,
+    7.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.8
+  ],
+  "bboxWithinTolerance": true
+}

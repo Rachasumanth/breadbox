@@ -1,0 +1,43 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 70156,
+  "objects": 5,
+  "triangles": 2624,
+  "materials": [
+    "ANIM_LED_Red",
+    "LED_Rim",
+    "Metal_Silver"
+  ],
+  "bboxMinMm": [
+    -2.3,
+    -2.3,
+    0.0
+  ],
+  "bboxMaxMm": [
+    2.3,
+    2.3,
+    8.0
+  ],
+  "sizeMm": [
+    4.6,
+    4.6,
+    8.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "led-5mm",
+  "expectedBboxMm": [
+    5.0,
+    5.0,
+    8.0
+  ],
+  "bboxDiffMm": [
+    -0.4,
+    -0.4,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}
