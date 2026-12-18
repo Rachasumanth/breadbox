@@ -32,7 +32,8 @@
     "bench:export": "tsx bench/export.ts",
     "pilot:validate": "tsx scripts/hardware-validation.ts",
     "pilot:score": "tsx scripts/pilot-score.ts",
-    "hil:replay": "tsx scripts/hil-replay.ts"
+    "hil:replay": "tsx scripts/hil-replay.ts",
+    "twin:parity": "tsx packages/digital-twin/scripts/gen-parity.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

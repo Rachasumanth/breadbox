@@ -1,0 +1,666 @@
+{
+ "arena": {
+  "version": "0.1",
+  "gravity": [
+   0,
+   0,
+   -9.81
+  ],
+  "ground": {
+   "friction": 0.7,
+   "reflectance": 0.9,
+   "color": "#ECECE7"
+  },
+  "spawn": {
+   "x": 0,
+   "y": 0,
+   "yaw": 0
+  },
+  "obstacles": [
+   {
+    "id": "wall-ahead",
+    "kind": "wall",
+    "position": [
+     0.95,
+     0,
+     0.16
+    ],
+    "size": [
+     0.06,
+     0.9,
+     0.32
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#D9D4C7",
+    "label": "Wall"
+   },
+   {
+    "id": "box-right",
+    "kind": "box",
+    "position": [
+     0.55,
+     0.42,
+     0.09
+    ],
+    "size": [
+     0.18,
+     0.18,
+     0.18
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#F2B36B",
+    "label": "Box"
+   },
+   {
+    "id": "cylinder-left",
+    "kind": "cylinder",
+    "position": [
+     0.38,
+     -0.4,
+     0.11
+    ],
+    "size": [
+     0.14,
+     0.14,
+     0.22
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#7FA8C9",
+    "label": "Cylinder"
+   },
+   {
+    "id": "ramp",
+    "kind": "ramp",
+    "position": [
+     1.5925,
+     -0.45,
+     0.0618
+    ],
+    "size": [
+     0.5,
+     0.36,
+     0.02
+    ],
+    "yaw": 0,
+    "tilt": 0.20943951023931953,
+    "friction": 0.75,
+    "color": "#B9C4A8",
+    "label": "Ramp 12°"
+   },
+   {
+    "id": "wall-far",
+    "kind": "wall",
+    "position": [
+     2.15,
+     0,
+     0.175
+    ],
+    "size": [
+     0.06,
+     2.2,
+     0.35
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#D9D4C7",
+    "label": "Far wall"
+   }
+  ],
+  "patches": [
+   {
+    "id": "patch-carpet",
+    "position": [
+     0.35,
+     -0.45
+    ],
+    "size": [
+     0.34,
+     0.34
+    ],
+    "yaw": 0,
+    "friction": 0.95,
+    "reflectance": 0.35,
+    "color": "#C9BBA6",
+    "label": "carpet"
+   },
+   {
+    "id": "patch-gravel",
+    "position": [
+     1,
+     0.5
+    ],
+    "size": [
+     0.36,
+     0.3
+    ],
+    "yaw": 0,
+    "friction": 0.45,
+    "reflectance": 0.55,
+    "color": "#B8B2A6",
+    "label": "gravel"
+   }
+  ]
+ },
+ "emptyArena": {
+  "version": "0.1",
+  "gravity": [
+   0,
+   0,
+   -9.81
+  ],
+  "ground": {
+   "friction": 0.7,
+   "reflectance": 0.9,
+   "color": "#ECECE7"
+  },
+  "spawn": {
+   "x": 0,
+   "y": 0,
+   "yaw": 0
+  },
+  "obstacles": [],
+  "patches": [
+   {
+    "id": "patch-carpet",
+    "position": [
+     0.35,
+     -0.45
+    ],
+    "size": [
+     0.34,
+     0.34
+    ],
+    "yaw": 0,
+    "friction": 0.95,
+    "reflectance": 0.35,
+    "color": "#C9BBA6",
+    "label": "carpet"
+   },
+   {
+    "id": "patch-gravel",
+    "position": [
+     1,
+     0.5
+    ],
+    "size": [
+     0.36,
+     0.3
+    ],
+    "yaw": 0,
+    "friction": 0.45,
+    "reflectance": 0.55,
+    "color": "#B8B2A6",
+    "label": "gravel"
+   }
+  ]
+ },
+ "lineArena": {
+  "version": "0.1",
+  "gravity": [
+   0,
+   0,
+   -9.81
+  ],
+  "ground": {
+   "friction": 0.7,
+   "reflectance": 0.9,
+   "color": "#ECECE7"
+  },
+  "spawn": {
+   "x": 0,
+   "y": 0,
+   "yaw": 0
+  },
+  "obstacles": [
+   {
+    "id": "cylinder-left",
+    "kind": "cylinder",
+    "position": [
+     0.38,
+     -0.4,
+     0.11
+    ],
+    "size": [
+     0.14,
+     0.14,
+     0.22
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#7FA8C9",
+    "label": "Cylinder"
+   },
+   {
+    "id": "ramp",
+    "kind": "ramp",
+    "position": [
+     1.5925,
+     -0.45,
+     0.0618
+    ],
+    "size": [
+     0.5,
+     0.36,
+     0.02
+    ],
+    "yaw": 0,
+    "tilt": 0.20943951023931953,
+    "friction": 0.75,
+    "color": "#B9C4A8",
+    "label": "Ramp 12°"
+   },
+   {
+    "id": "wall-far",
+    "kind": "wall",
+    "position": [
+     2.15,
+     0,
+     0.175
+    ],
+    "size": [
+     0.06,
+     2.2,
+     0.35
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#D9D4C7",
+    "label": "Far wall"
+   }
+  ],
+  "patches": [
+   {
+    "id": "patch-carpet",
+    "position": [
+     0.35,
+     -0.45
+    ],
+    "size": [
+     0.34,
+     0.34
+    ],
+    "yaw": 0,
+    "friction": 0.95,
+    "reflectance": 0.35,
+    "color": "#C9BBA6",
+    "label": "carpet"
+   },
+   {
+    "id": "patch-gravel",
+    "position": [
+     1,
+     0.5
+    ],
+    "size": [
+     0.36,
+     0.3
+    ],
+    "yaw": 0,
+    "friction": 0.45,
+    "reflectance": 0.55,
+    "color": "#B8B2A6",
+    "label": "gravel"
+   },
+   {
+    "id": "line-center",
+    "position": [
+     1.15,
+     0
+    ],
+    "size": [
+     2,
+     0.03
+    ],
+    "yaw": 0,
+    "friction": 0.72,
+    "reflectance": 0.05,
+    "color": "#1E1E1E",
+    "label": "line"
+   }
+  ]
+ },
+ "rays": [
+  {
+   "name": "ray-wall-ahead",
+   "origin": [
+    0.2,
+    0,
+    0.15
+   ],
+   "dir": [
+    1,
+    0,
+    0
+   ],
+   "maxDist": 5,
+   "expect": {
+    "hit": true,
+    "distance": 0.72,
+    "colliderId": "wall-ahead",
+    "surface": "obstacle",
+    "point": [
+     0.92,
+     0,
+     0.15
+    ]
+   }
+  },
+  {
+   "name": "ray-cylinder",
+   "origin": [
+    0.38,
+    0,
+    0.12
+   ],
+   "dir": [
+    0,
+    -1,
+    0
+   ],
+   "maxDist": 5,
+   "expect": {
+    "hit": true,
+    "distance": 0.33,
+    "colliderId": "cylinder-left",
+    "surface": "obstacle",
+    "point": [
+     0.38,
+     -0.33,
+     0.12
+    ]
+   }
+  },
+  {
+   "name": "ray-ramp-down",
+   "origin": [
+    1.5925,
+    -0.45,
+    1
+   ],
+   "dir": [
+    0,
+    0,
+    -1
+   ],
+   "maxDist": 5,
+   "expect": {
+    "hit": true,
+    "distance": 0.928,
+    "colliderId": "ramp",
+    "surface": "obstacle",
+    "point": [
+     1.5925,
+     -0.45,
+     0.072
+    ]
+   }
+  },
+  {
+   "name": "ray-ground",
+   "origin": [
+    0.2,
+    0.1,
+    0.5
+   ],
+   "dir": [
+    0,
+    0,
+    -1
+   ],
+   "maxDist": 5,
+   "expect": {
+    "hit": true,
+    "distance": 0.5,
+    "colliderId": null,
+    "surface": "ground",
+    "point": [
+     0.2,
+     0.1,
+     0
+    ]
+   }
+  },
+  {
+   "name": "ray-miss-horizon",
+   "origin": [
+    0.2,
+    0.2,
+    0.15
+   ],
+   "dir": [
+    1,
+    0,
+    0
+   ],
+   "maxDist": 5,
+   "expect": {
+    "hit": true,
+    "distance": 0.72,
+    "colliderId": "wall-ahead",
+    "surface": "obstacle",
+    "point": [
+     0.92,
+     0.2,
+     0.15
+    ]
+   }
+  }
+ ],
+ "ultrasonic": [
+  {
+   "name": "ultra-wall-9rays",
+   "origin": [
+    0.2,
+    0,
+    0.15
+   ],
+   "quat": [
+    1,
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "fovDeg": 15,
+    "rayCount": 9,
+    "minM": 0.02,
+    "maxM": 4,
+    "noiseSigmaM": 0,
+    "latencyMs": 30
+   },
+   "arena": "default",
+   "expect": {
+    "distanceM": 0.72,
+    "rawM": 0.72,
+    "hit": true,
+    "colliderId": "wall-ahead"
+   }
+  },
+  {
+   "name": "ultra-straight-1ray",
+   "origin": [
+    0.38,
+    0,
+    0.12
+   ],
+   "quat": [
+    1,
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "fovDeg": 15,
+    "rayCount": 1,
+    "minM": 0.02,
+    "maxM": 4,
+    "noiseSigmaM": 0,
+    "latencyMs": 30
+   },
+   "arena": "default",
+   "expect": {
+    "distanceM": 0.54,
+    "rawM": 0.54,
+    "hit": true,
+    "colliderId": "wall-ahead"
+   }
+  },
+  {
+   "name": "ultra-pan-left",
+   "origin": [
+    0.38,
+    0,
+    0.12
+   ],
+   "quat": [
+    0.7071067811865476,
+    0,
+    0,
+    0.7071067811865476
+   ],
+   "params": {
+    "fovDeg": 15,
+    "rayCount": 1,
+    "minM": 0.02,
+    "maxM": 4,
+    "noiseSigmaM": 0,
+    "latencyMs": 30
+   },
+   "arena": "default",
+   "expect": {
+    "distanceM": 4,
+    "rawM": 4,
+    "hit": false,
+    "colliderId": null
+   }
+  },
+  {
+   "name": "ultra-pan-right",
+   "origin": [
+    0.38,
+    0,
+    0.12
+   ],
+   "quat": [
+    0.7071067811865476,
+    0,
+    0,
+    -0.7071067811865476
+   ],
+   "params": {
+    "fovDeg": 15,
+    "rayCount": 1,
+    "minM": 0.02,
+    "maxM": 4,
+    "noiseSigmaM": 0,
+    "latencyMs": 30
+   },
+   "arena": "default",
+   "expect": {
+    "distanceM": 0.33,
+    "rawM": 0.33,
+    "hit": true,
+    "colliderId": "cylinder-left"
+   }
+  },
+  {
+   "name": "ultra-empty",
+   "origin": [
+    0,
+    0,
+    0.09
+   ],
+   "quat": [
+    1,
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "fovDeg": 15,
+    "rayCount": 9,
+    "minM": 0.02,
+    "maxM": 4,
+    "noiseSigmaM": 0,
+    "latencyMs": 30
+   },
+   "arena": "empty",
+   "expect": {
+    "distanceM": 4,
+    "rawM": 4,
+    "hit": false,
+    "colliderId": null
+   }
+  }
+ ],
+ "ir": [
+  {
+   "name": "ir-on-line",
+   "origin": [
+    0.6,
+    0,
+    0.02
+   ],
+   "expect": {
+    "reflectance": 0.05,
+    "digital": 1,
+    "patchId": "line-center",
+    "label": "line"
+   }
+  },
+  {
+   "name": "ir-off-line",
+   "origin": [
+    0.6,
+    0.2,
+    0.02
+   ],
+   "expect": {
+    "reflectance": 0.9,
+    "digital": 0,
+    "patchId": null
+   }
+  }
+ ],
+ "surfaces": [
+  {
+   "name": "carpet",
+   "x": 0.35,
+   "y": -0.45,
+   "expect": {
+    "patchId": "patch-carpet",
+    "friction": 0.95,
+    "reflectance": 0.35
+   }
+  },
+  {
+   "name": "gravel",
+   "x": 1,
+   "y": 0.5,
+   "expect": {
+    "patchId": "patch-gravel",
+    "friction": 0.45,
+    "reflectance": 0.55
+   }
+  },
+  {
+   "name": "tile",
+   "x": 0,
+   "y": 0.9,
+   "expect": {
+    "patchId": null,
+    "friction": 0.7,
+    "reflectance": 0.9
+   }
+  }
+ ]
+}

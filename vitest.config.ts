@@ -17,6 +17,7 @@ export default defineConfig({
       '@breadbox/collab': r('./packages/collab/src/index.ts'),
       '@breadbox/telemetry': r('./packages/telemetry/src/index.ts'),
       '@breadbox/physics': r('./packages/physics/src/index.ts'),
+      '@breadbox/digital-twin': r('./packages/digital-twin/src/index.ts'),
       '@breadbox/agent-service': r('./cloud/agent-service/src/index.ts'),
     },
   },

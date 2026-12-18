@@ -1,0 +1,1759 @@
+{
+ "schemaVersion": "breadbox.digital-twin/0.1",
+ "meta": {
+  "name": "Line-Following Robot",
+  "projectId": "tpl-line-follower",
+  "sourceRev": 0,
+  "catalogVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "generatedAt": "2026-12-18T00:00:00.000Z"
+ },
+ "robot": {
+  "kind": "mobile_rover",
+  "mobile": true,
+  "rootBodyId": "chassis",
+  "bodies": [
+   {
+    "id": "chassis",
+    "parent": null,
+    "pos": [
+     0,
+     0,
+     0.0325
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "massKg": 0.217,
+    "inertial": {
+     "pos": [
+      0.0174,
+      -0.0169,
+      0.0282
+     ],
+     "massKg": 0.217,
+     "diagInertia": [
+      0.000241,
+      0.000521,
+      0.000713
+     ]
+    },
+    "geoms": [
+     {
+      "name": "chassis_plate",
+      "type": "box",
+      "pos": [
+       0.02,
+       0,
+       0.02
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.09,
+       0.0615,
+       0.002
+      ],
+      "friction": 0.6,
+      "priority": 0,
+      "role": "chassis",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_uno",
+      "type": "box",
+      "pos": [
+       -0.0317,
+       -0.0308,
+       0.0295
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.0343,
+       0.0267,
+       0.0075
+      ],
+      "role": "component",
+      "componentId": "uno",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_driver",
+      "type": "box",
+      "pos": [
+       -0.0445,
+       0.0214,
+       0.0355
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.0215,
+       0.0215,
+       0.0135
+      ],
+      "role": "component",
+      "componentId": "driver",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_battery",
+      "type": "box",
+      "pos": [
+       0.044,
+       -0.0374,
+       0.0332
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.0374,
+       0.0201,
+       0.0112
+      ],
+      "role": "component",
+      "componentId": "battery",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_cap",
+      "type": "box",
+      "pos": [
+       -0.014,
+       0.005,
+       0.028
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.005,
+       0.0052,
+       0.006
+      ],
+      "role": "component",
+      "componentId": "cap",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_ir-left",
+      "type": "box",
+      "pos": [
+       0.09,
+       0.04,
+       -0.0125
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.016,
+       0.005,
+       0.0046
+      ],
+      "role": "sensor",
+      "componentId": "ir-left",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_ir-right",
+      "type": "box",
+      "pos": [
+       0.09,
+       -0.04,
+       -0.0125
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.016,
+       0.005,
+       0.0046
+      ],
+      "role": "sensor",
+      "componentId": "ir-right",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     }
+    ],
+    "sites": [
+     {
+      "name": "site_ir_ir-left",
+      "pos": [
+       0.09,
+       0.04,
+       -0.0171
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ]
+     },
+     {
+      "name": "site_ir_ir-right",
+      "pos": [
+       0.09,
+       -0.04,
+       -0.0171
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ]
+     }
+    ]
+   },
+   {
+    "id": "wheel_motor-left",
+    "parent": "chassis",
+    "pos": [
+     0,
+     0.0775,
+     0
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "massKg": 0.035,
+    "geoms": [
+     {
+      "name": "wheel_motor-left_geom",
+      "type": "cylinder",
+      "pos": [
+       0,
+       0,
+       0
+      ],
+      "quat": [
+       0.7071067811865476,
+       0.7071067811865476,
+       0,
+       0
+      ],
+      "size": [
+       0.0325,
+       0.01,
+       0
+      ],
+      "massKg": 0.035,
+      "friction": 1,
+      "priority": 0,
+      "role": "wheel",
+      "componentId": "motor-left",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 0
+     }
+    ],
+    "sites": []
+   },
+   {
+    "id": "wheel_motor-right",
+    "parent": "chassis",
+    "pos": [
+     0,
+     -0.0775,
+     0
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "massKg": 0.035,
+    "geoms": [
+     {
+      "name": "wheel_motor-right_geom",
+      "type": "cylinder",
+      "pos": [
+       0,
+       0,
+       0
+      ],
+      "quat": [
+       0.7071067811865476,
+       0.7071067811865476,
+       0,
+       0
+      ],
+      "size": [
+       0.0325,
+       0.01,
+       0
+      ],
+      "massKg": 0.035,
+      "friction": 1,
+      "priority": 0,
+      "role": "wheel",
+      "componentId": "motor-right",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 0
+     }
+    ],
+    "sites": []
+   },
+   {
+    "id": "caster",
+    "parent": "chassis",
+    "pos": [
+     0.095,
+     0,
+     -0.0205
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "massKg": 0.015,
+    "geoms": [
+     {
+      "name": "caster_geom",
+      "type": "sphere",
+      "pos": [
+       0,
+       0,
+       0
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.012,
+       0,
+       0
+      ],
+      "massKg": 0.015,
+      "friction": 0.05,
+      "priority": 3,
+      "role": "caster",
+      "componentId": "caster",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 0
+     }
+    ],
+    "sites": []
+   }
+  ],
+  "joints": [
+   {
+    "id": "root",
+    "bodyId": "chassis",
+    "type": "free",
+    "axis": [
+     0,
+     0,
+     1
+    ],
+    "range": null,
+    "damping": 0,
+    "frictionloss": 0
+   },
+   {
+    "id": "wheel_motor-left_joint",
+    "bodyId": "wheel_motor-left",
+    "type": "hinge",
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "range": null,
+    "damping": 0.0005,
+    "frictionloss": 0.002
+   },
+   {
+    "id": "wheel_motor-right_joint",
+    "bodyId": "wheel_motor-right",
+    "type": "hinge",
+    "axis": [
+     0,
+     1,
+     0
+    ],
+    "range": null,
+    "damping": 0.0005,
+    "frictionloss": 0.002
+   }
+  ],
+  "actuators": [
+   {
+    "id": "motor_motor-left",
+    "kind": "motor",
+    "jointId": "wheel_motor-left_joint",
+    "componentId": "motor-left",
+    "ctrlRange": [
+     -0.078,
+     0.078
+    ],
+    "forceRange": [
+     -0.11699999999999999,
+     0.11699999999999999
+    ],
+    "gear": 1
+   },
+   {
+    "id": "motor_motor-right",
+    "kind": "motor",
+    "jointId": "wheel_motor-right_joint",
+    "componentId": "motor-right",
+    "ctrlRange": [
+     -0.078,
+     0.078
+    ],
+    "forceRange": [
+     -0.11699999999999999,
+     0.11699999999999999
+    ],
+    "gear": 1
+   }
+  ],
+  "motors": [
+   {
+    "id": "motor-left",
+    "componentId": "motor-left",
+    "actuatorId": "motor_motor-left",
+    "jointId": "wheel_motor-left_joint",
+    "driverId": "driver",
+    "channel": "A",
+    "side": "left",
+    "supplyNetId": "vin",
+    "pins": {
+     "in1": "D6",
+     "in2": "D7",
+     "en": "D5"
+    },
+    "electrical": {
+     "resistanceOhm": 7.5,
+     "stallCurrentA": 0.8,
+     "noLoadCurrentA": 0.15,
+     "nominalV": 6,
+     "ktNmPerA": 0.09749999999999999,
+     "stallTorqueNm": 0.078,
+     "gearRatio": 48,
+     "wheelRadiusM": 0.0325
+    }
+   },
+   {
+    "id": "motor-right",
+    "componentId": "motor-right",
+    "actuatorId": "motor_motor-right",
+    "jointId": "wheel_motor-right_joint",
+    "driverId": "driver",
+    "channel": "B",
+    "side": "right",
+    "supplyNetId": "vin",
+    "pins": {
+     "in1": "D8",
+     "in2": "D4",
+     "en": "D9"
+    },
+    "electrical": {
+     "resistanceOhm": 7.5,
+     "stallCurrentA": 0.8,
+     "noLoadCurrentA": 0.15,
+     "nominalV": 6,
+     "ktNmPerA": 0.09749999999999999,
+     "stallTorqueNm": 0.078,
+     "gearRatio": 48,
+     "wheelRadiusM": 0.0325
+    }
+   }
+  ],
+  "servos": [],
+  "wheels": [
+   {
+    "componentId": "motor-left",
+    "side": "left",
+    "jointId": "wheel_motor-left_joint",
+    "bodyId": "wheel_motor-left",
+    "radiusM": 0.0325,
+    "widthM": 0.02,
+    "trackM": 0.155
+   },
+   {
+    "componentId": "motor-right",
+    "side": "right",
+    "jointId": "wheel_motor-right_joint",
+    "bodyId": "wheel_motor-right",
+    "radiusM": 0.0325,
+    "widthM": 0.02,
+    "trackM": 0.155
+   }
+  ],
+  "placements": {
+   "uno": {
+    "componentId": "uno",
+    "partId": "arduino-uno-r3",
+    "bodyId": "chassis",
+    "pos": [
+     -0.0317,
+     -0.0308,
+     0.0295
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/arduino-uno-r3.glb",
+    "bboxMm": [
+     68.6,
+     53.4,
+     15
+    ],
+    "role": "component"
+   },
+   "driver": {
+    "componentId": "driver",
+    "partId": "l298n-module",
+    "bodyId": "chassis",
+    "pos": [
+     -0.0445,
+     0.0214,
+     0.0355
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/l298n-module.glb",
+    "bboxMm": [
+     43,
+     43,
+     27
+    ],
+    "role": "component"
+   },
+   "battery": {
+    "componentId": "battery",
+    "partId": "battery-2s-18650",
+    "bodyId": "chassis",
+    "pos": [
+     0.044,
+     -0.0374,
+     0.0332
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/battery-2s-18650.glb",
+    "bboxMm": [
+     74.7,
+     40.2,
+     22.4
+    ],
+    "role": "component"
+   },
+   "cap": {
+    "componentId": "cap",
+    "partId": "capacitor-470uf",
+    "bodyId": "chassis",
+    "pos": [
+     -0.014,
+     0.005,
+     0.028
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/capacitor-470uf.glb",
+    "bboxMm": [
+     9.9,
+     10.3,
+     11.9
+    ],
+    "role": "component"
+   },
+   "motor-left": {
+    "componentId": "motor-left",
+    "partId": "tt-gear-motor",
+    "bodyId": "wheel_motor-left",
+    "pos": [
+     0,
+     0.0775,
+     0
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/tt-gear-motor.glb",
+    "bboxMm": [
+     70,
+     36,
+     65
+    ],
+    "role": "wheel"
+   },
+   "motor-right": {
+    "componentId": "motor-right",
+    "partId": "tt-gear-motor",
+    "bodyId": "wheel_motor-right",
+    "pos": [
+     0,
+     -0.0775,
+     0
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/tt-gear-motor.glb",
+    "bboxMm": [
+     70,
+     36,
+     65
+    ],
+    "role": "wheel"
+   },
+   "caster": {
+    "componentId": "caster",
+    "partId": "caster-wheel",
+    "bodyId": "caster",
+    "pos": [
+     0.095,
+     0,
+     -0.0205
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/caster-wheel.glb",
+    "bboxMm": [
+     30,
+     30,
+     20
+    ],
+    "role": "caster"
+   },
+   "ir-left": {
+    "componentId": "ir-left",
+    "partId": "ir-line-sensor",
+    "bodyId": "chassis",
+    "pos": [
+     0.09,
+     0.04,
+     -0.0125
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/ir-line-sensor.glb",
+    "bboxMm": [
+     32,
+     10,
+     9.2
+    ],
+    "role": "sensor"
+   },
+   "ir-right": {
+    "componentId": "ir-right",
+    "partId": "ir-line-sensor",
+    "bodyId": "chassis",
+    "pos": [
+     0.09,
+     -0.04,
+     -0.0125
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/ir-line-sensor.glb",
+    "bboxMm": [
+     32,
+     10,
+     9.2
+    ],
+    "role": "sensor"
+   }
+  },
+  "totalMassKg": 0.302,
+  "com": [
+   0.0172,
+   -0.0122,
+   0.0192
+  ],
+  "spawnZ": 0.0325
+ },
+ "sensors": [
+  {
+   "id": "ir-left",
+   "componentId": "ir-left",
+   "type": "ir_line",
+   "bodyId": "chassis",
+   "siteName": "site_ir_ir-left",
+   "pos": [
+    0.09,
+    0.04,
+    -0.0165
+   ],
+   "quat": [
+    1,
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "threshold": 0.5,
+    "digitalHighOnDark": true
+   },
+   "pins": {
+    "signal": "D2"
+   }
+  },
+  {
+   "id": "ir-right",
+   "componentId": "ir-right",
+   "type": "ir_line",
+   "bodyId": "chassis",
+   "siteName": "site_ir_ir-right",
+   "pos": [
+    0.09,
+    -0.04,
+    -0.0165
+   ],
+   "quat": [
+    1,
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "threshold": 0.5,
+    "digitalHighOnDark": true
+   },
+   "pins": {
+    "signal": "D3"
+   }
+  },
+  {
+   "id": "encoder_motor-left",
+   "componentId": "motor-left",
+   "type": "encoder",
+   "bodyId": "chassis",
+   "siteName": "site_encoder_motor-left",
+   "pos": [
+    0,
+    0.0775,
+    0
+   ],
+   "quat": [
+    1,
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "jointId": "wheel_motor-left_joint",
+    "wheelComponentId": "motor-left",
+    "side": "left",
+    "cpr": 20
+   },
+   "pins": {},
+   "attachJointId": "wheel_motor-left_joint"
+  },
+  {
+   "id": "encoder_motor-right",
+   "componentId": "motor-right",
+   "type": "encoder",
+   "bodyId": "chassis",
+   "siteName": "site_encoder_motor-right",
+   "pos": [
+    0,
+    -0.0775,
+    0
+   ],
+   "quat": [
+    1,
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "jointId": "wheel_motor-right_joint",
+    "wheelComponentId": "motor-right",
+    "side": "right",
+    "cpr": 20
+   },
+   "pins": {},
+   "attachJointId": "wheel_motor-right_joint"
+  }
+ ],
+ "electrical": {
+  "board": {
+   "componentId": "uno",
+   "partId": "arduino-uno-r3",
+   "logicVoltage": 5,
+   "mainRailId": "5V",
+   "mainRailNetId": "rail-5v",
+   "vinNetId": "vin",
+   "brownoutV": 4.3,
+   "pins": [
+    {
+     "pinId": "D0",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D1",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D2",
+     "netId": "ir-left-out",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "ir-left",
+       "pinId": "OUT",
+       "kind": "analog_sensor"
+      }
+     ]
+    },
+    {
+     "pinId": "D3",
+     "netId": "ir-right-out",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "ir-right",
+       "pinId": "OUT",
+       "kind": "analog_sensor"
+      }
+     ]
+    },
+    {
+     "pinId": "D4",
+     "netId": "in4",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "driver",
+       "pinId": "IN4",
+       "kind": "motor_driver"
+      }
+     ]
+    },
+    {
+     "pinId": "D5",
+     "netId": "ena",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "driver",
+       "pinId": "ENA",
+       "kind": "motor_driver"
+      }
+     ]
+    },
+    {
+     "pinId": "D6",
+     "netId": "in1",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "driver",
+       "pinId": "IN1",
+       "kind": "motor_driver"
+      }
+     ]
+    },
+    {
+     "pinId": "D7",
+     "netId": "in2",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "driver",
+       "pinId": "IN2",
+       "kind": "motor_driver"
+      }
+     ]
+    },
+    {
+     "pinId": "D8",
+     "netId": "in3",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "driver",
+       "pinId": "IN3",
+       "kind": "motor_driver"
+      }
+     ]
+    },
+    {
+     "pinId": "D9",
+     "netId": "enb",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "driver",
+       "pinId": "ENB",
+       "kind": "motor_driver"
+      }
+     ]
+    },
+    {
+     "pinId": "D10",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D11",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D12",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D13",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "A0",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "A1",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "A2",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "A3",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "A4",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "A5",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "5V",
+     "netId": "rail-5v",
+     "role": "power",
+     "targets": [
+      {
+       "componentId": "ir-left",
+       "pinId": "VCC",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "ir-right",
+       "pinId": "VCC",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "cap",
+       "pinId": "PLUS",
+       "kind": "capacitor"
+      }
+     ]
+    },
+    {
+     "pinId": "3V3",
+     "netId": null,
+     "role": "power",
+     "targets": []
+    },
+    {
+     "pinId": "VIN",
+     "netId": "vin",
+     "role": "power",
+     "targets": [
+      {
+       "componentId": "battery",
+       "pinId": "PLUS",
+       "kind": "power_source"
+      },
+      {
+       "componentId": "driver",
+       "pinId": "12V",
+       "kind": "motor_driver"
+      }
+     ]
+    },
+    {
+     "pinId": "GND1",
+     "netId": "gnd",
+     "role": "ground",
+     "targets": [
+      {
+       "componentId": "battery",
+       "pinId": "MINUS",
+       "kind": "power_source"
+      },
+      {
+       "componentId": "uno",
+       "pinId": "GND2",
+       "kind": "mcu_board"
+      },
+      {
+       "componentId": "driver",
+       "pinId": "GND",
+       "kind": "motor_driver"
+      },
+      {
+       "componentId": "ir-left",
+       "pinId": "GND",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "ir-right",
+       "pinId": "GND",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "cap",
+       "pinId": "MINUS",
+       "kind": "capacitor"
+      }
+     ]
+    },
+    {
+     "pinId": "GND2",
+     "netId": "gnd",
+     "role": "ground",
+     "targets": [
+      {
+       "componentId": "battery",
+       "pinId": "MINUS",
+       "kind": "power_source"
+      },
+      {
+       "componentId": "uno",
+       "pinId": "GND1",
+       "kind": "mcu_board"
+      },
+      {
+       "componentId": "driver",
+       "pinId": "GND",
+       "kind": "motor_driver"
+      },
+      {
+       "componentId": "ir-left",
+       "pinId": "GND",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "ir-right",
+       "pinId": "GND",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "cap",
+       "pinId": "MINUS",
+       "kind": "capacitor"
+      }
+     ]
+    }
+   ]
+  },
+  "nets": [
+   {
+    "id": "vin",
+    "kind": "power"
+   },
+   {
+    "id": "gnd",
+    "kind": "ground"
+   },
+   {
+    "id": "rail-5v",
+    "kind": "power"
+   },
+   {
+    "id": "m-left-a",
+    "kind": "signal"
+   },
+   {
+    "id": "m-left-b",
+    "kind": "signal"
+   },
+   {
+    "id": "m-right-a",
+    "kind": "signal"
+   },
+   {
+    "id": "m-right-b",
+    "kind": "signal"
+   },
+   {
+    "id": "ena",
+    "kind": "signal"
+   },
+   {
+    "id": "in1",
+    "kind": "signal"
+   },
+   {
+    "id": "in2",
+    "kind": "signal"
+   },
+   {
+    "id": "enb",
+    "kind": "signal"
+   },
+   {
+    "id": "in3",
+    "kind": "signal"
+   },
+   {
+    "id": "in4",
+    "kind": "signal"
+   },
+   {
+    "id": "ir-left-out",
+    "kind": "signal"
+   },
+   {
+    "id": "ir-right-out",
+    "kind": "signal"
+   }
+  ],
+  "sources": [
+   {
+    "id": "battery",
+    "componentId": "battery",
+    "kind": "battery",
+    "chemistry": "li-ion",
+    "plusNetId": "vin",
+    "minusNetId": "gnd",
+    "vocV": 8.4,
+    "nominalV": 7.4,
+    "rintOhm": 0.15,
+    "capacityMah": 2500,
+    "maxDischargeA": 5,
+    "initialSoc": 0.85,
+    "ocvCurve": [
+     [
+      0,
+      6.2
+     ],
+     [
+      0.05,
+      6.6
+     ],
+     [
+      0.2,
+      7.1
+     ],
+     [
+      0.5,
+      7.6
+     ],
+     [
+      0.8,
+      8
+     ],
+     [
+      1,
+      8.4
+     ]
+    ]
+   }
+  ],
+  "regulators": [
+   {
+    "id": "reg-board",
+    "kind": "linear",
+    "boardId": "uno",
+    "label": "Arduino Uno R3 5V regulator",
+    "inputNetId": "vin",
+    "inputSourceId": "battery",
+    "outputNetId": "rail-5v",
+    "outputV": 5,
+    "dropoutV": 1,
+    "maxCurrentA": 0.5,
+    "rintOhm": 0.1,
+    "foldbackOhm": 10,
+    "brownoutV": 4.3,
+    "capacitanceF": 0.00047,
+    "efficiency": 1
+   }
+  ],
+  "drivers": [
+   {
+    "id": "driver",
+    "componentId": "driver",
+    "type": "l298n",
+    "dropV": 2,
+    "maxCurrentA": 2,
+    "supplyNetId": "vin",
+    "logicSupplyNetId": null,
+    "logicCurrentA": 0.02,
+    "channels": {
+     "A": {
+      "in1": "D6",
+      "in2": "D7",
+      "en": "D5",
+      "out1": "OUT1",
+      "out2": "OUT2"
+     },
+     "B": {
+      "in1": "D8",
+      "in2": "D4",
+      "en": "D9",
+      "out1": "OUT3",
+      "out2": "OUT4"
+     }
+    }
+   }
+  ],
+  "loads": [
+   {
+    "id": "load-uno",
+    "componentId": "uno",
+    "kind": "mcu_board",
+    "label": "Arduino Uno",
+    "netId": "rail-5v",
+    "currentA": 0.05,
+    "dynamic": "static"
+   },
+   {
+    "id": "load-ir-left",
+    "componentId": "ir-left",
+    "kind": "analog_sensor",
+    "label": "Left IR Sensor",
+    "netId": "rail-5v",
+    "currentA": 0.02,
+    "dynamic": "static"
+   },
+   {
+    "id": "load-ir-right",
+    "componentId": "ir-right",
+    "kind": "analog_sensor",
+    "label": "Right IR Sensor",
+    "netId": "rail-5v",
+    "currentA": 0.02,
+    "dynamic": "static"
+   }
+  ],
+  "relays": [],
+  "pumps": [],
+  "capacitors": [
+   {
+    "id": "cap",
+    "componentId": "cap",
+    "netId": "rail-5v",
+    "farads": 0.00047,
+    "maxV": 16
+   }
+  ],
+  "wiringFaults": [],
+  "pinMap": {
+   "D0": {
+    "netId": null,
+    "targets": []
+   },
+   "D1": {
+    "netId": null,
+    "targets": []
+   },
+   "D2": {
+    "netId": "ir-left-out",
+    "targets": [
+     {
+      "componentId": "ir-left",
+      "pinId": "OUT",
+      "kind": "analog_sensor"
+     }
+    ]
+   },
+   "D3": {
+    "netId": "ir-right-out",
+    "targets": [
+     {
+      "componentId": "ir-right",
+      "pinId": "OUT",
+      "kind": "analog_sensor"
+     }
+    ]
+   },
+   "D4": {
+    "netId": "in4",
+    "targets": [
+     {
+      "componentId": "driver",
+      "pinId": "IN4",
+      "kind": "motor_driver"
+     }
+    ]
+   },
+   "D5": {
+    "netId": "ena",
+    "targets": [
+     {
+      "componentId": "driver",
+      "pinId": "ENA",
+      "kind": "motor_driver"
+     }
+    ]
+   },
+   "D6": {
+    "netId": "in1",
+    "targets": [
+     {
+      "componentId": "driver",
+      "pinId": "IN1",
+      "kind": "motor_driver"
+     }
+    ]
+   },
+   "D7": {
+    "netId": "in2",
+    "targets": [
+     {
+      "componentId": "driver",
+      "pinId": "IN2",
+      "kind": "motor_driver"
+     }
+    ]
+   },
+   "D8": {
+    "netId": "in3",
+    "targets": [
+     {
+      "componentId": "driver",
+      "pinId": "IN3",
+      "kind": "motor_driver"
+     }
+    ]
+   },
+   "D9": {
+    "netId": "enb",
+    "targets": [
+     {
+      "componentId": "driver",
+      "pinId": "ENB",
+      "kind": "motor_driver"
+     }
+    ]
+   },
+   "D10": {
+    "netId": null,
+    "targets": []
+   },
+   "D11": {
+    "netId": null,
+    "targets": []
+   },
+   "D12": {
+    "netId": null,
+    "targets": []
+   },
+   "D13": {
+    "netId": null,
+    "targets": []
+   },
+   "A0": {
+    "netId": null,
+    "targets": []
+   },
+   "A1": {
+    "netId": null,
+    "targets": []
+   },
+   "A2": {
+    "netId": null,
+    "targets": []
+   },
+   "A3": {
+    "netId": null,
+    "targets": []
+   },
+   "A4": {
+    "netId": null,
+    "targets": []
+   },
+   "A5": {
+    "netId": null,
+    "targets": []
+   },
+   "5V": {
+    "netId": "rail-5v",
+    "targets": [
+     {
+      "componentId": "ir-left",
+      "pinId": "VCC",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "ir-right",
+      "pinId": "VCC",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "cap",
+      "pinId": "PLUS",
+      "kind": "capacitor"
+     }
+    ]
+   },
+   "3V3": {
+    "netId": null,
+    "targets": []
+   },
+   "VIN": {
+    "netId": "vin",
+    "targets": [
+     {
+      "componentId": "battery",
+      "pinId": "PLUS",
+      "kind": "power_source"
+     },
+     {
+      "componentId": "driver",
+      "pinId": "12V",
+      "kind": "motor_driver"
+     }
+    ]
+   },
+   "GND1": {
+    "netId": "gnd",
+    "targets": [
+     {
+      "componentId": "battery",
+      "pinId": "MINUS",
+      "kind": "power_source"
+     },
+     {
+      "componentId": "uno",
+      "pinId": "GND2",
+      "kind": "mcu_board"
+     },
+     {
+      "componentId": "driver",
+      "pinId": "GND",
+      "kind": "motor_driver"
+     },
+     {
+      "componentId": "ir-left",
+      "pinId": "GND",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "ir-right",
+      "pinId": "GND",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "cap",
+      "pinId": "MINUS",
+      "kind": "capacitor"
+     }
+    ]
+   },
+   "GND2": {
+    "netId": "gnd",
+    "targets": [
+     {
+      "componentId": "battery",
+      "pinId": "MINUS",
+      "kind": "power_source"
+     },
+     {
+      "componentId": "uno",
+      "pinId": "GND1",
+      "kind": "mcu_board"
+     },
+     {
+      "componentId": "driver",
+      "pinId": "GND",
+      "kind": "motor_driver"
+     },
+     {
+      "componentId": "ir-left",
+      "pinId": "GND",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "ir-right",
+      "pinId": "GND",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "cap",
+      "pinId": "MINUS",
+      "kind": "capacitor"
+     }
+    ]
+   }
+  },
+  "initialBatterySoc": 0.85,
+  "brownoutThresholdV": 4.3
+ },
+ "arena": {
+  "version": "0.1",
+  "gravity": [
+   0,
+   0,
+   -9.81
+  ],
+  "ground": {
+   "friction": 0.7,
+   "reflectance": 0.9,
+   "color": "#ECECE7"
+  },
+  "spawn": {
+   "x": 0,
+   "y": 0,
+   "yaw": 0
+  },
+  "obstacles": [
+   {
+    "id": "wall-ahead",
+    "kind": "wall",
+    "position": [
+     0.95,
+     0,
+     0.16
+    ],
+    "size": [
+     0.06,
+     0.9,
+     0.32
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#D9D4C7",
+    "label": "Wall"
+   },
+   {
+    "id": "box-right",
+    "kind": "box",
+    "position": [
+     0.55,
+     0.42,
+     0.09
+    ],
+    "size": [
+     0.18,
+     0.18,
+     0.18
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#F2B36B",
+    "label": "Box"
+   },
+   {
+    "id": "cylinder-left",
+    "kind": "cylinder",
+    "position": [
+     0.38,
+     -0.4,
+     0.11
+    ],
+    "size": [
+     0.14,
+     0.14,
+     0.22
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#7FA8C9",
+    "label": "Cylinder"
+   },
+   {
+    "id": "ramp",
+    "kind": "ramp",
+    "position": [
+     1.5925,
+     -0.45,
+     0.0618
+    ],
+    "size": [
+     0.5,
+     0.36,
+     0.02
+    ],
+    "yaw": 0,
+    "tilt": 0.20943951023931953,
+    "friction": 0.75,
+    "color": "#B9C4A8",
+    "label": "Ramp 12°"
+   },
+   {
+    "id": "wall-far",
+    "kind": "wall",
+    "position": [
+     2.15,
+     0,
+     0.175
+    ],
+    "size": [
+     0.06,
+     2.2,
+     0.35
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#D9D4C7",
+    "label": "Far wall"
+   }
+  ],
+  "patches": [
+   {
+    "id": "patch-carpet",
+    "position": [
+     0.35,
+     -0.45
+    ],
+    "size": [
+     0.34,
+     0.34
+    ],
+    "yaw": 0,
+    "friction": 0.95,
+    "reflectance": 0.35,
+    "color": "#C9BBA6",
+    "label": "carpet"
+   },
+   {
+    "id": "patch-gravel",
+    "position": [
+     1,
+     0.5
+    ],
+    "size": [
+     0.36,
+     0.3
+    ],
+    "yaw": 0,
+    "friction": 0.45,
+    "reflectance": 0.55,
+    "color": "#B8B2A6",
+    "label": "gravel"
+   }
+  ]
+ },
+ "mjcf": "<mujoco model=\"breadbox_line_following_robot\">\n  <compiler angle=\"radian\" autolimits=\"true\"/>\n  <option timestep=\"0.0041666667\" gravity=\"0 0 -9.81\" integrator=\"implicitfast\" iterations=\"20\" solver=\"Newton\" cone=\"pyramidal\"/>\n  <default>\n    <geom contype=\"2\" conaffinity=\"1\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    <joint damping=\"0.0005\" frictionloss=\"0.002\"/>\n  </default>\n  <worldbody>\n    <geom name=\"floor\" type=\"plane\" size=\"8 8 0.1\" priority=\"1\" friction=\"0.7 0.005 0.0001\" rgba=\"0.92549 0.92549 0.905882 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-carpet\" type=\"box\" pos=\"0.35 -0.45 0.0002\" quat=\"1 0 0 0\" size=\"0.17 0.17 0.0002\" priority=\"2\" friction=\"0.95 0.005 0.0001\" rgba=\"0.788235 0.733333 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-gravel\" type=\"box\" pos=\"1 0.5 0.0002\" quat=\"1 0 0 0\" size=\"0.18 0.15 0.0002\" priority=\"2\" friction=\"0.45 0.005 0.0001\" rgba=\"0.721569 0.698039 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-ahead\" type=\"box\" pos=\"0.95 0 0.16\" quat=\"1 0 0 0\" size=\"0.03 0.45 0.16\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_box-right\" type=\"box\" pos=\"0.55 0.42 0.09\" quat=\"1 0 0 0\" size=\"0.09 0.09 0.09\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.94902 0.701961 0.419608 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_cylinder-left\" type=\"cylinder\" pos=\"0.38 -0.4 0.11\" quat=\"1 0 0 0\" size=\"0.07 0.11\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.498039 0.658824 0.788235 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_ramp\" type=\"box\" pos=\"1.5925 -0.45 0.0618\" quat=\"0.994522 0 -0.104528 0\" size=\"0.25 0.18 0.01\" priority=\"1\" friction=\"0.75 0.005 0.0001\" rgba=\"0.72549 0.768627 0.658824 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-far\" type=\"box\" pos=\"2.15 0 0.175\" quat=\"1 0 0 0\" size=\"0.03 1.1 0.175\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <body name=\"chassis\" pos=\"0 0 0.0325\" quat=\"1 0 0 0\">\n      <freejoint name=\"root\"/>\n      <inertial pos=\"0.0174 -0.0169 0.0282\" mass=\"0.217\" diaginertia=\"0.000241 0.000521 0.000713\"/>\n      <geom name=\"chassis_plate\" type=\"box\" pos=\"0.02 0 0.02\" quat=\"1 0 0 0\" size=\"0.09 0.0615 0.002\" friction=\"0.6 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_uno\" type=\"box\" pos=\"-0.0317 -0.0308 0.0295\" quat=\"1 0 0 0\" size=\"0.0343 0.0267 0.0075\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_driver\" type=\"box\" pos=\"-0.0445 0.0214 0.0355\" quat=\"1 0 0 0\" size=\"0.0215 0.0215 0.0135\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_battery\" type=\"box\" pos=\"0.044 -0.0374 0.0332\" quat=\"1 0 0 0\" size=\"0.0374 0.0201 0.0112\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_cap\" type=\"box\" pos=\"-0.014 0.005 0.028\" quat=\"1 0 0 0\" size=\"0.005 0.0052 0.006\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_ir-left\" type=\"box\" pos=\"0.09 0.04 -0.0125\" quat=\"1 0 0 0\" size=\"0.016 0.005 0.0046\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_ir-right\" type=\"box\" pos=\"0.09 -0.04 -0.0125\" quat=\"1 0 0 0\" size=\"0.016 0.005 0.0046\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <site name=\"site_ir_ir-left\" pos=\"0.09 0.04 -0.0171\" quat=\"1 0 0 0\" size=\"0.005\" rgba=\"1 0.35 0 1\"/>\n      <site name=\"site_ir_ir-right\" pos=\"0.09 -0.04 -0.0171\" quat=\"1 0 0 0\" size=\"0.005\" rgba=\"1 0.35 0 1\"/>\n      <body name=\"wheel_motor-left\" pos=\"0 0.0775 0\" quat=\"1 0 0 0\">\n        <joint name=\"wheel_motor-left_joint\" type=\"hinge\" axis=\"0 1 0\" damping=\"0.0005\" frictionloss=\"0.002\"/>\n        <geom name=\"wheel_motor-left_geom\" type=\"cylinder\" pos=\"0 0 0\" quat=\"0.707107 0.707107 0 0\" size=\"0.0325 0.01\" mass=\"0.035\" friction=\"1 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n      <body name=\"wheel_motor-right\" pos=\"0 -0.0775 0\" quat=\"1 0 0 0\">\n        <joint name=\"wheel_motor-right_joint\" type=\"hinge\" axis=\"0 1 0\" damping=\"0.0005\" frictionloss=\"0.002\"/>\n        <geom name=\"wheel_motor-right_geom\" type=\"cylinder\" pos=\"0 0 0\" quat=\"0.707107 0.707107 0 0\" size=\"0.0325 0.01\" mass=\"0.035\" friction=\"1 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n      <body name=\"caster\" pos=\"0.095 0 -0.0205\" quat=\"1 0 0 0\">\n        <geom name=\"caster_geom\" type=\"sphere\" pos=\"0 0 0\" quat=\"1 0 0 0\" size=\"0.012\" mass=\"0.015\" friction=\"0.05 0.005 0.0001\" priority=\"3\" contype=\"2\" conaffinity=\"1\" group=\"0\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      </body>\n    </body>\n  </worldbody>\n  <actuator>\n    <motor name=\"motor_motor-left\" joint=\"wheel_motor-left_joint\" gear=\"1\" ctrllimited=\"true\" ctrlrange=\"-0.078 0.078\" forcerange=\"-0.117 0.117\"/>\n    <motor name=\"motor_motor-right\" joint=\"wheel_motor-right_joint\" gear=\"1\" ctrllimited=\"true\" ctrlrange=\"-0.078 0.078\" forcerange=\"-0.117 0.117\"/>\n  </actuator>\n</mujoco>\n",
+ "urdf": "<?xml version=\"1.0\"?>\n<robot name=\"breadbox_line_following_robot\">\n  <link name=\"chassis\">\n    <inertial>\n      <origin xyz=\"0.0174 -0.0169 0.0282\" rpy=\"0 0 0\"/>\n      <mass value=\"0.217\"/>\n      <inertia ixx=\"0.000241\" ixy=\"0\" ixz=\"0\" iyy=\"0.000521\" iyz=\"0\" izz=\"0.000713\"/>\n    </inertial>\n    <visual name=\"chassis_plate\">\n      <origin xyz=\"0.02 0 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.18 0.123 0.004\"/></geometry>\n    </visual>\n    <visual name=\"comp_uno\">\n      <origin xyz=\"-0.0317 -0.0308 0.0295\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </visual>\n    <visual name=\"comp_driver\">\n      <origin xyz=\"-0.0445 0.0214 0.0355\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.043 0.043 0.027\"/></geometry>\n    </visual>\n    <visual name=\"comp_battery\">\n      <origin xyz=\"0.044 -0.0374 0.0332\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0748 0.0402 0.0224\"/></geometry>\n    </visual>\n    <visual name=\"comp_cap\">\n      <origin xyz=\"-0.014 0.005 0.028\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.01 0.0104 0.012\"/></geometry>\n    </visual>\n    <visual name=\"comp_ir-left\">\n      <origin xyz=\"0.09 0.04 -0.0125\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.032 0.01 0.0092\"/></geometry>\n    </visual>\n    <visual name=\"comp_ir-right\">\n      <origin xyz=\"0.09 -0.04 -0.0125\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.032 0.01 0.0092\"/></geometry>\n    </visual>\n    <collision name=\"chassis_plate\">\n      <origin xyz=\"0.02 0 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.18 0.123 0.004\"/></geometry>\n    </collision>\n    <collision name=\"comp_uno\">\n      <origin xyz=\"-0.0317 -0.0308 0.0295\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </collision>\n    <collision name=\"comp_driver\">\n      <origin xyz=\"-0.0445 0.0214 0.0355\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.043 0.043 0.027\"/></geometry>\n    </collision>\n    <collision name=\"comp_battery\">\n      <origin xyz=\"0.044 -0.0374 0.0332\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0748 0.0402 0.0224\"/></geometry>\n    </collision>\n    <collision name=\"comp_cap\">\n      <origin xyz=\"-0.014 0.005 0.028\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.01 0.0104 0.012\"/></geometry>\n    </collision>\n    <collision name=\"comp_ir-left\">\n      <origin xyz=\"0.09 0.04 -0.0125\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.032 0.01 0.0092\"/></geometry>\n    </collision>\n    <collision name=\"comp_ir-right\">\n      <origin xyz=\"0.09 -0.04 -0.0125\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.032 0.01 0.0092\"/></geometry>\n    </collision>\n  </link>\n  <link name=\"wheel_motor-left\">\n    <inertial>\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <mass value=\"0.035\"/>\n      <inertia ixx=\"0.00001\" ixy=\"0\" ixz=\"0\" iyy=\"0.00001\" iyz=\"0\" izz=\"0.000018\"/>\n    </inertial>\n    <visual name=\"wheel_motor-left_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"1.570796 0 0\"/>\n      <geometry><cylinder radius=\"0.0325\" length=\"0.02\"/></geometry>\n    </visual>\n    <collision name=\"wheel_motor-left_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"1.570796 0 0\"/>\n      <geometry><cylinder radius=\"0.0325\" length=\"0.02\"/></geometry>\n    </collision>\n  </link>\n  <link name=\"wheel_motor-right\">\n    <inertial>\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <mass value=\"0.035\"/>\n      <inertia ixx=\"0.00001\" ixy=\"0\" ixz=\"0\" iyy=\"0.00001\" iyz=\"0\" izz=\"0.000018\"/>\n    </inertial>\n    <visual name=\"wheel_motor-right_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"1.570796 0 0\"/>\n      <geometry><cylinder radius=\"0.0325\" length=\"0.02\"/></geometry>\n    </visual>\n    <collision name=\"wheel_motor-right_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"1.570796 0 0\"/>\n      <geometry><cylinder radius=\"0.0325\" length=\"0.02\"/></geometry>\n    </collision>\n  </link>\n  <link name=\"caster\">\n    <inertial>\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <mass value=\"0.015\"/>\n      <inertia ixx=\"0.000001\" ixy=\"0\" ixz=\"0\" iyy=\"0.000001\" iyz=\"0\" izz=\"0.000001\"/>\n    </inertial>\n    <visual name=\"caster_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <geometry><sphere radius=\"0.012\"/></geometry>\n    </visual>\n    <collision name=\"caster_geom\">\n      <origin xyz=\"0 0 0\" rpy=\"0 0 0\"/>\n      <geometry><sphere radius=\"0.012\"/></geometry>\n    </collision>\n  </link>\n  <joint name=\"wheel_motor-left_joint\" type=\"continuous\">\n      <parent link=\"chassis\"/>\n      <child link=\"wheel_motor-left\"/>\n      <origin xyz=\"0 0.0775 0\" rpy=\"0 0 0\"/>\n\n      <axis xyz=\"0 1 0\"/>\n  </joint>\n  <joint name=\"wheel_motor-right_joint\" type=\"continuous\">\n      <parent link=\"chassis\"/>\n      <child link=\"wheel_motor-right\"/>\n      <origin xyz=\"0 -0.0775 0\" rpy=\"0 0 0\"/>\n\n      <axis xyz=\"0 1 0\"/>\n  </joint>\n  <joint name=\"caster_fixed\" type=\"fixed\">\n      <parent link=\"chassis\"/>\n      <child link=\"caster\"/>\n      <origin xyz=\"0.095 0 -0.0205\" rpy=\"0 0 0\"/>\n  </joint>\n</robot>\n",
+ "capabilities": {
+  "firmwareLoop": true,
+  "rl": true,
+  "mobile": true,
+  "hasServo": false,
+  "hasUltrasonic": false,
+  "hasImu": false,
+  "sensors": [
+   "ir_line",
+   "encoder"
+  ]
+ },
+ "warnings": []
+}

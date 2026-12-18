@@ -1,0 +1,411 @@
+import { z } from 'zod';
+
+/**
+ * Canonical Digital Twin Manifest — the single source of truth shared by the
+ * client WebGPU sandbox (MuJoCo WASM + worker) and the backend RL trainer
+ * (headless MuJoCo + Gymnasium).  The manifest embeds the compiled MJCF and
+ * URDF strings so no consumer ever re-derives robot geometry.
+ */
+
+export const vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
+export const quatSchema = z.tuple([z.number(), z.number(), z.number(), z.number()]); // w, x, y, z
+export const rangeSchema = z.tuple([z.number(), z.number()]);
+
+export type Vec3 = z.infer<typeof vec3Schema>;
+export type Quat = z.infer<typeof quatSchema>;
+
+// ── Arena ────────────────────────────────────────────────────────────────────
+
+export const arenaObstacleSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['wall', 'box', 'cylinder', 'ramp']),
+  /** Center of the obstacle in meters (world frame, Z up). */
+  position: vec3Schema,
+  /** Full extents in meters. cylinder: [diameter, diameter, height]; ramp: [length, width, thickness]. */
+  size: vec3Schema,
+  /** Yaw about world Z (radians). */
+  yaw: z.number().default(0),
+  /** Ramp pitch about local Y (radians, positive rises toward local +X). */
+  tilt: z.number().default(0),
+  friction: z.number().positive().optional(),
+  reflectance: z.number().min(0).max(1).optional(),
+  color: z.string().optional(),
+  label: z.string().optional(),
+});
+export type ArenaObstacle = z.infer<typeof arenaObstacleSchema>;
+
+export const arenaPatchSchema = z.object({
+  id: z.string().min(1),
+  /** Center on the ground plane (meters). */
+  position: z.tuple([z.number(), z.number()]),
+  /** Full extents (meters). */
+  size: z.tuple([z.number(), z.number()]),
+  yaw: z.number().default(0),
+  friction: z.number().positive(),
+  reflectance: z.number().min(0).max(1),
+  color: z.string().optional(),
+  label: z.string().optional(),
+});
+export type ArenaPatch = z.infer<typeof arenaPatchSchema>;
+
+export const arenaSpecSchema = z.object({
+  version: z.literal('0.1'),
+  gravity: vec3Schema,
+  ground: z.object({ friction: z.number().positive(), reflectance: z.number().min(0).max(1), color: z.string() }),
+  spawn: z.object({ x: z.number(), y: z.number(), yaw: z.number() }),
+  obstacles: z.array(arenaObstacleSchema),
+  patches: z.array(arenaPatchSchema),
+});
+export type ArenaSpec = z.infer<typeof arenaSpecSchema>;
+
+// ── Robot mechanical graph ───────────────────────────────────────────────────
+
+export const geomDefSchema = z.object({
+  name: z.string().min(1),
+  type: z.enum(['box', 'cylinder', 'sphere']),
+  pos: vec3Schema,
+  quat: quatSchema,
+  /** box: half extents [hx,hy,hz]; cylinder: [radius, halfHeight, 0]; sphere: [radius, 0, 0]. */
+  size: vec3Schema,
+  massKg: z.number().nonnegative().optional(),
+  friction: z.number().positive().optional(),
+  priority: z.number().int().optional(),
+  role: z.enum(['chassis', 'component', 'wheel', 'caster', 'servo', 'sensor']),
+  componentId: z.string().optional(),
+  contype: z.number().int().optional(),
+  conaffinity: z.number().int().optional(),
+  group: z.number().int().optional(),
+});
+export type GeomDef = z.infer<typeof geomDefSchema>;
+
+export const jointDefSchema = z.object({
+  id: z.string().min(1),
+  bodyId: z.string().min(1),
+  type: z.enum(['free', 'hinge']),
+  axis: vec3Schema,
+  range: rangeSchema.nullable(),
+  damping: z.number().nonnegative(),
+  frictionloss: z.number().nonnegative(),
+});
+export type JointDef = z.infer<typeof jointDefSchema>;
+
+export const siteDefSchema = z.object({
+  name: z.string().min(1),
+  pos: vec3Schema,
+  quat: quatSchema,
+});
+export type SiteDef = z.infer<typeof siteDefSchema>;
+
+export const bodyDefSchema = z.object({
+  id: z.string().min(1),
+  parent: z.string().nullable(),
+  /** Position/quaternion relative to parent body (root body: relative to world). */
+  pos: vec3Schema,
+  quat: quatSchema,
+  massKg: z.number().nonnegative(),
+  inertial: z.object({ pos: vec3Schema, massKg: z.number(), diagInertia: vec3Schema }).optional(),
+  geoms: z.array(geomDefSchema),
+  sites: z.array(siteDefSchema).default([]),
+});
+export type BodyDef = z.infer<typeof bodyDefSchema>;
+
+export const actuatorDefSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['motor', 'position']),
+  jointId: z.string().min(1),
+  componentId: z.string().optional(),
+  ctrlRange: rangeSchema,
+  forceRange: rangeSchema,
+  kp: z.number().optional(),
+  kv: z.number().optional(),
+  gear: z.number().default(1),
+});
+export type ActuatorDef = z.infer<typeof actuatorDefSchema>;
+
+export const motorDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  actuatorId: z.string().min(1),
+  jointId: z.string().min(1),
+  driverId: z.string().nullable(),
+  channel: z.enum(['A', 'B']).nullable(),
+  side: z.enum(['left', 'right', 'center']),
+  supplyNetId: z.string().nullable(),
+  pins: z.object({ in1: z.string().nullable(), in2: z.string().nullable(), en: z.string().nullable() }),
+  electrical: z.object({
+    resistanceOhm: z.number().positive(),
+    stallCurrentA: z.number().positive(),
+    noLoadCurrentA: z.number().nonnegative(),
+    nominalV: z.number().positive(),
+    ktNmPerA: z.number().positive(),
+    stallTorqueNm: z.number().positive(),
+    gearRatio: z.number().positive(),
+    wheelRadiusM: z.number().positive(),
+  }),
+});
+export type MotorDef = z.infer<typeof motorDefSchema>;
+
+export const servoDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  actuatorId: z.string().min(1),
+  jointId: z.string().min(1),
+  signalPin: z.string().nullable(),
+  supplyNetId: z.string().nullable(),
+  electrical: z.object({
+    stallCurrentA: z.number().positive(),
+    noLoadCurrentA: z.number().nonnegative(),
+    stallTorqueNm: z.number().positive(),
+    minPulseUs: z.number().positive(),
+    maxPulseUs: z.number().positive(),
+    angleRangeDeg: z.number().positive(),
+    nominalV: z.number().positive(),
+  }),
+});
+export type ServoDef = z.infer<typeof servoDefSchema>;
+
+export const wheelDefSchema = z.object({
+  componentId: z.string().min(1),
+  side: z.enum(['left', 'right']),
+  jointId: z.string().min(1),
+  bodyId: z.string().min(1),
+  radiusM: z.number().positive(),
+  widthM: z.number().positive(),
+  trackM: z.number().positive(),
+});
+export type WheelDef = z.infer<typeof wheelDefSchema>;
+
+export const placementSchema = z.object({
+  componentId: z.string().min(1),
+  partId: z.string().min(1),
+  bodyId: z.string().min(1),
+  /** Robot-local position (meters, relative to root body origin). */
+  pos: vec3Schema,
+  quat: quatSchema,
+  model: z.string().optional(),
+  bboxMm: vec3Schema,
+  role: z.enum(['chassis', 'component', 'wheel', 'caster', 'servo', 'sensor']),
+});
+export type Placement = z.infer<typeof placementSchema>;
+
+// ── Sensors ──────────────────────────────────────────────────────────────────
+
+export const sensorDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  type: z.enum(['ultrasonic', 'ir_line', 'imu', 'encoder', 'analog_env', 'digital_env']),
+  bodyId: z.string().min(1),
+  siteName: z.string().min(1),
+  /** Pose relative to the body frame. */
+  pos: vec3Schema,
+  quat: quatSchema,
+  params: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])),
+  pins: z.object({
+    trig: z.string().nullable().optional(),
+    echo: z.string().nullable().optional(),
+    signal: z.string().nullable().optional(),
+    analog: z.string().nullable().optional(),
+  }),
+  attachJointId: z.string().nullable().optional(),
+});
+export type SensorDef = z.infer<typeof sensorDefSchema>;
+
+// ── Electrical graph ─────────────────────────────────────────────────────────
+
+export const sourceDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  kind: z.enum(['battery', 'usb', 'solar']),
+  chemistry: z.string(),
+  plusNetId: z.string().nullable(),
+  minusNetId: z.string().nullable(),
+  vocV: z.number().positive(),
+  nominalV: z.number().positive(),
+  rintOhm: z.number().nonnegative(),
+  capacityMah: z.number().nonnegative(),
+  maxDischargeA: z.number().positive(),
+  initialSoc: z.number().min(0).max(1),
+  /** OCV curve as [soc, volts] pairs ascending in soc. */
+  ocvCurve: z.array(z.tuple([z.number(), z.number()])),
+});
+export type SourceDef = z.infer<typeof sourceDefSchema>;
+
+export const regulatorDefSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['linear', 'usb', 'buck']),
+  boardId: z.string().nullable(),
+  label: z.string(),
+  inputNetId: z.string().nullable(),
+  inputSourceId: z.string().nullable(),
+  outputNetId: z.string().min(1),
+  outputV: z.number().positive(),
+  dropoutV: z.number().nonnegative(),
+  maxCurrentA: z.number().positive(),
+  rintOhm: z.number().nonnegative(),
+  foldbackOhm: z.number().nonnegative(),
+  brownoutV: z.number().positive(),
+  capacitanceF: z.number().nonnegative(),
+  efficiency: z.number().positive(),
+});
+export type RegulatorDef = z.infer<typeof regulatorDefSchema>;
+
+export const driverChannelSchema = z.object({
+  in1: z.string().nullable(),
+  in2: z.string().nullable(),
+  en: z.string().nullable(),
+  out1: z.string(),
+  out2: z.string(),
+});
+
+export const driverDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  type: z.string(),
+  dropV: z.number().nonnegative(),
+  maxCurrentA: z.number().positive(),
+  supplyNetId: z.string().nullable(),
+  logicSupplyNetId: z.string().nullable(),
+  logicCurrentA: z.number().nonnegative(),
+  channels: z.record(z.string(), driverChannelSchema),
+});
+export type DriverDef = z.infer<typeof driverDefSchema>;
+
+export const loadDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  kind: z.string(),
+  label: z.string(),
+  netId: z.string().nullable(),
+  currentA: z.number().nonnegative(),
+  dynamic: z.enum(['static', 'servo', 'pump', 'relay', 'motor']),
+});
+export type LoadDef = z.infer<typeof loadDefSchema>;
+
+export const relayDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  inputPin: z.string().nullable(),
+  coilNetId: z.string().nullable(),
+  coilCurrentA: z.number().nonnegative(),
+  switchedSupplyNetId: z.string().nullable(),
+});
+export type RelayDef = z.infer<typeof relayDefSchema>;
+
+export const pumpDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  relayId: z.string().nullable(),
+  supplyNetId: z.string().nullable(),
+  runningA: z.number().nonnegative(),
+  stallA: z.number().nonnegative(),
+});
+export type PumpDef = z.infer<typeof pumpDefSchema>;
+
+export const capacitorDefSchema = z.object({
+  id: z.string().min(1),
+  componentId: z.string().min(1),
+  netId: z.string().nullable(),
+  farads: z.number().nonnegative(),
+  maxV: z.number().nonnegative(),
+});
+export type CapacitorDef = z.infer<typeof capacitorDefSchema>;
+
+export const boardDefSchema = z.object({
+  componentId: z.string().min(1),
+  partId: z.string().min(1),
+  logicVoltage: z.number().positive(),
+  mainRailId: z.string(),
+  mainRailNetId: z.string().nullable(),
+  vinNetId: z.string().nullable(),
+  brownoutV: z.number().positive(),
+  pins: z.array(
+    z.object({
+      pinId: z.string(),
+      netId: z.string().nullable(),
+      role: z.string(),
+      targets: z.array(z.object({ componentId: z.string(), pinId: z.string(), kind: z.string() })),
+    }),
+  ),
+});
+export type BoardDef = z.infer<typeof boardDefSchema>;
+
+export const wiringFaultSchema = z.object({
+  code: z.string(),
+  severity: z.enum(['error', 'warning', 'info']),
+  message: z.string(),
+  componentIds: z.array(z.string()),
+});
+export type WiringFault = z.infer<typeof wiringFaultSchema>;
+
+export const electricalModelSchema = z.object({
+  board: boardDefSchema.nullable(),
+  nets: z.array(z.object({ id: z.string(), kind: z.string(), name: z.string().optional() })),
+  sources: z.array(sourceDefSchema),
+  regulators: z.array(regulatorDefSchema),
+  drivers: z.array(driverDefSchema),
+  loads: z.array(loadDefSchema),
+  relays: z.array(relayDefSchema),
+  pumps: z.array(pumpDefSchema),
+  capacitors: z.array(capacitorDefSchema),
+  wiringFaults: z.array(wiringFaultSchema),
+  pinMap: z.record(
+    z.string(),
+    z.object({
+      netId: z.string().nullable(),
+      targets: z.array(z.object({ componentId: z.string(), pinId: z.string(), kind: z.string() })),
+    }),
+  ),
+  initialBatterySoc: z.number().min(0).max(1),
+  brownoutThresholdV: z.number().positive(),
+});
+export type ElectricalModel = z.infer<typeof electricalModelSchema>;
+
+// ── Manifest ─────────────────────────────────────────────────────────────────
+
+export const robotCapabilitiesSchema = z.object({
+  firmwareLoop: z.boolean(),
+  firmwareReason: z.string().optional(),
+  rl: z.boolean(),
+  rlReason: z.string().optional(),
+  mobile: z.boolean(),
+  hasServo: z.boolean(),
+  hasUltrasonic: z.boolean(),
+  hasImu: z.boolean(),
+  sensors: z.array(z.string()),
+});
+export type RobotCapabilities = z.infer<typeof robotCapabilitiesSchema>;
+
+export const digitalTwinManifestSchema = z.object({
+  schemaVersion: z.literal('breadbox.digital-twin/0.1'),
+  meta: z.object({
+    name: z.string(),
+    projectId: z.string(),
+    sourceRev: z.number(),
+    catalogVersion: z.string(),
+    compilerVersion: z.string(),
+    generatedAt: z.string(),
+  }),
+  robot: z.object({
+    kind: z.enum(['mobile_rover', 'static_bench']),
+    mobile: z.boolean(),
+    rootBodyId: z.string(),
+    bodies: z.array(bodyDefSchema),
+    joints: z.array(jointDefSchema),
+    actuators: z.array(actuatorDefSchema),
+    motors: z.array(motorDefSchema),
+    servos: z.array(servoDefSchema),
+    wheels: z.array(wheelDefSchema),
+    placements: z.record(z.string(), placementSchema),
+    totalMassKg: z.number().positive(),
+    com: vec3Schema,
+    spawnZ: z.number().nonnegative(),
+  }),
+  sensors: z.array(sensorDefSchema),
+  electrical: electricalModelSchema,
+  arena: arenaSpecSchema,
+  mjcf: z.string().min(1),
+  urdf: z.string().min(1),
+  capabilities: robotCapabilitiesSchema,
+  warnings: z.array(z.object({ code: z.string(), message: z.string() })),
+});
+export type DigitalTwinManifest = z.infer<typeof digitalTwinManifestSchema>;

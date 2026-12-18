@@ -1,0 +1,1255 @@
+{
+ "schemaVersion": "breadbox.digital-twin/0.1",
+ "meta": {
+  "name": "Smart Plant Waterer",
+  "projectId": "tpl-plant-waterer",
+  "sourceRev": 0,
+  "catalogVersion": "0.1.0",
+  "compilerVersion": "0.1.0",
+  "generatedAt": "2026-12-18T00:00:00.000Z"
+ },
+ "robot": {
+  "kind": "static_bench",
+  "mobile": false,
+  "rootBodyId": "chassis",
+  "bodies": [
+   {
+    "id": "chassis",
+    "parent": null,
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "massKg": 0.193,
+    "inertial": {
+     "pos": [
+      -0.0059,
+      -0.026,
+      0.0282
+     ],
+     "massKg": 0.193,
+     "diagInertia": [
+      0.000276,
+      0.00059,
+      0.000846
+     ]
+    },
+    "geoms": [
+     {
+      "name": "chassis_plate",
+      "type": "box",
+      "pos": [
+       0,
+       0,
+       0.02
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.11,
+       0.085,
+       0.002
+      ],
+      "friction": 0.6,
+      "priority": 0,
+      "role": "chassis",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_uno",
+      "type": "box",
+      "pos": [
+       -0.0717,
+       -0.0543,
+       0.0295
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.0343,
+       0.0267,
+       0.0075
+      ],
+      "role": "component",
+      "componentId": "uno",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_soil",
+      "type": "box",
+      "pos": [
+       -0.0226,
+       -0.0136,
+       0.0271
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.0294,
+       0.01,
+       0.0051
+      ],
+      "role": "component",
+      "componentId": "soil",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_relay",
+      "type": "box",
+      "pos": [
+       -0.081,
+       -0.0106,
+       0.0315
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.025,
+       0.013,
+       0.0095
+      ],
+      "role": "component",
+      "componentId": "relay",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_pump",
+      "type": "box",
+      "pos": [
+       0.0299,
+       -0.011,
+       0.0343
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.0191,
+       0.0126,
+       0.0123
+      ],
+      "role": "component",
+      "componentId": "pump",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_lcd",
+      "type": "box",
+      "pos": [
+       0.0066,
+       -0.063,
+       0.028
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.04,
+       0.018,
+       0.006
+      ],
+      "role": "component",
+      "componentId": "lcd",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_button",
+      "type": "box",
+      "pos": [
+       0.0584,
+       -0.0181,
+       0.0258
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.0055,
+       0.0055,
+       0.0038
+      ],
+      "role": "component",
+      "componentId": "button",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     },
+     {
+      "name": "comp_pump-psu",
+      "type": "box",
+      "pos": [
+       0.0686,
+       -0.0625,
+       0.0349
+      ],
+      "quat": [
+       1,
+       0,
+       0,
+       0
+      ],
+      "size": [
+       0.018,
+       0.0185,
+       0.0129
+      ],
+      "role": "component",
+      "componentId": "pump-psu",
+      "contype": 2,
+      "conaffinity": 1,
+      "group": 3
+     }
+    ],
+    "sites": []
+   }
+  ],
+  "joints": [],
+  "actuators": [],
+  "motors": [],
+  "servos": [],
+  "wheels": [],
+  "placements": {
+   "uno": {
+    "componentId": "uno",
+    "partId": "arduino-uno-r3",
+    "bodyId": "chassis",
+    "pos": [
+     -0.0717,
+     -0.0543,
+     0.0295
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/arduino-uno-r3.glb",
+    "bboxMm": [
+     68.6,
+     53.4,
+     15
+    ],
+    "role": "component"
+   },
+   "soil": {
+    "componentId": "soil",
+    "partId": "soil-moisture-sensor",
+    "bodyId": "chassis",
+    "pos": [
+     -0.0226,
+     -0.0136,
+     0.0271
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/soil-moisture-sensor.glb",
+    "bboxMm": [
+     58.8,
+     20,
+     10.2
+    ],
+    "role": "component"
+   },
+   "relay": {
+    "componentId": "relay",
+    "partId": "relay-module-5v",
+    "bodyId": "chassis",
+    "pos": [
+     -0.081,
+     -0.0106,
+     0.0315
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/relay-module-5v.glb",
+    "bboxMm": [
+     50,
+     26,
+     19
+    ],
+    "role": "component"
+   },
+   "pump": {
+    "componentId": "pump",
+    "partId": "pump-5v-mini",
+    "bodyId": "chassis",
+    "pos": [
+     0.0299,
+     -0.011,
+     0.0343
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/pump-5v-mini.glb",
+    "bboxMm": [
+     38.1,
+     25.2,
+     24.6
+    ],
+    "role": "component"
+   },
+   "lcd": {
+    "componentId": "lcd",
+    "partId": "lcd-16x2-i2c",
+    "bodyId": "chassis",
+    "pos": [
+     0.0066,
+     -0.063,
+     0.028
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/lcd-16x2-i2c.glb",
+    "bboxMm": [
+     80,
+     36,
+     12
+    ],
+    "role": "component"
+   },
+   "button": {
+    "componentId": "button",
+    "partId": "push-button",
+    "bodyId": "chassis",
+    "pos": [
+     0.0584,
+     -0.0181,
+     0.0258
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/push-button.glb",
+    "bboxMm": [
+     11,
+     11,
+     7.6
+    ],
+    "role": "component"
+   },
+   "pump-psu": {
+    "componentId": "pump-psu",
+    "partId": "usb-power-5v",
+    "bodyId": "chassis",
+    "pos": [
+     0.0686,
+     -0.0625,
+     0.0349
+    ],
+    "quat": [
+     1,
+     0,
+     0,
+     0
+    ],
+    "model": "models/usb-power-5v.glb",
+    "bboxMm": [
+     36,
+     37,
+     25.7
+    ],
+    "role": "component"
+   }
+  },
+  "totalMassKg": 0.193,
+  "com": [
+   -0.0059,
+   -0.026,
+   0.0282
+  ],
+  "spawnZ": 0
+ },
+ "sensors": [
+  {
+   "id": "soil",
+   "componentId": "soil",
+   "type": "analog_env",
+   "bodyId": "chassis",
+   "siteName": "site_env_soil",
+   "pos": [
+    -0.0226,
+    -0.0136,
+    0.0271
+   ],
+   "quat": [
+    1,
+    0,
+    0,
+    0
+   ],
+   "params": {
+    "sensor": "soil_moisture",
+    "defaultNormalized": 0.5
+   },
+   "pins": {
+    "signal": "A0"
+   }
+  }
+ ],
+ "electrical": {
+  "board": {
+   "componentId": "uno",
+   "partId": "arduino-uno-r3",
+   "logicVoltage": 5,
+   "mainRailId": "5V",
+   "mainRailNetId": "rail-5v",
+   "vinNetId": null,
+   "brownoutV": 4.3,
+   "pins": [
+    {
+     "pinId": "D0",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D1",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D2",
+     "netId": "button-sig",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "button",
+       "pinId": "A",
+       "kind": "button"
+      }
+     ]
+    },
+    {
+     "pinId": "D3",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D4",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D5",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D6",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D7",
+     "netId": "relay-in",
+     "role": "gpio",
+     "targets": [
+      {
+       "componentId": "relay",
+       "pinId": "IN",
+       "kind": "relay"
+      }
+     ]
+    },
+    {
+     "pinId": "D8",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D9",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D10",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D11",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D12",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "D13",
+     "netId": null,
+     "role": "gpio",
+     "targets": []
+    },
+    {
+     "pinId": "A0",
+     "netId": "soil-ao",
+     "role": "adc",
+     "targets": [
+      {
+       "componentId": "soil",
+       "pinId": "AO",
+       "kind": "analog_sensor"
+      }
+     ]
+    },
+    {
+     "pinId": "A1",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "A2",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "A3",
+     "netId": null,
+     "role": "adc",
+     "targets": []
+    },
+    {
+     "pinId": "A4",
+     "netId": "i2c-sda",
+     "role": "adc",
+     "targets": [
+      {
+       "componentId": "lcd",
+       "pinId": "SDA",
+       "kind": "lcd_16x2_i2c"
+      }
+     ]
+    },
+    {
+     "pinId": "A5",
+     "netId": "i2c-scl",
+     "role": "adc",
+     "targets": [
+      {
+       "componentId": "lcd",
+       "pinId": "SCL",
+       "kind": "lcd_16x2_i2c"
+      }
+     ]
+    },
+    {
+     "pinId": "5V",
+     "netId": "rail-5v",
+     "role": "power",
+     "targets": [
+      {
+       "componentId": "soil",
+       "pinId": "VCC",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "relay",
+       "pinId": "VCC",
+       "kind": "relay"
+      },
+      {
+       "componentId": "lcd",
+       "pinId": "VCC",
+       "kind": "lcd_16x2_i2c"
+      }
+     ]
+    },
+    {
+     "pinId": "3V3",
+     "netId": null,
+     "role": "power",
+     "targets": []
+    },
+    {
+     "pinId": "VIN",
+     "netId": null,
+     "role": "power",
+     "targets": []
+    },
+    {
+     "pinId": "GND1",
+     "netId": "gnd",
+     "role": "ground",
+     "targets": [
+      {
+       "componentId": "uno",
+       "pinId": "GND2",
+       "kind": "mcu_board"
+      },
+      {
+       "componentId": "soil",
+       "pinId": "GND",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "relay",
+       "pinId": "GND",
+       "kind": "relay"
+      },
+      {
+       "componentId": "lcd",
+       "pinId": "GND",
+       "kind": "lcd_16x2_i2c"
+      },
+      {
+       "componentId": "button",
+       "pinId": "B",
+       "kind": "button"
+      },
+      {
+       "componentId": "pump-psu",
+       "pinId": "MINUS",
+       "kind": "power_source"
+      },
+      {
+       "componentId": "pump",
+       "pinId": "MINUS",
+       "kind": "pump"
+      }
+     ]
+    },
+    {
+     "pinId": "GND2",
+     "netId": "gnd",
+     "role": "ground",
+     "targets": [
+      {
+       "componentId": "uno",
+       "pinId": "GND1",
+       "kind": "mcu_board"
+      },
+      {
+       "componentId": "soil",
+       "pinId": "GND",
+       "kind": "analog_sensor"
+      },
+      {
+       "componentId": "relay",
+       "pinId": "GND",
+       "kind": "relay"
+      },
+      {
+       "componentId": "lcd",
+       "pinId": "GND",
+       "kind": "lcd_16x2_i2c"
+      },
+      {
+       "componentId": "button",
+       "pinId": "B",
+       "kind": "button"
+      },
+      {
+       "componentId": "pump-psu",
+       "pinId": "MINUS",
+       "kind": "power_source"
+      },
+      {
+       "componentId": "pump",
+       "pinId": "MINUS",
+       "kind": "pump"
+      }
+     ]
+    }
+   ]
+  },
+  "nets": [
+   {
+    "id": "rail-5v",
+    "kind": "power"
+   },
+   {
+    "id": "gnd",
+    "kind": "ground"
+   },
+   {
+    "id": "soil-ao",
+    "kind": "signal"
+   },
+   {
+    "id": "relay-in",
+    "kind": "signal"
+   },
+   {
+    "id": "i2c-sda",
+    "kind": "signal"
+   },
+   {
+    "id": "i2c-scl",
+    "kind": "signal"
+   },
+   {
+    "id": "button-sig",
+    "kind": "signal"
+   },
+   {
+    "id": "pump-power",
+    "kind": "power"
+   },
+   {
+    "id": "pump-switched",
+    "kind": "signal"
+   }
+  ],
+  "sources": [
+   {
+    "id": "pump-psu",
+    "componentId": "pump-psu",
+    "kind": "usb",
+    "chemistry": "usb",
+    "plusNetId": "pump-power",
+    "minusNetId": "gnd",
+    "vocV": 5,
+    "nominalV": 5,
+    "rintOhm": 0.2,
+    "capacityMah": 0,
+    "maxDischargeA": 0.5,
+    "initialSoc": 1,
+    "ocvCurve": [
+     [
+      0,
+      5
+     ],
+     [
+      1,
+      5
+     ]
+    ]
+   }
+  ],
+  "regulators": [
+   {
+    "id": "reg-board",
+    "kind": "usb",
+    "boardId": "uno",
+    "label": "Arduino Uno R3 implicit USB 5V",
+    "inputNetId": null,
+    "inputSourceId": null,
+    "outputNetId": "rail-5v",
+    "outputV": 5,
+    "dropoutV": 0,
+    "maxCurrentA": 0.5,
+    "rintOhm": 0.1,
+    "foldbackOhm": 10,
+    "brownoutV": 4.3,
+    "capacitanceF": 0,
+    "efficiency": 1
+   }
+  ],
+  "drivers": [],
+  "loads": [
+   {
+    "id": "load-uno",
+    "componentId": "uno",
+    "kind": "mcu_board",
+    "label": "Arduino Uno",
+    "netId": "rail-5v",
+    "currentA": 0.05,
+    "dynamic": "static"
+   },
+   {
+    "id": "load-soil",
+    "componentId": "soil",
+    "kind": "analog_sensor",
+    "label": "Soil Sensor",
+    "netId": "rail-5v",
+    "currentA": 0.005,
+    "dynamic": "static"
+   },
+   {
+    "id": "load-lcd",
+    "componentId": "lcd",
+    "kind": "lcd_16x2_i2c",
+    "label": "LCD",
+    "netId": "rail-5v",
+    "currentA": 0.025,
+    "dynamic": "static"
+   }
+  ],
+  "relays": [
+   {
+    "id": "relay",
+    "componentId": "relay",
+    "inputPin": "D7",
+    "coilNetId": "rail-5v",
+    "coilCurrentA": 0.07,
+    "switchedSupplyNetId": "pump-power"
+   }
+  ],
+  "pumps": [
+   {
+    "id": "pump",
+    "componentId": "pump",
+    "relayId": "relay",
+    "supplyNetId": "pump-power",
+    "runningA": 0.29250000000000004,
+    "stallA": 0.45
+   }
+  ],
+  "capacitors": [],
+  "wiringFaults": [],
+  "pinMap": {
+   "D0": {
+    "netId": null,
+    "targets": []
+   },
+   "D1": {
+    "netId": null,
+    "targets": []
+   },
+   "D2": {
+    "netId": "button-sig",
+    "targets": [
+     {
+      "componentId": "button",
+      "pinId": "A",
+      "kind": "button"
+     }
+    ]
+   },
+   "D3": {
+    "netId": null,
+    "targets": []
+   },
+   "D4": {
+    "netId": null,
+    "targets": []
+   },
+   "D5": {
+    "netId": null,
+    "targets": []
+   },
+   "D6": {
+    "netId": null,
+    "targets": []
+   },
+   "D7": {
+    "netId": "relay-in",
+    "targets": [
+     {
+      "componentId": "relay",
+      "pinId": "IN",
+      "kind": "relay"
+     }
+    ]
+   },
+   "D8": {
+    "netId": null,
+    "targets": []
+   },
+   "D9": {
+    "netId": null,
+    "targets": []
+   },
+   "D10": {
+    "netId": null,
+    "targets": []
+   },
+   "D11": {
+    "netId": null,
+    "targets": []
+   },
+   "D12": {
+    "netId": null,
+    "targets": []
+   },
+   "D13": {
+    "netId": null,
+    "targets": []
+   },
+   "A0": {
+    "netId": "soil-ao",
+    "targets": [
+     {
+      "componentId": "soil",
+      "pinId": "AO",
+      "kind": "analog_sensor"
+     }
+    ]
+   },
+   "A1": {
+    "netId": null,
+    "targets": []
+   },
+   "A2": {
+    "netId": null,
+    "targets": []
+   },
+   "A3": {
+    "netId": null,
+    "targets": []
+   },
+   "A4": {
+    "netId": "i2c-sda",
+    "targets": [
+     {
+      "componentId": "lcd",
+      "pinId": "SDA",
+      "kind": "lcd_16x2_i2c"
+     }
+    ]
+   },
+   "A5": {
+    "netId": "i2c-scl",
+    "targets": [
+     {
+      "componentId": "lcd",
+      "pinId": "SCL",
+      "kind": "lcd_16x2_i2c"
+     }
+    ]
+   },
+   "5V": {
+    "netId": "rail-5v",
+    "targets": [
+     {
+      "componentId": "soil",
+      "pinId": "VCC",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "relay",
+      "pinId": "VCC",
+      "kind": "relay"
+     },
+     {
+      "componentId": "lcd",
+      "pinId": "VCC",
+      "kind": "lcd_16x2_i2c"
+     }
+    ]
+   },
+   "3V3": {
+    "netId": null,
+    "targets": []
+   },
+   "VIN": {
+    "netId": null,
+    "targets": []
+   },
+   "GND1": {
+    "netId": "gnd",
+    "targets": [
+     {
+      "componentId": "uno",
+      "pinId": "GND2",
+      "kind": "mcu_board"
+     },
+     {
+      "componentId": "soil",
+      "pinId": "GND",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "relay",
+      "pinId": "GND",
+      "kind": "relay"
+     },
+     {
+      "componentId": "lcd",
+      "pinId": "GND",
+      "kind": "lcd_16x2_i2c"
+     },
+     {
+      "componentId": "button",
+      "pinId": "B",
+      "kind": "button"
+     },
+     {
+      "componentId": "pump-psu",
+      "pinId": "MINUS",
+      "kind": "power_source"
+     },
+     {
+      "componentId": "pump",
+      "pinId": "MINUS",
+      "kind": "pump"
+     }
+    ]
+   },
+   "GND2": {
+    "netId": "gnd",
+    "targets": [
+     {
+      "componentId": "uno",
+      "pinId": "GND1",
+      "kind": "mcu_board"
+     },
+     {
+      "componentId": "soil",
+      "pinId": "GND",
+      "kind": "analog_sensor"
+     },
+     {
+      "componentId": "relay",
+      "pinId": "GND",
+      "kind": "relay"
+     },
+     {
+      "componentId": "lcd",
+      "pinId": "GND",
+      "kind": "lcd_16x2_i2c"
+     },
+     {
+      "componentId": "button",
+      "pinId": "B",
+      "kind": "button"
+     },
+     {
+      "componentId": "pump-psu",
+      "pinId": "MINUS",
+      "kind": "power_source"
+     },
+     {
+      "componentId": "pump",
+      "pinId": "MINUS",
+      "kind": "pump"
+     }
+    ]
+   }
+  },
+  "initialBatterySoc": 0.85,
+  "brownoutThresholdV": 4.3
+ },
+ "arena": {
+  "version": "0.1",
+  "gravity": [
+   0,
+   0,
+   -9.81
+  ],
+  "ground": {
+   "friction": 0.7,
+   "reflectance": 0.9,
+   "color": "#ECECE7"
+  },
+  "spawn": {
+   "x": 0,
+   "y": 0,
+   "yaw": 0
+  },
+  "obstacles": [
+   {
+    "id": "wall-ahead",
+    "kind": "wall",
+    "position": [
+     0.95,
+     0,
+     0.16
+    ],
+    "size": [
+     0.06,
+     0.9,
+     0.32
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#D9D4C7",
+    "label": "Wall"
+   },
+   {
+    "id": "box-right",
+    "kind": "box",
+    "position": [
+     0.55,
+     0.42,
+     0.09
+    ],
+    "size": [
+     0.18,
+     0.18,
+     0.18
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#F2B36B",
+    "label": "Box"
+   },
+   {
+    "id": "cylinder-left",
+    "kind": "cylinder",
+    "position": [
+     0.38,
+     -0.4,
+     0.11
+    ],
+    "size": [
+     0.14,
+     0.14,
+     0.22
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#7FA8C9",
+    "label": "Cylinder"
+   },
+   {
+    "id": "ramp",
+    "kind": "ramp",
+    "position": [
+     1.5925,
+     -0.45,
+     0.0618
+    ],
+    "size": [
+     0.5,
+     0.36,
+     0.02
+    ],
+    "yaw": 0,
+    "tilt": 0.20943951023931953,
+    "friction": 0.75,
+    "color": "#B9C4A8",
+    "label": "Ramp 12°"
+   },
+   {
+    "id": "wall-far",
+    "kind": "wall",
+    "position": [
+     2.15,
+     0,
+     0.175
+    ],
+    "size": [
+     0.06,
+     2.2,
+     0.35
+    ],
+    "yaw": 0,
+    "tilt": 0,
+    "friction": 0.6,
+    "color": "#D9D4C7",
+    "label": "Far wall"
+   }
+  ],
+  "patches": [
+   {
+    "id": "patch-carpet",
+    "position": [
+     0.35,
+     -0.45
+    ],
+    "size": [
+     0.34,
+     0.34
+    ],
+    "yaw": 0,
+    "friction": 0.95,
+    "reflectance": 0.35,
+    "color": "#C9BBA6",
+    "label": "carpet"
+   },
+   {
+    "id": "patch-gravel",
+    "position": [
+     1,
+     0.5
+    ],
+    "size": [
+     0.36,
+     0.3
+    ],
+    "yaw": 0,
+    "friction": 0.45,
+    "reflectance": 0.55,
+    "color": "#B8B2A6",
+    "label": "gravel"
+   }
+  ]
+ },
+ "mjcf": "<mujoco model=\"breadbox_smart_plant_waterer\">\n  <compiler angle=\"radian\" autolimits=\"true\"/>\n  <option timestep=\"0.0041666667\" gravity=\"0 0 -9.81\" integrator=\"implicitfast\" iterations=\"20\" solver=\"Newton\" cone=\"pyramidal\"/>\n  <default>\n    <geom contype=\"2\" conaffinity=\"1\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    <joint damping=\"0.0005\" frictionloss=\"0.002\"/>\n  </default>\n  <worldbody>\n    <geom name=\"floor\" type=\"plane\" size=\"8 8 0.1\" priority=\"1\" friction=\"0.7 0.005 0.0001\" rgba=\"0.92549 0.92549 0.905882 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-carpet\" type=\"box\" pos=\"0.35 -0.45 0.0002\" quat=\"1 0 0 0\" size=\"0.17 0.17 0.0002\" priority=\"2\" friction=\"0.95 0.005 0.0001\" rgba=\"0.788235 0.733333 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-gravel\" type=\"box\" pos=\"1 0.5 0.0002\" quat=\"1 0 0 0\" size=\"0.18 0.15 0.0002\" priority=\"2\" friction=\"0.45 0.005 0.0001\" rgba=\"0.721569 0.698039 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-ahead\" type=\"box\" pos=\"0.95 0 0.16\" quat=\"1 0 0 0\" size=\"0.03 0.45 0.16\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_box-right\" type=\"box\" pos=\"0.55 0.42 0.09\" quat=\"1 0 0 0\" size=\"0.09 0.09 0.09\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.94902 0.701961 0.419608 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_cylinder-left\" type=\"cylinder\" pos=\"0.38 -0.4 0.11\" quat=\"1 0 0 0\" size=\"0.07 0.11\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.498039 0.658824 0.788235 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_ramp\" type=\"box\" pos=\"1.5925 -0.45 0.0618\" quat=\"0.994522 0 -0.104528 0\" size=\"0.25 0.18 0.01\" priority=\"1\" friction=\"0.75 0.005 0.0001\" rgba=\"0.72549 0.768627 0.658824 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-far\" type=\"box\" pos=\"2.15 0 0.175\" quat=\"1 0 0 0\" size=\"0.03 1.1 0.175\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <body name=\"chassis\" pos=\"0 0 0\" quat=\"1 0 0 0\">\n      <inertial pos=\"-0.0059 -0.026 0.0282\" mass=\"0.193\" diaginertia=\"0.000276 0.00059 0.000846\"/>\n      <geom name=\"chassis_plate\" type=\"box\" pos=\"0 0 0.02\" quat=\"1 0 0 0\" size=\"0.11 0.085 0.002\" friction=\"0.6 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_uno\" type=\"box\" pos=\"-0.0717 -0.0543 0.0295\" quat=\"1 0 0 0\" size=\"0.0343 0.0267 0.0075\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_soil\" type=\"box\" pos=\"-0.0226 -0.0136 0.0271\" quat=\"1 0 0 0\" size=\"0.0294 0.01 0.0051\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_relay\" type=\"box\" pos=\"-0.081 -0.0106 0.0315\" quat=\"1 0 0 0\" size=\"0.025 0.013 0.0095\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_pump\" type=\"box\" pos=\"0.0299 -0.011 0.0343\" quat=\"1 0 0 0\" size=\"0.0191 0.0126 0.0123\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_lcd\" type=\"box\" pos=\"0.0066 -0.063 0.028\" quat=\"1 0 0 0\" size=\"0.04 0.018 0.006\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_button\" type=\"box\" pos=\"0.0584 -0.0181 0.0258\" quat=\"1 0 0 0\" size=\"0.0055 0.0055 0.0038\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_pump-psu\" type=\"box\" pos=\"0.0686 -0.0625 0.0349\" quat=\"1 0 0 0\" size=\"0.018 0.0185 0.0129\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    </body>\n  </worldbody>\n  <actuator>\n  </actuator>\n</mujoco>\n",
+ "urdf": "<?xml version=\"1.0\"?>\n<robot name=\"breadbox_smart_plant_waterer\">\n  <link name=\"chassis\">\n    <inertial>\n      <origin xyz=\"-0.0059 -0.026 0.0282\" rpy=\"0 0 0\"/>\n      <mass value=\"0.193\"/>\n      <inertia ixx=\"0.000276\" ixy=\"0\" ixz=\"0\" iyy=\"0.00059\" iyz=\"0\" izz=\"0.000846\"/>\n    </inertial>\n    <visual name=\"chassis_plate\">\n      <origin xyz=\"0 0 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.22 0.17 0.004\"/></geometry>\n    </visual>\n    <visual name=\"comp_uno\">\n      <origin xyz=\"-0.0717 -0.0543 0.0295\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </visual>\n    <visual name=\"comp_soil\">\n      <origin xyz=\"-0.0226 -0.0136 0.0271\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0588 0.02 0.0102\"/></geometry>\n    </visual>\n    <visual name=\"comp_relay\">\n      <origin xyz=\"-0.081 -0.0106 0.0315\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.05 0.026 0.019\"/></geometry>\n    </visual>\n    <visual name=\"comp_pump\">\n      <origin xyz=\"0.0299 -0.011 0.0343\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0382 0.0252 0.0246\"/></geometry>\n    </visual>\n    <visual name=\"comp_lcd\">\n      <origin xyz=\"0.0066 -0.063 0.028\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.08 0.036 0.012\"/></geometry>\n    </visual>\n    <visual name=\"comp_button\">\n      <origin xyz=\"0.0584 -0.0181 0.0258\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.011 0.011 0.0076\"/></geometry>\n    </visual>\n    <visual name=\"comp_pump-psu\">\n      <origin xyz=\"0.0686 -0.0625 0.0349\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.036 0.037 0.0258\"/></geometry>\n    </visual>\n    <collision name=\"chassis_plate\">\n      <origin xyz=\"0 0 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.22 0.17 0.004\"/></geometry>\n    </collision>\n    <collision name=\"comp_uno\">\n      <origin xyz=\"-0.0717 -0.0543 0.0295\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </collision>\n    <collision name=\"comp_soil\">\n      <origin xyz=\"-0.0226 -0.0136 0.0271\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0588 0.02 0.0102\"/></geometry>\n    </collision>\n    <collision name=\"comp_relay\">\n      <origin xyz=\"-0.081 -0.0106 0.0315\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.05 0.026 0.019\"/></geometry>\n    </collision>\n    <collision name=\"comp_pump\">\n      <origin xyz=\"0.0299 -0.011 0.0343\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0382 0.0252 0.0246\"/></geometry>\n    </collision>\n    <collision name=\"comp_lcd\">\n      <origin xyz=\"0.0066 -0.063 0.028\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.08 0.036 0.012\"/></geometry>\n    </collision>\n    <collision name=\"comp_button\">\n      <origin xyz=\"0.0584 -0.0181 0.0258\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.011 0.011 0.0076\"/></geometry>\n    </collision>\n    <collision name=\"comp_pump-psu\">\n      <origin xyz=\"0.0686 -0.0625 0.0349\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.036 0.037 0.0258\"/></geometry>\n    </collision>\n  </link>\n</robot>\n",
+ "capabilities": {
+  "firmwareLoop": true,
+  "rl": false,
+  "rlReason": "RL tasks require a mobile robot with at least one driven wheel motor.",
+  "mobile": false,
+  "hasServo": false,
+  "hasUltrasonic": false,
+  "hasImu": false,
+  "sensors": [
+   "analog_env"
+  ]
+ },
+ "warnings": []
+}

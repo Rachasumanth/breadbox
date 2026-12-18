@@ -47,6 +47,9 @@
       ],
       "@breadbox/physics": [
         "./packages/physics/src/index.ts"
+      ],
+      "@breadbox/digital-twin": [
+        "./packages/digital-twin/src/index.ts"
       ]
     }
   },

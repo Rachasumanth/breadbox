@@ -1,0 +1,474 @@
+{
+ "dt": 0.004166666666666667,
+ "cases": [
+  {
+   "name": "rover-running",
+   "manifest": "rover-manifest.json",
+   "initialSoc": 0.85,
+   "dt": 0.004166666666666667,
+   "steps": 120,
+   "inputs": {
+    "motors": {
+     "motor-left": {
+      "duty": 0.667
+     },
+     "motor-right": {
+      "duty": 0.667
+     }
+    },
+    "wheels": {
+     "motor-left": 15,
+     "motor-right": 15
+    },
+    "servos": {
+     "servo": {
+      "targetDeg": 90,
+      "actualDeg": 90
+     }
+    }
+   },
+   "expect": {
+    "batteryV": 7.9743,
+    "batteryCurrentA": 0.8376,
+    "soc": 0.85,
+    "totalCurrentA": 0.8376,
+    "brownout": false,
+    "rails": {
+     "rail-5v": {
+      "voltageV": 4.9835,
+      "currentA": 0.165,
+      "brownout": false
+     }
+    },
+    "motors": {
+     "motor-left": {
+      "currentA": 0.3363,
+      "torqueNm": 0.0328,
+      "emfV": 1.4625,
+      "appliedV": 3.9848,
+      "stalled": false
+     },
+     "motor-right": {
+      "currentA": 0.3363,
+      "torqueNm": 0.0328,
+      "emfV": 1.4625,
+      "appliedV": 3.9848,
+      "stalled": false
+     }
+    },
+    "servos": {
+     "servo": {
+      "currentA": 0.1
+     }
+    },
+    "pumps": {}
+   }
+  },
+  {
+   "name": "rover-stall",
+   "manifest": "rover-manifest.json",
+   "initialSoc": 0.85,
+   "dt": 0.004166666666666667,
+   "steps": 120,
+   "inputs": {
+    "motors": {
+     "motor-left": {
+      "duty": 0.667
+     },
+     "motor-right": {
+      "duty": 0.667
+     }
+    },
+    "wheels": {
+     "motor-left": 0,
+     "motor-right": 0
+    },
+    "servos": {
+     "servo": {
+      "targetDeg": 90,
+      "actualDeg": 90
+     }
+    }
+   },
+   "expect": {
+    "batteryV": 7.9172,
+    "batteryCurrentA": 1.2175,
+    "soc": 0.8499,
+    "totalCurrentA": 1.2175,
+    "brownout": false,
+    "rails": {
+     "rail-5v": {
+      "voltageV": 4.9835,
+      "currentA": 0.165,
+      "brownout": false
+     }
+    },
+    "motors": {
+     "motor-left": {
+      "currentA": 0.5262,
+      "torqueNm": 0.0513,
+      "emfV": 0,
+      "appliedV": 3.9468,
+      "stalled": true
+     },
+     "motor-right": {
+      "currentA": 0.5262,
+      "torqueNm": 0.0513,
+      "emfV": 0,
+      "appliedV": 3.9468,
+      "stalled": true
+     }
+    },
+    "servos": {
+     "servo": {
+      "currentA": 0.1
+     }
+    },
+    "pumps": {}
+   }
+  },
+  {
+   "name": "rover-full-throttle-stall",
+   "manifest": "rover-manifest.json",
+   "initialSoc": 0.85,
+   "dt": 0.004166666666666667,
+   "steps": 120,
+   "inputs": {
+    "motors": {
+     "motor-left": {
+      "duty": 1
+     },
+     "motor-right": {
+      "duty": 1
+     }
+    },
+    "wheels": {
+     "motor-left": 0,
+     "motor-right": 0
+    },
+    "servos": {
+     "servo": {
+      "targetDeg": 90,
+      "actualDeg": 90
+     }
+    }
+   },
+   "expect": {
+    "batteryV": 7.8414,
+    "batteryCurrentA": 1.7227,
+    "soc": 0.8499,
+    "totalCurrentA": 1.7227,
+    "brownout": false,
+    "rails": {
+     "rail-5v": {
+      "voltageV": 4.9835,
+      "currentA": 0.165,
+      "brownout": false
+     }
+    },
+    "motors": {
+     "motor-left": {
+      "currentA": 0.7789,
+      "torqueNm": 0.0759,
+      "emfV": 0,
+      "appliedV": 5.8414,
+      "stalled": true
+     },
+     "motor-right": {
+      "currentA": 0.7789,
+      "torqueNm": 0.0759,
+      "emfV": 0,
+      "appliedV": 5.8414,
+      "stalled": true
+     }
+    },
+    "servos": {
+     "servo": {
+      "currentA": 0.1
+     }
+    },
+    "pumps": {}
+   }
+  },
+  {
+   "name": "rover-servo-stall",
+   "manifest": "rover-manifest.json",
+   "initialSoc": 0.85,
+   "dt": 0.004166666666666667,
+   "steps": 120,
+   "inputs": {
+    "motors": {
+     "motor-left": {
+      "duty": 0.667
+     },
+     "motor-right": {
+      "duty": 0.667
+     }
+    },
+    "wheels": {
+     "motor-left": 20,
+     "motor-right": 20
+    },
+    "servos": {
+     "servo": {
+      "targetDeg": 135,
+      "actualDeg": 90,
+      "stalled": true
+     }
+    }
+   },
+   "expect": {
+    "batteryV": 7.9055,
+    "batteryCurrentA": 1.2954,
+    "soc": 0.8499,
+    "totalCurrentA": 1.2954,
+    "brownout": true,
+    "rails": {
+     "rail-5v": {
+      "voltageV": 2.2735,
+      "currentA": 0.765,
+      "brownout": true
+     }
+    },
+    "motors": {
+     "motor-left": {
+      "currentA": 0.2652,
+      "torqueNm": 0.0259,
+      "emfV": 1.95,
+      "appliedV": 3.939,
+      "stalled": false
+     },
+     "motor-right": {
+      "currentA": 0.2652,
+      "torqueNm": 0.0259,
+      "emfV": 1.95,
+      "appliedV": 3.939,
+      "stalled": false
+     }
+    },
+    "servos": {
+     "servo": {
+      "currentA": 0.7
+     }
+    },
+    "pumps": {}
+   }
+  },
+  {
+   "name": "rover-low-soc",
+   "manifest": "rover-manifest.json",
+   "initialSoc": 0.1,
+   "dt": 0.004166666666666667,
+   "steps": 120,
+   "inputs": {
+    "motors": {
+     "motor-left": {
+      "duty": 0.667
+     },
+     "motor-right": {
+      "duty": 0.667
+     }
+    },
+    "wheels": {
+     "motor-left": 15,
+     "motor-right": 15
+    },
+    "servos": {
+     "servo": {
+      "targetDeg": 90,
+      "actualDeg": 90
+     }
+    }
+   },
+   "expect": {
+    "batteryV": 6.6756,
+    "batteryCurrentA": 0.6066,
+    "soc": 0.1,
+    "totalCurrentA": 0.6066,
+    "brownout": false,
+    "rails": {
+     "rail-5v": {
+      "voltageV": 4.9835,
+      "currentA": 0.165,
+      "brownout": false
+     }
+    },
+    "motors": {
+     "motor-left": {
+      "currentA": 0.2208,
+      "torqueNm": 0.0215,
+      "emfV": 1.4625,
+      "appliedV": 3.1186,
+      "stalled": false
+     },
+     "motor-right": {
+      "currentA": 0.2208,
+      "torqueNm": 0.0215,
+      "emfV": 1.4625,
+      "appliedV": 3.1186,
+      "stalled": false
+     }
+    },
+    "servos": {
+     "servo": {
+      "currentA": 0.1
+     }
+    },
+    "pumps": {}
+   }
+  },
+  {
+   "name": "broken-running",
+   "manifest": "broken-rover-manifest.json",
+   "initialSoc": 0.85,
+   "dt": 0.004166666666666667,
+   "steps": 60,
+   "inputs": {
+    "motors": {
+     "motor-left": {
+      "duty": 0.667
+     },
+     "motor-right": {
+      "duty": 0.667
+     }
+    },
+    "wheels": {
+     "motor-left": 0,
+     "motor-right": 0
+    },
+    "servos": {
+     "servo": {
+      "targetDeg": 90,
+      "actualDeg": 90
+     }
+    }
+   },
+   "expect": {
+    "batteryV": 8.1,
+    "batteryCurrentA": 0,
+    "soc": 0.85,
+    "totalCurrentA": 0,
+    "brownout": true,
+    "rails": {
+     "rail-5v": {
+      "voltageV": 4.2648,
+      "currentA": 0.5678,
+      "brownout": true
+     }
+    },
+    "motors": {
+     "motor-left": {
+      "currentA": 0.2014,
+      "torqueNm": 0.0196,
+      "emfV": 0,
+      "appliedV": 1.5106,
+      "stalled": false
+     },
+     "motor-right": {
+      "currentA": 0.2014,
+      "torqueNm": 0.0196,
+      "emfV": 0,
+      "appliedV": 1.5106,
+      "stalled": false
+     }
+    },
+    "servos": {
+     "servo": {
+      "currentA": 0.1
+     }
+    },
+    "pumps": {}
+   }
+  },
+  {
+   "name": "line-follower-running",
+   "manifest": "line-follower-manifest.json",
+   "initialSoc": 0.85,
+   "dt": 0.004166666666666667,
+   "steps": 120,
+   "inputs": {
+    "motors": {
+     "motor-left": {
+      "duty": 0.8
+     },
+     "motor-right": {
+      "duty": 0.8
+     }
+    },
+    "wheels": {
+     "motor-left": 20,
+     "motor-right": 20
+    }
+   },
+   "expect": {
+    "batteryV": 7.9733,
+    "batteryCurrentA": 0.8443,
+    "soc": 0.85,
+    "totalCurrentA": 0.8443,
+    "brownout": false,
+    "rails": {
+     "rail-5v": {
+      "voltageV": 4.991,
+      "currentA": 0.09,
+      "brownout": false
+     }
+    },
+    "motors": {
+     "motor-left": {
+      "currentA": 0.3771,
+      "torqueNm": 0.0368,
+      "emfV": 1.95,
+      "appliedV": 4.7786,
+      "stalled": false
+     },
+     "motor-right": {
+      "currentA": 0.3771,
+      "torqueNm": 0.0368,
+      "emfV": 1.95,
+      "appliedV": 4.7786,
+      "stalled": false
+     }
+    },
+    "servos": {},
+    "pumps": {}
+   }
+  },
+  {
+   "name": "plant-pump-on",
+   "manifest": "plant-waterer-manifest.json",
+   "initialSoc": 0.85,
+   "dt": 0.004166666666666667,
+   "steps": 120,
+   "inputs": {
+    "relays": {
+     "relay": true
+    },
+    "pumps": {
+     "pump": true
+    }
+   },
+   "expect": {
+    "batteryV": 4.9415,
+    "batteryCurrentA": 0.2925,
+    "soc": 0.85,
+    "totalCurrentA": 0.2925,
+    "brownout": false,
+    "rails": {
+     "rail-5v": {
+      "voltageV": 4.985,
+      "currentA": 0.15,
+      "brownout": false
+     }
+    },
+    "motors": {},
+    "servos": {},
+    "pumps": {
+     "pump": {
+      "currentA": 0.2925,
+      "on": true
+     }
+    }
+   }
+  }
+ ]
+}

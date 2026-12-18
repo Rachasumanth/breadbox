@@ -21,6 +21,20 @@
 
 ---
 
+## Real-time WebGPU physics + RL engine — Milestone 1: Digital Twin Compiler ✅
+
+New workspace package **`@breadbox/digital-twin`** (`packages/digital-twin/`): one canonical `DigitalTwinManifest` (`breadbox.digital-twin/0.1`) compiled from `ProjectDoc + catalog`, embedding canonical **MJCF** + **URDF** strings plus structured mechanical / sensor / electrical / arena data.
+
+| Deliverable | Evidence |
+|---|---|
+| Mechanical graph | `mechanical.ts`: freejoint chassis + composite mass/CoM/inertia, 2 hinge wheel joints, low-friction caster, pan-servo hinge with HC-SR04 on its rotating child body, collision geoms, render placements for all 100 catalog GLBs |
+| Sensor mounts | `sensors.ts`: HC-SR04 cone on the scan servo child joint (TRIG D10 / ECHO D11), underside IR line sensors (D2/D3), IMU, wheel encoders |
+| Electrical netlist | `electrical.ts`: 2S 18650 OCV curve, Uno 5V linear regulator (500 mA, foldback), L298N 2 V drop, loads, 470 µF cap, pin map; broken-rover wiring detected as `MOTOR_POWER_ON_LOGIC_RAIL` |
+| Real-time solver | `electrical-solver.ts`: battery SoC/Rint sag, back-EMF, stall current, driver drop, regulator foldback, cap smoothing; healthy rover 5V rail stable, broken rover browns out at 4.27 V (< 4.3 V) |
+| Raycast | `raycast.ts`: OBB / cylinder / ramp / ground-patch raycasts, 9-ray ultrasonic cone, IR line reflectance; mirrored in Python for backend parity |
+| Exporters | `mjcf.ts` (`buildMjcf(robot, arena)`, hot-swap on arena edits via `recompileArena`) + `urdf.ts` |
+| Tests | `packages/digital-twin/src/compiler.test.ts`: **25 tests** incl. Python MuJoCo compile + mass check for all 8 templates, URDF XML validation, parity fixtures (`fixtures/parity/`, regenerate with `npm run twin:parity`) |
+
 ## Parts showcase — real component images ✅
 
 Replaced the vector part glyphs in the Parts library and Welcome starter list with 100 real component images (`apps/web/public/parts/*.webp`, 666 KB total). 90 were generated with the local `agy` CLI image generator (single photos + 3×3/4×4 product-photo grids split into cells); the 10 simplest passives/mechanical parts use the project's own GLB iso renders. `PartThumb` renders the WebP with automatic SVG glyph fallback. Prompts/manifest/contact sheet in `assets/parts-images/`; rebuild script `scripts/parts-images-build.py`; screenshot `docs/3d-models/screenshots/app-parts-real-images.png`. Playwright: 100/100 thumbnails HTTP 200, zero fallback glyphs, zero console errors.
