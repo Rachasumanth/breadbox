@@ -62,7 +62,8 @@ export interface RlStudioController {
  * Live RL Studio state: health polling, persisted active job, WebSocket stream
  * with automatic reconnect after a browser refresh, and REST actions.
  */
-export function useRlStudio(): RlStudioController {
+export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioController {
+  const canSyncJobs = opts.canSyncJobs !== false;
   const [health, setHealth] = useState<RlHealth | null>(null);
   const [connected, setConnected] = useState(false);
   const [jobs, setJobs] = useState<RlJobSummary[]>([]);
@@ -132,13 +133,13 @@ export function useRlStudio(): RlStudioController {
   }, []);
 
   useEffect(() => {
-    if (connected) void refreshJobs();
-  }, [connected, refreshJobs]);
+    if (connected && canSyncJobs) void refreshJobs();
+  }, [connected, refreshJobs, canSyncJobs]);
 
   // Active job: REST snapshot + live WebSocket with reconnect
   useEffect(() => {
     const jobId = activeJobId;
-    if (!jobId) {
+    if (!jobId || !canSyncJobs) {
       statusRef.current = null;
       setDetail(null);
       setMetrics([]);
@@ -285,7 +286,7 @@ export function useRlStudio(): RlStudioController {
         /* ignore */
       }
     };
-  }, [activeJobId, wsNonce, refreshJobs]);
+  }, [activeJobId, wsNonce, refreshJobs, canSyncJobs]);
 
   const submit = useCallback(
     async (params: RlSubmitParams) => {

@@ -272,6 +272,8 @@ export function SimulateLayer({
   cameraMode,
   onCameraMode,
   onToast,
+  verified,
+  onRequireAuth,
 }: {
   engine: SimEngineClient;
   subMode: 'sandbox' | 'rl';
@@ -281,6 +283,8 @@ export function SimulateLayer({
   cameraMode: CameraMode;
   onCameraMode: (m: CameraMode) => void;
   onToast: (msg: string) => void;
+  verified?: boolean;
+  onRequireAuth?: (reason: string) => boolean;
 }) {
   const state = useSimState(engine);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -308,7 +312,7 @@ export function SimulateLayer({
         </>
       ) : (
         <div className="rl-studio-wrap">
-          <RLStudio engine={engine} backend={rlBackend} rl={rl} onOpenSandbox={() => onSubMode('sandbox')} onToast={onToast} />
+          <RLStudio engine={engine} backend={rlBackend} rl={rl} onOpenSandbox={() => onSubMode('sandbox')} onToast={onToast} verified={verified} onRequireAuth={onRequireAuth} />
         </div>
       )}
     </div>

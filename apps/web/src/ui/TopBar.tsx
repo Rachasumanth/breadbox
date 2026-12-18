@@ -1,5 +1,6 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { PeerInfo } from '@breadbox/collab';
+import type { AuthUser } from '../auth';
 import type { ProjectDoc } from '../types';
 import type { CollabStatus } from '../collab';
 import { Icon } from './icons';
@@ -57,6 +58,10 @@ export function TopBar({
   simEngine,
   rlBackend,
   busy,
+  user,
+  onProfile,
+  onChat,
+  unreadCount,
 }: {
   doc: ProjectDoc;
   mode: Mode;
@@ -83,9 +88,19 @@ export function TopBar({
   simEngine: SimEngineClient | null;
   rlBackend?: RlBackendBadge;
   busy: string | null;
+  user?: AuthUser | null;
+  onProfile?: () => void;
+  onChat?: () => void;
+  unreadCount?: number;
 }) {
   const importRef = useRef<HTMLInputElement>(null);
+  const [presenceOpen, setPresenceOpen] = useState(false);
   const totalIssues = errorCount + warningCount;
+  const verified = !!user?.verifiedEmail;
+  const syncLabel = !verified ? 'Local Guest Mode' : collabStatus === 'online' ? 'Synced' : collabStatus === 'connecting' ? 'Syncing…' : 'Offline — changes saved locally';
+  const selfName = user?.email ?? user?.name ?? 'Guest';
+  const selfInitial = selfName.slice(0, 1).toUpperCase();
+  const allOnline = [{ id: 'self', name: selfName, color: '#ff5500', tab: mode.toUpperCase(), self: true }, ...peers.filter((p) => p.id !== 'self')];
 
   return (
     <header className="topbar">
@@ -199,14 +214,57 @@ export function TopBar({
       <div className="topbar-right">
         {!readOnly && (
           <>
-            <span
-              className={`peers-pill ${collabStatus === 'online' ? 'is-online' : ''}`}
-              title={peers.length ? `Online: ${peers.map((p) => p.name).join(', ')}` : collabStatus === 'offline' ? 'Collaboration server offline' : 'Solo session'}
-            >
-              <Icon name="users" size={14} />
-              {collabStatus === 'online' ? peers.length + 1 : 1}
-            </span>
-            <IconButton icon="share" label="Share read-only link" onClick={onShare} />
+            <div className="presence-wrap">
+              <button
+                type="button"
+                className={`peers-pill ${verified && collabStatus === 'online' ? 'is-online' : ''} ${!verified ? 'is-guest' : ''}`}
+                title={syncLabel}
+                onClick={() => setPresenceOpen((v) => !v)}
+                data-testid="collaborator-pill"
+              >
+                <span className="presence-avatars">
+                  {allOnline.slice(0, 3).map((p, i) => (
+                    <span key={p.id} className="presence-avatar" style={{ background: p.color ?? '#64748b', zIndex: 3 - i }}>
+                      {(p.name ?? '?').slice(0, 1).toUpperCase()}
+                    </span>
+                  ))}
+                </span>
+                <span className="presence-count">{verified ? allOnline.length : 1}</span>
+                <span className="presence-sync">{syncLabel}</span>
+              </button>
+              {presenceOpen && (
+                <>
+                  <div className="menu-backdrop" onClick={() => setPresenceOpen(false)} />
+                  <div className="presence-popover" role="dialog" aria-label="Online collaborators">
+                    <div className="presence-pop-head">{verified ? `${allOnline.length} online · ${syncLabel}` : 'Local Guest Mode'}</div>
+                    {allOnline.map((p: any) => (
+                      <div key={p.id} className="presence-row">
+                        <span className="member-avatar" style={{ background: p.color ?? '#64748b' }}>{(p.name ?? '?').slice(0, 1).toUpperCase()}</span>
+                        <span className="presence-row-text">
+                          <b>{p.self ? `${p.name} (you)` : p.email ?? p.name}</b>
+                          <em className="mono">{p.role ?? 'owner'} · {p.tab ?? 'DESIGN'}</em>
+                        </span>
+                        <span className="member-online is-on" />
+                      </div>
+                    ))}
+                    {!verified && (
+                      <div className="presence-guest-note">
+                        <Icon name="info" size={12} /> Sign in with email to invite teammates and sync across computers.
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+            <IconButton icon="share" label="Share & invite collaborators" onClick={onShare} />
+            <button type="button" className="icon-btn chat-top-btn" onClick={onChat} title="Team Chat & Commits" aria-label="Team Chat & Commits">
+              <Icon name="message" size={16} />
+              {!!unreadCount && <span className="unread-badge">{unreadCount > 9 ? '9+' : unreadCount}</span>}
+            </button>
+            <button type="button" className="profile-btn" onClick={onProfile} title={user?.email ?? 'Sign in with email'} aria-label="Account / Sign in">
+              <span className={`profile-avatar ${verified ? 'is-verified' : ''}`}>{verified ? selfInitial : <Icon name="user" size={14} />}</span>
+              <span className="profile-label">{verified ? user?.email?.split('@')[0] : 'Guest'}</span>
+            </button>
             <IconButton icon="users" label="Classroom overview" onClick={onClassroom} />
           </>
         )}

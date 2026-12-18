@@ -17,6 +17,9 @@ import { generateCad } from '@breadbox/cad';
 import { runCoSim } from '@breadbox/physics';
 import { attachCollab } from './collab.js';
 import { attachRlProxy, checkRlBackend } from './rlProxy.js';
+import { registerAuthRoutes, authUserFromRequest, isVerified, parseCookies, SESSION_COOKIE, requireVerified } from './auth.js';
+import { registerSocialRoutes } from './social.js';
+import { addProjectMember, deleteProjectRow, ensureProjectRow, getMemberRole, getProjectMeta, getUserBySession, listProjectsForUser, updateProjectYState } from './db.js';
 import { compileVfsProject } from '../../../backend/compiler/compiler_service.js';
 
 loadEnv();
@@ -81,14 +84,46 @@ let activeCatalog: Catalog = offersSnapshot ? applyOffersSnapshot(curatedCatalog
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
 await app.register(cors, { origin: true });
 
-attachCollab(app, {
+const hub = attachCollab(app, {
+  getProject: (id) => store.projects[id],
+  saveProject: (id, doc) => {
+    store.projects[id] = doc;
+    saveStore();
+    const meta = getProjectMeta(id);
+    if (meta) ensureProjectRow(id, doc.meta.name, meta.owner_id, meta.created_at, doc.meta.updatedAt);
+  },
+  authenticate: (req, projectId) => {
+    const cookies = parseCookies(req.headers.cookie);
+    const token = cookies[SESSION_COOKIE] ?? (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : undefined);
+    const user = getUserBySession(token);
+    if (!user || !isVerified(user)) return null;
+    const role = getMemberRole(projectId, user.id) ?? (getProjectMeta(projectId)?.owner_id === user.id ? 'owner' : null);
+    if (!role) return null;
+    return { user: { id: user.id, email: user.email, name: user.name }, role: role as 'owner' | 'editor' | 'viewer' };
+  },
+  onSaveYState: (projectId, state) => updateProjectYState(projectId, state),
+});
+await attachRlProxy(app);
+registerAuthRoutes(app, {
   getProject: (id) => store.projects[id],
   saveProject: (id, doc) => {
     store.projects[id] = doc;
     saveStore();
   },
+  ensureProjectMeta: (id, name, ownerId) => ensureProjectRow(id, name, ownerId),
+  addProjectMember: (projectId, userId, role) => addProjectMember(projectId, userId, role),
 });
-await attachRlProxy(app);
+registerSocialRoutes(app, {
+  getProject: (id) => store.projects[id],
+  saveProject: (id, doc) => {
+    store.projects[id] = doc;
+    saveStore();
+    const meta = getProjectMeta(id);
+    if (meta) ensureProjectRow(id, doc.meta.name, meta.owner_id, meta.created_at, doc.meta.updatedAt);
+  },
+  hub,
+});
+
 
 app.get('/sourcing/status', async () => ({
   snapshot: offersSnapshot ? { fetchedAt: offersSnapshot.fetchedAt, status: offersSnapshot.status, partsWithOffers: Object.keys(offersSnapshot.offers).length } : null,
@@ -145,17 +180,62 @@ app.get('/templates', async () => ({
   templates: TEMPLATES.map((t) => ({ id: t.id, name: t.meta.name, description: t.meta.description, doc: t })),
 }));
 
-app.get('/projects', async () => ({
-  projects: Object.values(store.projects).map((p) => ({
-    id: p.id,
-    name: p.meta.name,
-    updatedAt: p.meta.updatedAt,
-    rev: p.meta.rev,
-    components: Object.keys(p.components).length,
-  })),
-}));
+function projectRole(req: any, projectId: string): { user: any; role: 'owner' | 'editor' | 'viewer' } | null {
+  const user = authUserFromRequest(req);
+  if (!user || !isVerified(user)) return null;
+  const role = getMemberRole(projectId, user.id) ?? (getProjectMeta(projectId)?.owner_id === user.id ? 'owner' : null);
+  if (!role) return null;
+  return { user, role: role as any };
+}
 
-app.post('/projects', async (req, reply) => {
+function checkProjectAccess(req: any, reply: any, projectId: string, minRole: 'viewer' | 'editor' | 'owner' = 'viewer'): { user: any; role: 'owner' | 'editor' | 'viewer' } | null {
+  const user = authUserFromRequest(req);
+  if (!user) {
+    reply.code(401).send({ error: 'Sign in with a verified email to access cloud projects', code: 'AUTH_REQUIRED' });
+    return null;
+  }
+  if (!isVerified(user)) {
+    reply.code(403).send({ error: 'Verify your email to save and sync projects across devices', code: 'EMAIL_VERIFIED_REQUIRED' });
+    return null;
+  }
+  const role = getMemberRole(projectId, user.id) ?? (getProjectMeta(projectId)?.owner_id === user.id ? 'owner' : null);
+  if (!role) {
+    reply.code(403).send({ error: 'You are not a member of this project', code: 'NOT_A_MEMBER' });
+    return null;
+  }
+  const rank = { viewer: 0, editor: 1, owner: 2 };
+  if (rank[role as keyof typeof rank] < rank[minRole]) {
+    reply.code(403).send({ error: `This action requires ${minRole} permission`, code: 'ROLE_FORBIDDEN' });
+    return null;
+  }
+  return { user, role: role as any };
+}
+
+async function listProjectsHandler(req: any, reply: any) {
+  const user = requireVerified(req, reply);
+  if (!user) return;
+  const rows = listProjectsForUser(user.id);
+  return {
+    projects: rows
+      .map((row: any) => {
+        const p = store.projects[row.id];
+        if (!p) return null;
+        return {
+          id: p.id,
+          name: p.meta.name,
+          updatedAt: p.meta.updatedAt,
+          rev: p.meta.rev,
+          components: Object.keys(p.components).length,
+          role: row.role,
+        };
+      })
+      .filter(Boolean),
+  };
+}
+
+async function createProjectHandler(req: any, reply: any) {
+  const user = requireVerified(req, reply);
+  if (!user) return;
   const body = (req.body ?? {}) as { name?: string; templateId?: string };
   const tpl = TEMPLATES.find((t) => t.id === body.templateId || t.id === `tpl-${body.templateId}`);
   if (body.templateId && !tpl) return reply.code(404).send({ error: `Unknown template "${body.templateId}"` });
@@ -165,7 +245,7 @@ app.post('/projects', async (req, reply) => {
     : {
         schemaVersion: '0.1',
         id: `proj_${randomUUID()}`,
-        meta: { name: body.name ?? 'Untitled project', ownerId: 'local', createdAt: now, updatedAt: now, rev: 0 },
+        meta: { name: body.name ?? 'Untitled project', ownerId: user.id, createdAt: now, updatedAt: now, rev: 0 },
         catalogVersion: CATALOG_VERSION,
         components: {},
         mates: {},
@@ -181,23 +261,29 @@ app.post('/projects', async (req, reply) => {
       };
   doc.id = `proj_${randomUUID()}`;
   doc.meta.name = body.name ?? (tpl ? tpl.meta.name : 'Untitled project');
+  doc.meta.ownerId = user.id;
   doc.meta.createdAt = now;
   doc.meta.updatedAt = now;
   doc.meta.rev = 0;
   store.projects[doc.id] = doc;
   saveStore();
+  ensureProjectRow(doc.id, doc.meta.name, user.id, now, now);
+  addProjectMember(doc.id, user.id, 'owner');
   return reply.code(201).send({ project: doc });
-});
+}
 
-app.get('/projects/:id', async (req, reply) => {
+async function getProjectHandler(req: any, reply: any) {
   const { id } = req.params as { id: string };
+  if (!checkProjectAccess(req, reply, id, 'viewer')) return;
   const doc = store.projects[id];
   if (!doc) return reply.code(404).send({ error: 'Project not found' });
   return { project: doc };
-});
+}
 
-app.put('/projects/:id', async (req, reply) => {
+async function putProjectHandler(req: any, reply: any) {
   const { id } = req.params as { id: string };
+  const access = checkProjectAccess(req, reply, id, 'editor');
+  if (!access) return;
   const body = (req.body ?? {}) as { doc?: ProjectDoc; rev?: number };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
   const existing = store.projects[id];
@@ -212,15 +298,27 @@ app.put('/projects/:id', async (req, reply) => {
   doc.meta.updatedAt = new Date().toISOString();
   store.projects[id] = doc;
   saveStore();
+  ensureProjectRow(id, doc.meta.name, getProjectMeta(id)?.owner_id ?? access.user.id, doc.meta.createdAt, doc.meta.updatedAt);
   return { project: doc };
-});
+}
 
-app.delete('/projects/:id', async (req, reply) => {
+async function deleteProjectHandler(req: any, reply: any) {
   const { id } = req.params as { id: string };
+  const access = checkProjectAccess(req, reply, id, 'owner');
+  if (!access) return;
   delete store.projects[id];
+  deleteProjectRow(id);
   saveStore();
   return { ok: true };
-});
+}
+
+for (const prefix of ['/projects', '/api/projects']) {
+  app.get(prefix, listProjectsHandler);
+  app.post(prefix, createProjectHandler);
+  app.get(`${prefix}/:id`, getProjectHandler);
+  app.put(`${prefix}/:id`, putProjectHandler);
+  app.delete(`${prefix}/:id`, deleteProjectHandler);
+}
 
 app.post('/verify', async (req) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc };

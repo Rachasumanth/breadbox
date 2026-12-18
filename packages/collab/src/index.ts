@@ -9,6 +9,7 @@ export interface CollabMaps {
   mates: Y.Map<Y.Map<any>>;
   firmware: Y.Map<any>;
   files: Y.Map<string>;
+  fileTexts: Y.Map<Y.Text>;
 }
 
 export function getCollabMaps(ydoc: Y.Doc): CollabMaps {
@@ -20,7 +21,22 @@ export function getCollabMaps(ydoc: Y.Doc): CollabMaps {
     mates: ydoc.getMap('mates'),
     firmware: ydoc.getMap('firmware'),
     files: ydoc.getMap('firmwareFiles'),
+    fileTexts: ydoc.getMap('fileTexts'),
   };
+}
+
+function syncFileText(ydoc: Y.Doc, texts: Y.Map<Y.Text>, path: string, content: string): void {
+  let text = texts.get(path);
+  if (!text) {
+    text = new Y.Text();
+    texts.set(path, text);
+  }
+  if (text.toString() !== content) {
+    ydoc.transact(() => {
+      if (text!.length > 0) text!.delete(0, text!.length);
+      if (content.length > 0) text!.insert(0, content);
+    });
+  }
 }
 
 function setIfChanged(map: Y.Map<any>, key: string, value: unknown): boolean {
@@ -95,7 +111,10 @@ export function docToYDoc(doc: ProjectDoc, ydoc: Y.Doc = new Y.Doc()): Y.Doc {
     setIfChanged(m.firmware, 'board', doc.firmware.board);
     setIfChanged(m.firmware, 'entry', doc.firmware.entry);
     setIfChanged(m.firmware, 'libraries', doc.firmware.libraries);
-    for (const [name, src] of Object.entries(doc.firmware.files)) m.files.set(name, src);
+    for (const [name, src] of Object.entries(doc.firmware.files)) {
+      m.files.set(name, src);
+      syncFileText(ydoc, m.fileTexts, name, src);
+    }
   });
   return ydoc;
 }
@@ -218,12 +237,14 @@ export function applyDocDiff(ydoc: Y.Doc, before: ProjectDoc, after: ProjectDoc,
     for (const name of Object.keys(before.firmware.files)) {
       if (!(name in after.firmware.files)) {
         m.files.delete(name);
+        m.fileTexts.delete(name);
         changed = true;
       }
     }
     for (const [name, src] of Object.entries(after.firmware.files)) {
       if (before.firmware.files[name] !== src) {
         m.files.set(name, src);
+        syncFileText(ydoc, m.fileTexts, name, src);
         changed = true;
       }
     }
@@ -292,9 +313,14 @@ export function yDocToDoc(ydoc: Y.Doc, base: ProjectDoc): ProjectDoc {
   });
 
   const files: Record<string, string> = {};
-  m.files.forEach((src, name) => {
-    files[name] = src;
+  m.fileTexts.forEach((text, name) => {
+    files[name] = text.toString();
   });
+  if (Object.keys(files).length === 0) {
+    m.files.forEach((src, name) => {
+      files[name] = src;
+    });
+  }
   const entry = m.firmware.get('entry') ?? base.firmware.entry;
   if (!(entry in files) && Object.keys(files).length === 0) {
     // keep base firmware if the Y.Doc has not been initialized yet
@@ -353,6 +379,13 @@ export function decodeUpdate(b64: string): Uint8Array {
 export interface PeerInfo {
   id: string;
   name: string;
+  email?: string | null;
   color: string;
+  role?: 'owner' | 'editor' | 'viewer';
   selection?: string | null;
+  tab?: string;
+  activeFile?: string;
+  cursor?: { x: number; y: number } | null;
+  typing?: boolean;
+  userId?: string;
 }

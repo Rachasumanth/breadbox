@@ -40,6 +40,8 @@ interface Props {
   fitRequest?: number;
   leftInset?: number;
   rightInset?: number;
+  remoteCursors?: Array<{ id: string; name: string; color: string; x: number; y: number }>;
+  onCursorMove?: (pt: { x: number; y: number } | null) => void;
   onSelectComponent: (id: string | null) => void;
   onSelectNet: (netId: string | null) => void;
   onPinClick: (ref: PinRef, waypoints?: Vec3[]) => void;
@@ -122,6 +124,8 @@ export function Wire2D(props: Props) {
     fitRequest,
     leftInset = 340,
     rightInset = 352,
+    remoteCursors,
+    onCursorMove,
     onSelectComponent,
     onSelectNet,
     onPinClick,
@@ -141,6 +145,7 @@ export function Wire2D(props: Props) {
   const [measurePts, setMeasurePts] = useState<Pt[]>([]);
   const [pulsePin, setPulsePin] = useState<{ componentId: string; pinId: string } | null>(null);
   const [panning, setPanning] = useState(false);
+  const lastCursorSentRef = useRef(0);
   const fittedRef = useRef(false);
 
   const partById = useMemo(() => new Map(catalog.map((p) => [p.id, p])), [catalog]);
@@ -323,6 +328,11 @@ export function Wire2D(props: Props) {
   const onPointerMove = (e: React.PointerEvent) => {
     const w = toWorld(e.clientX, e.clientY);
     setMouseWorld(w);
+    const now = performance.now();
+    if (now - lastCursorSentRef.current > 60) {
+      lastCursorSentRef.current = now;
+      onCursorMove?.({ x: w.x, y: w.y });
+    }
     if (panRef.current) {
       const p = panRef.current;
       setView((v) => ({ ...v, tx: p.tx + (e.clientX - p.startX), ty: p.ty + (e.clientY - p.startY) }));
@@ -511,6 +521,7 @@ export function Wire2D(props: Props) {
         onPointerLeave={() => {
           endPointer();
           setHoverPin(null);
+          onCursorMove?.(null);
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
@@ -707,6 +718,15 @@ export function Wire2D(props: Props) {
               <circle cx={mouseWorld.x} cy={mouseWorld.y} r={4} fill={selectedColor} />
             </g>
           )}
+
+          {/* Live remote collaborator cursors */}
+          {(remoteCursors ?? []).map((c) => (
+            <g key={`cursor-${c.id}`} transform={`translate(${c.x} ${c.y})`} pointerEvents="none" className="w2d-remote-cursor">
+              <path d="M 0 0 L 0 16 L 4.5 12 L 8 19 L 11 17.5 L 7.5 10.5 L 13 10.5 Z" fill={c.color || '#ff5500'} stroke="#fff" strokeWidth={1.2} />
+              <rect x={12} y={10} width={Math.max(46, c.name.length * 6.2 + 14)} height={17} rx={5} fill={c.color || '#ff5500'} />
+              <text x={19} y={22} fontSize={9.5} fontFamily="'JetBrains Mono', monospace" fontWeight={700} fill="#fff">{c.name.slice(0, 14)}</text>
+            </g>
+          ))}
 
           {/* Measure tool */}
           {measurePts.length > 0 && (

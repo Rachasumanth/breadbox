@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { FastifyInstance } from 'fastify';
 import { WebSocketServer, type WebSocket } from 'ws';
+import type { IncomingMessage } from 'node:http';
 import * as Y from 'yjs';
 import { decodeUpdate, docToYDoc, encodeUpdate, yDocToDoc } from '@breadbox/collab';
 import type { ProjectDoc } from '@breadbox/schema';
@@ -8,8 +9,15 @@ import type { ProjectDoc } from '@breadbox/schema';
 export interface PeerInfo {
   id: string;
   name: string;
+  email?: string | null;
   color: string;
+  role?: 'owner' | 'editor' | 'viewer';
   selection?: string | null;
+  tab?: string;
+  activeFile?: string;
+  cursor?: { x: number; y: number } | null;
+  typing?: boolean;
+  userId?: string;
 }
 
 interface Room {
@@ -24,6 +32,9 @@ export interface CollabHubOptions {
   getProject: (projectId: string) => ProjectDoc | undefined;
   saveProject: (projectId: string, doc: ProjectDoc) => void;
   saveDebounceMs?: number;
+  /** Server-side WebSocket auth: verified email + project membership. Return null to reject. */
+  authenticate?: (req: IncomingMessage, projectId: string) => { user?: { id: string; email?: string | null; name?: string | null }; role: 'owner' | 'editor' | 'viewer' } | null;
+  onSaveYState?: (projectId: string, stateBase64: string) => void;
 }
 
 const COLORS = ['#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#a78bfa', '#fb7185', '#22d3ee'];
@@ -44,6 +55,25 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
     return room;
   }
 
+  function saveRoomNow(room: Room) {
+    if (room.saveTimer) {
+      clearTimeout(room.saveTimer);
+      room.saveTimer = undefined;
+    }
+    room.dirty = false;
+    const base = opts.getProject(room.projectId);
+    if (!base) return;
+    try {
+      opts.onSaveYState?.(room.projectId, encodeUpdate(Y.encodeStateAsUpdate(room.ydoc)));
+    } catch {
+      /* ignore */
+    }
+    const doc = yDocToDoc(room.ydoc, base);
+    doc.meta.rev = (base.meta.rev ?? 0) + 1;
+    doc.meta.updatedAt = new Date().toISOString();
+    opts.saveProject(room.projectId, doc);
+  }
+
   function broadcast(room: Room, msg: unknown, except?: WebSocket) {
     const data = JSON.stringify(msg);
     for (const ws of room.clients.keys()) {
@@ -61,14 +91,7 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
     if (room.saveTimer) clearTimeout(room.saveTimer);
     room.saveTimer = setTimeout(() => {
       room.saveTimer = undefined;
-      if (!room.dirty) return;
-      room.dirty = false;
-      const base = opts.getProject(room.projectId);
-      if (!base) return;
-      const doc = yDocToDoc(room.ydoc, base);
-      doc.meta.rev = (base.meta.rev ?? 0) + 1;
-      doc.meta.updatedAt = new Date().toISOString();
-      opts.saveProject(room.projectId, doc);
+      if (room.dirty) saveRoomNow(room);
     }, saveDebounceMs);
   }
 
@@ -78,20 +101,33 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
       const m = /^\/collab\/([^/]+)$/.exec(url.pathname);
       if (!m) return;
       const projectId = decodeURIComponent(m[1]);
+      let auth: { user?: { id: string; email?: string | null; name?: string | null }; role: 'owner' | 'editor' | 'viewer' } | null = null;
+      if (opts.authenticate) {
+        auth = opts.authenticate(req, projectId);
+        if (!auth) {
+          socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+          socket.destroy();
+          return;
+        }
+      }
       wss.handleUpgrade(req, socket, head, (ws) => {
-        handleConnection(ws, projectId);
+        handleConnection(ws, projectId, auth ?? { role: 'owner' });
       });
     } catch {
       socket.destroy();
     }
   });
 
-  function handleConnection(ws: WebSocket, projectId: string) {
+  function handleConnection(ws: WebSocket, projectId: string, auth: { user?: { id: string; email?: string | null; name?: string | null }; role: 'owner' | 'editor' | 'viewer' }) {
     const room = getRoom(projectId);
     const peer: PeerInfo = {
       id: Math.random().toString(36).slice(2, 10),
-      name: 'Student',
+      name: auth.user?.name ?? auth.user?.email?.split('@')[0] ?? 'Student',
+      email: auth.user?.email ?? null,
+      userId: auth.user?.id,
+      role: auth.role,
       color: COLORS[room.clients.size % COLORS.length],
+      tab: 'design',
     };
     room.clients.set(ws, peer);
 
@@ -115,6 +151,7 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
         return;
       }
       if (msg.type === 'update' && typeof msg.update === 'string') {
+        if (auth.role === 'viewer') return; // server-side read-only enforcement
         try {
           const bytes = decodeUpdate(msg.update);
           Y.applyUpdate(room.ydoc, bytes, ws);
@@ -123,10 +160,16 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
         } catch {
           /* ignore malformed update */
         }
+      } else if (msg.type === 'awareness' && typeof msg.update === 'string') {
+        broadcast(room, { type: 'awareness', update: msg.update }, ws);
       } else if (msg.type === 'presence') {
         if (typeof msg.name === 'string' && msg.name.trim()) peer.name = msg.name.trim().slice(0, 32);
         if (typeof msg.color === 'string') peer.color = msg.color.slice(0, 16);
         if (msg.selection === null || typeof msg.selection === 'string') peer.selection = msg.selection;
+        if (typeof msg.tab === 'string') peer.tab = msg.tab.slice(0, 16);
+        if (typeof msg.activeFile === 'string') peer.activeFile = msg.activeFile.slice(0, 160);
+        if (msg.cursor === null || (msg.cursor && typeof msg.cursor.x === 'number' && typeof msg.cursor.y === 'number')) peer.cursor = msg.cursor;
+        if (typeof msg.typing === 'boolean') peer.typing = msg.typing;
         broadcastPresence(room);
       }
     });
@@ -137,16 +180,7 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
       if (room.clients.size === 0 && room.saveTimer) {
         clearTimeout(room.saveTimer);
         room.saveTimer = undefined;
-        if (room.dirty) {
-          room.dirty = false;
-          const base = opts.getProject(room.projectId);
-          if (base) {
-            const doc = yDocToDoc(room.ydoc, base);
-            doc.meta.rev = (base.meta.rev ?? 0) + 1;
-            doc.meta.updatedAt = new Date().toISOString();
-            opts.saveProject(room.projectId, doc);
-          }
-        }
+        if (room.dirty) saveRoomNow(room);
       }
     });
     ws.on('error', () => {
@@ -157,8 +191,38 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
   return {
     rooms,
     wss,
+    flush: (projectId: string) => {
+      const room = rooms.get(projectId);
+      if (room && (room.dirty || room.saveTimer)) saveRoomNow(room);
+    },
+    broadcastEvent: (projectId: string, event: unknown) => {
+      const room = rooms.get(projectId);
+      if (room) broadcast(room, event);
+    },
+    applyDoc: (projectId: string, doc: ProjectDoc) => {
+      const room = getRoom(projectId);
+      const fresh = new Y.Doc();
+      docToYDoc(doc, fresh);
+      room.ydoc.destroy();
+      room.ydoc = fresh;
+      room.dirty = false;
+      if (room.saveTimer) {
+        clearTimeout(room.saveTimer);
+        room.saveTimer = undefined;
+      }
+      opts.onSaveYState?.(projectId, encodeUpdate(Y.encodeStateAsUpdate(fresh)));
+      broadcast(room, { type: 'replace', projectId, doc });
+    },
+    onlineUserIds: (projectId: string): string[] => {
+      const room = rooms.get(projectId);
+      if (!room) return [];
+      return [...room.clients.values()].map((p) => p.userId).filter(Boolean) as string[];
+    },
     close: () => {
-      for (const room of rooms.values()) if (room.saveTimer) clearTimeout(room.saveTimer);
+      for (const room of rooms.values()) {
+        if (room.dirty) saveRoomNow(room);
+        else if (room.saveTimer) clearTimeout(room.saveTimer);
+      }
       wss.close();
     },
   };

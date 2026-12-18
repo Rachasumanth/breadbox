@@ -3,6 +3,8 @@ import * as monaco from 'monaco-editor/editor/editor.api';
 import 'monaco-editor/languages/definitions/cpp/register';
 import 'monaco-editor/languages/definitions/python/register';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
+import { MonacoBinding } from 'y-monaco';
+import * as Y from 'yjs';
 
 // Configure the Monaco web worker once (bundled locally — no CDN required).
 if (typeof self !== 'undefined') {
@@ -32,6 +34,7 @@ export interface MonacoEditorProps {
   onToggleBreakpoint?: (line: number) => void;
   revealLine?: number | null;
   activeLine?: number | null;
+  collab?: { ydoc: any; awareness: any } | null;
 }
 
 export function MonacoEditor({
@@ -47,6 +50,7 @@ export function MonacoEditor({
   onToggleBreakpoint,
   revealLine,
   activeLine,
+  collab,
 }: MonacoEditorProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -62,6 +66,10 @@ export function MonacoEditor({
   onToggleBpRef.current = onToggleBreakpoint;
   const bpDecoRef = useRef<string[]>([]);
   const lineDecoRef = useRef<string[]>([]);
+  const bindingRef = useRef<MonacoBinding | null>(null);
+  const boundPathRef = useRef<string | null>(null);
+  const filePathRef = useRef(filePath);
+  filePathRef.current = filePath;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -92,6 +100,8 @@ export function MonacoEditor({
 
     const sub = editor.onDidChangeModelContent(() => {
       if (suppressRef.current) return;
+      // While bound to a shared Y.Text, collaboration sync is the source of truth for the doc.
+      if (bindingRef.current && boundPathRef.current === filePathRef.current) return;
       onChangeRef.current(editor.getValue());
     });
     const cur = editor.onDidChangeCursorPosition((e) => {
@@ -121,11 +131,53 @@ export function MonacoEditor({
     monaco.editor.setModelLanguage(model, language === 'cpp' ? 'cpp' : language === 'python' ? 'python' : 'plaintext');
   }, [language]);
 
+  // Optional y-monaco binding for live multiplayer editing with remote carets.
+  useEffect(() => {
+    const editor = editorRef.current;
+    const model = modelRef.current;
+    if (!editor || !model || !collab || !filePath) {
+      bindingRef.current?.destroy();
+      bindingRef.current = null;
+      boundPathRef.current = null;
+      return;
+    }
+    bindingRef.current?.destroy();
+    bindingRef.current = null;
+    boundPathRef.current = null;
+    try {
+      const texts = collab.ydoc.getMap('fileTexts');
+      let ytext = texts.get(filePath);
+      if (!ytext) {
+        ytext = new Y.Text();
+        const cur = model.getValue();
+        if (cur) ytext.insert(0, cur);
+        collab.ydoc.transact(() => texts.set(filePath, ytext));
+      }
+      if (ytext.toString() !== model.getValue() && ytext.length === 0 && model.getValue()) {
+        ytext.insert(0, model.getValue());
+      }
+      suppressRef.current = true;
+      const binding = new MonacoBinding(ytext, model, new Set([editor]), collab.awareness);
+      suppressRef.current = false;
+      bindingRef.current = binding;
+      boundPathRef.current = filePath;
+    } catch {
+      /* binding is best-effort */
+    }
+    return () => {
+      bindingRef.current?.destroy();
+      bindingRef.current = null;
+      boundPathRef.current = null;
+    };
+  }, [collab?.ydoc, collab?.awareness, filePath]);
+
   // Sync external value changes (e.g. accepting an AI diff or file switch).
   useEffect(() => {
     const editor = editorRef.current;
     const model = modelRef.current;
     if (!editor || !model) return;
+    // While y-monaco is bound to the same file, the shared Y.Text is the source of truth.
+    if (bindingRef.current && boundPathRef.current === filePath) return;
     if (model.getValue() !== value) {
       suppressRef.current = true;
       const pos = editor.getPosition();

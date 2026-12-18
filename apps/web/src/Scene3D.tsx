@@ -230,6 +230,7 @@ interface Props {
   frameRequest?: number;
   onTransform?: (id: string, patch: { position?: Vec3; rotation?: [number, number, number, number] }) => void;
   onRequestFrame?: () => void;
+  remoteEditors?: Array<{ id: string; name: string; color: string; selection?: string | null }>;
 }
 
 interface SceneHandles {
@@ -241,6 +242,7 @@ interface SceneHandles {
   selection: THREE.Group;
   cadGroup: THREE.Group;
   gizmoGroup: THREE.Group;
+  remoteGroup: THREE.Group;
   materials: Map<string, THREE.MeshStandardMaterial[]>;
   pinDots: Map<string, THREE.Mesh>;
   compGroups: Map<string, THREE.Group>;
@@ -270,6 +272,7 @@ export function Scene3D({
   frameRequest,
   onTransform,
   onRequestFrame,
+  remoteEditors,
 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
@@ -361,11 +364,13 @@ export function Scene3D({
     const cadGroup = new THREE.Group();
     const gizmoGroup = new THREE.Group();
     const measureGroup = new THREE.Group();
+    const remoteGroup = new THREE.Group();
     scene.add(dynamic);
     scene.add(selection);
     scene.add(cadGroup);
     scene.add(gizmoGroup);
     scene.add(measureGroup);
+    scene.add(remoteGroup);
 
     const handles: SceneHandles = {
       scene,
@@ -376,6 +381,7 @@ export function Scene3D({
       selection,
       cadGroup,
       gizmoGroup,
+      remoteGroup,
       materials: new Map(),
       pinDots: new Map(),
       compGroups: new Map(),
@@ -957,6 +963,37 @@ export function Scene3D({
       h.gizmoGroup.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({ color: 0x5c5c57 })));
     }
   }, [doc, catalog, selectedId, activeTool, ghost]);
+
+  // ── Remote collaborator selection highlights ("Editing: Priya") ───────────
+  const remoteKey = (remoteEditors ?? []).map((p) => `${p.id}:${p.selection ?? ''}`).join('|');
+  useEffect(() => {
+    const h = handlesRef.current;
+    if (!h) return;
+    h.remoteGroup.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const mat = (mesh as any).material as THREE.Material | undefined;
+      if (mat) mat.dispose();
+    });
+    h.remoteGroup.clear();
+    for (const peer of remoteEditors ?? []) {
+      if (!peer.selection) continue;
+      const group = h.compGroups.get(peer.selection);
+      if (!group) continue;
+      const box = new THREE.Box3().setFromObject(group);
+      if (box.isEmpty()) continue;
+      const helper = new THREE.Box3Helper(box, new THREE.Color(peer.color || '#2563eb'));
+      (helper.material as any).transparent = true;
+      (helper.material as any).opacity = 0.75;
+      h.remoteGroup.add(helper);
+      const tag = makeLabelSprite(`Editing: ${peer.name}`);
+      const center = box.getCenter(new THREE.Vector3());
+      tag.position.set(center.x, box.max.y + 1.3, center.z);
+      tag.scale.set(4.4, 1.1, 1);
+      h.remoteGroup.add(tag);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [remoteKey, doc]);
 
   // ── Camera view commands (ViewCube) ────────────────────────────────────────
   useEffect(() => {

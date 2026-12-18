@@ -72,6 +72,8 @@ interface Props {
   onRunInSim: () => void;
   onToast: (msg: string) => void;
   onDocChange: (fn: (d: ProjectDoc) => ProjectDoc, opts?: { history?: boolean }) => void;
+  collab?: { ydoc: any; awareness: any } | null;
+  onPresenceFile?: (path: string) => void;
 }
 
 type LeftTab = 'explorer' | 'libraries' | 'boards';
@@ -92,7 +94,7 @@ interface Stage extends VibecodeResult {
 const EXECUTABLE_RE = /^\s*(?!\/\/|\/\*|\*|#include|#define|#ifndef|#endif|#pragma|$)/;
 
 export function CodeIDE(props: Props) {
-  const { doc, catalog, readOnly, compileRes, busy, flashStatus, proposal, agentLog, agentBusy, agentError, previewProposal, previewing, sceneDoc, simEngine, debugSession, onSetDebugSession, onCompile, onFlash, onDownload, onOpenExport, onAskAi, onAcceptProposal, onRejectProposal, onPreviewProposal, onRunInSim, onToast, onDocChange } = props;
+  const { doc, catalog, readOnly, compileRes, busy, flashStatus, proposal, agentLog, agentBusy, agentError, previewProposal, previewing, sceneDoc, simEngine, debugSession, onSetDebugSession, onCompile, onFlash, onDownload, onOpenExport, onAskAi, onAcceptProposal, onRejectProposal, onPreviewProposal, onRunInSim, onToast, onDocChange, collab, onPresenceFile } = props;
 
   const boards = useMemo(() => listBoardInstances(doc, catalog), [doc, catalog]);
   const fallbackActive = useMemo(() => activeBoardInstance(doc, catalog), [doc, catalog]);
@@ -131,6 +133,17 @@ export function CodeIDE(props: Props) {
   const uploadRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  // Open a file when another tab/drawer requests it (e.g. Team Chat #file chip jump).
+  useEffect(() => {
+    const onOpenFile = (e: Event) => {
+      const path = (e as CustomEvent).detail?.path as string | undefined;
+      if (path && doc.firmware.files?.[path]) openFile(path);
+    };
+    window.addEventListener('breadbox-open-file', onOpenFile);
+    return () => window.removeEventListener('breadbox-open-file', onOpenFile);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.firmware.files]);
+
   // ── Ensure VFS + pins headers on entering CODE mode and when wiring changes ──
   const wiringSig = JSON.stringify(doc.nets);
   const boardSig = Object.keys(doc.components)
@@ -168,6 +181,11 @@ export function CodeIDE(props: Props) {
   }, [files, active.id]);
 
   const activeContent = files[activePath] ?? '';
+  const onPresenceFileRef = useRef(onPresenceFile);
+  onPresenceFileRef.current = onPresenceFile;
+  useEffect(() => {
+    onPresenceFileRef.current?.(activePath);
+  }, [activePath]);
   const activeLanguage: 'cpp' | 'python' | 'json' = activePath.endsWith('.json') ? 'json' : languageOfPath(activePath) === 'python' ? 'python' : 'cpp';
 
   // ── Diagnostics: compile + pin drift + code/wire sync ──────────────────────
@@ -959,6 +977,7 @@ export function CodeIDE(props: Props) {
             onToggleBreakpoint={toggleBreakpoint}
             revealLine={revealLine}
             activeLine={debugLine}
+            collab={collab && activeLanguage !== 'json' ? collab : null}
           />
         )}
       </div>

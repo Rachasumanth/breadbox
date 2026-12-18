@@ -65,6 +65,12 @@ import {
 } from './design/utils';
 import { ExportKit, type CadItemState, type ExportTab } from './ui/ExportKit';
 import { Welcome, type RecentProject } from './ui/Welcome';
+import { authApi, isAuthGateError, localProjectDelete, setClientGuestMode, type AuthUser } from './auth';
+import { AuthModal } from './ui/AuthModal';
+import { ShareModal } from './ui/ShareModal';
+import { TeamChatDrawer, type CollabEventItem } from './ui/TeamChatDrawer';
+import { JoinPage } from './ui/JoinPage';
+import { listMembers } from './api';
 import { MobileApp, type MobileTab } from './ui/Mobile';
 import { Icon } from './ui/icons';
 import { Kbd } from './ui/controls';
@@ -165,6 +171,22 @@ export default function App() {
   const [viewCommand, setViewCommand] = useState<{ view: ViewCubeView; nonce: number } | null>(null);
   const [frameRequest, setFrameRequest] = useState(0);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authReason, setAuthReason] = useState('Sign in with your email to sync projects and collaborate.');
+  const [shareOpen, setShareOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
+  const [collabEvents, setCollabEvents] = useState<CollabEventItem[]>([]);
+  const [myRole, setMyRole] = useState<'owner' | 'editor' | 'viewer'>('owner');
+  const [joinToken, setJoinToken] = useState<string | null>(() => {
+    const m = /^\/join\/([^/]+)/.exec(window.location.pathname);
+    return m ? decodeURIComponent(m[1]) : null;
+  });
+  const pendingActionRef = useRef<null | (() => void)>(null);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
   const [mobileTab, setMobileTab] = useState<MobileTab>('workspace');
   const [dragGhost, setDragGhost] = useState<{ part: Part; x: number; y: number; over: boolean } | null>(null);
 
@@ -238,7 +260,7 @@ export default function App() {
   const roverTemplate = useMemo(() => templates.find((t) => t.id === 'tpl-obstacle-rover')?.doc ?? null, [templates]);
   const engine: 'local' | 'cloud' = mode === 'simulate' || agentBusy || !!busy ? 'cloud' : 'local';
   // RL Studio controller: backend health, active job stream, reconnect + submit actions
-  const rl = useRlStudio();
+  const rl = useRlStudio({ canSyncJobs: !!user?.verifiedEmail });
   const rlBackend = rlBackendBadge(rl);
 
   // ── Recent projects (with fault counts) ────────────────────────────────────
@@ -267,10 +289,23 @@ export default function App() {
     (async () => {
       try {
         const shareMatch = /^\/share\/([^/]+)/.exec(window.location.pathname);
-        const [h, c, t] = await Promise.all([getHealth(), getCatalog(), getTemplates()]);
+        const [h, c, t, me] = await Promise.all([getHealth(), getCatalog(), getTemplates(), authApi.me().catch(() => ({ user: null as AuthUser | null }))]);
         setHealth(h);
         setCatalog(c.parts);
         setTemplates(t.templates);
+        if (me.user) {
+          setUser(me.user);
+          setClientGuestMode(!me.user.verifiedEmail);
+        } else {
+          try {
+            const g = await authApi.guest();
+            setUser(g.user);
+            setClientGuestMode(true);
+          } catch {
+            setClientGuestMode(true);
+            /* guest local mode still works without a server session */
+          }
+        }
         if (shareMatch) {
           const token = decodeURIComponent(shareMatch[1]);
           const shared = await getShare(token);
@@ -295,10 +330,15 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Yjs real-time collaboration (one room per project) ────────────────────
+  // ── Yjs real-time collaboration (one room per project; verified members only) ──
   useEffect(() => {
-    if (!doc || readOnly) return;
+    if (!doc || readOnly || !user?.verifiedEmail) {
+      setCollabStatus('off');
+      setPeers([]);
+      return;
+    }
     const projectId = doc.id;
+    localStorage.setItem('breadbox-name', user.name ?? user.email ?? 'Student');
     const client = new CollabClient(projectId, doc, {
       onDoc: (remote) => {
         applyingRemoteRef.current = true;
@@ -311,26 +351,56 @@ export default function App() {
         setTimeout(() => (applyingRemoteRef.current = false), 0);
       },
       onPeers: (p) => setPeers(p),
-      onStatus: (st) => setCollabStatus(st),
+      onStatus: (st) => {
+        setCollabStatus(st);
+        if (st === 'online') client.setPresence({ tab: modeRef.current.toUpperCase() });
+      },
+      onEvent: (ev) => {
+        setCollabEvents((prev) => [...prev.slice(-120), { seq: Date.now() + Math.random(), event: ev }]);
+        if (!chatOpenRef.current && (ev.type === 'chat' || ev.type === 'commit')) setChatUnread((n) => n + 1);
+      },
     });
     collabRef.current = client;
     return () => {
       client.close();
       collabRef.current = null;
       setPeers([]);
+      setCollabStatus('off');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc?.id, readOnly]);
+  }, [doc?.id, readOnly, user?.id, user?.verifiedEmail]);
 
-  useEffect(() => {
-    if (!doc || readOnly || applyingRemoteRef.current) return;
-    collabRef.current?.pushDoc(doc);
-  }, [doc, readOnly]);
+
 
   useEffect(() => {
     if (readOnly) return;
     collabRef.current?.setSelection(selectedId);
   }, [selectedId, readOnly]);
+
+  useEffect(() => {
+    collabRef.current?.setPresence({ tab: mode.toUpperCase() });
+  }, [mode]);
+
+  useEffect(() => {
+    if (!doc || !user?.verifiedEmail) {
+      setMyRole('owner');
+      return;
+    }
+    let alive = true;
+    listMembers(doc.id)
+      .then((res) => {
+        if (!alive) return;
+        const me = res.members.find((m) => m.userId === user.id);
+        if (me) setMyRole(me.role);
+        else if (doc.meta.ownerId === user.id) setMyRole('owner');
+      })
+      .catch(() => {
+        if (alive && doc.meta.ownerId === user.id) setMyRole('owner');
+      });
+    return () => {
+      alive = false;
+    };
+  }, [doc?.id, user?.id, user?.verifiedEmail, doc?.meta.ownerId]);
 
   // ── Verify + BOM on doc change (debounced) ────────────────────────────────
   useEffect(() => {
@@ -402,6 +472,7 @@ export default function App() {
   const warningCount = verifyRes?.warnings ?? 0;
   const faultComponents = useMemo(() => diagnosticComponentIds(verifyRes?.diagnostics ?? []), [verifyRes]);
   const previewing = !!(proposal && previewProposal);
+  const viewerReadOnly = myRole === 'viewer' && !!user?.verifiedEmail && !readOnly;
   const visibleDoc = useMemo(() => {
     if (!doc || hiddenIds.size === 0) return doc;
     const d = structuredClone(doc);
@@ -429,25 +500,36 @@ export default function App() {
     setHistTick((t) => t + 1);
   };
   const updateDoc = (fn: (d: ProjectDoc) => ProjectDoc) => {
-    if (readOnly) return;
+    if (readOnly || viewerReadOnly) return;
+    const cur = docRef.current;
+    if (!cur) return;
     pushHistory();
-    setDoc((prev) => (prev ? fn(structuredClone(prev)) : prev));
+    const next = fn(structuredClone(cur));
+    setDoc(next);
+    collabRef.current?.pushDoc(next);
   };
   const updateDocSilent = (fn: (d: ProjectDoc) => ProjectDoc) => {
-    if (readOnly) return;
-    setDoc((prev) => (prev ? fn(structuredClone(prev)) : prev));
+    if (readOnly || viewerReadOnly) return;
+    const cur = docRef.current;
+    if (!cur) return;
+    const next = fn(structuredClone(cur));
+    setDoc(next);
+    collabRef.current?.pushDoc(next);
   };
   const replaceDocWithHistory = (next: ProjectDoc) => {
     pushHistory();
     lastSavedRef.current = JSON.stringify(next);
     setDoc(next);
+    collabRef.current?.pushDoc(next);
   };
   const undo = () => {
     const prev = historyRef.current.pop();
     const cur = docRef.current;
     if (!prev || !cur) return;
     futureRef.current.push(JSON.stringify(cur));
-    setDoc(JSON.parse(prev));
+    const restored = JSON.parse(prev);
+    setDoc(restored);
+    collabRef.current?.pushDoc(restored);
     setSelectedId(null);
     setPendingPin(null);
     setHistTick((t) => t + 1);
@@ -457,7 +539,9 @@ export default function App() {
     const cur = docRef.current;
     if (!next || !cur) return;
     historyRef.current.push(JSON.stringify(cur));
-    setDoc(JSON.parse(next));
+    const restored = JSON.parse(next);
+    setDoc(restored);
+    collabRef.current?.pushDoc(restored);
     setSelectedId(null);
     setPendingPin(null);
     setHistTick((t) => t + 1);
@@ -657,7 +741,7 @@ export default function App() {
 
   // ── Part / component actions ───────────────────────────────────────────────
   const addPart = (partId: string) => {
-    if (!doc || readOnly) return;
+    if (!doc || readOnly || viewerReadOnly) return;
     const id = nextComponentId(doc, partId);
     const position = nextFreePosition(doc, catalog, partId);
     updateDoc((d) => {
@@ -674,7 +758,7 @@ export default function App() {
   };
 
   const handlePinAction = (ref: PinRef, waypoints?: Vec3[]) => {
-    if (!doc || readOnly) return;
+    if (!doc || readOnly || viewerReadOnly) return;
     if (!pendingPin) {
       setPendingPin(ref);
       return;
@@ -698,7 +782,7 @@ export default function App() {
   };
 
   const deleteSelected = () => {
-    if (!doc || readOnly) return;
+    if (!doc || readOnly || viewerReadOnly) return;
     if (selectedCadKind && !selectedId) {
       deleteCadPart(selectedCadKind);
       return;
@@ -822,6 +906,7 @@ export default function App() {
     const { doc: next, newIds } = duplicateComponents(doc, catalog, selectionIds);
     pushHistory();
     setDoc(next);
+    collabRef.current?.pushDoc(next);
     if (newIds[0]) setSelectedId(newIds[0]);
     setExtraSelectedIds(new Set(newIds.slice(1)));
     toast(`Duplicated ${newIds.length} component${newIds.length === 1 ? '' : 's'} (Ctrl+D).`);
@@ -913,6 +998,7 @@ export default function App() {
     }
     pushHistory();
     setDoc(d);
+    collabRef.current?.pushDoc(d);
     toast(`Auto-wired ${count} pin${count === 1 ? '' : 's'} to ${shortPartName(boardPart)}.`);
   };
 
@@ -1239,6 +1325,7 @@ export default function App() {
         workDoc = structuredClone(workDoc);
         for (const c of Object.values(workDoc.components)) if (!c.locked) c.transform.position[2] = Math.max(c.transform.position[2], t);
         setDoc(workDoc);
+        collabRef.current?.pushDoc(workDoc);
       }
     }
     try {
@@ -1465,24 +1552,65 @@ export default function App() {
     }
   };
 
-  const shareProjectAction = async () => {
-    if (!doc) return;
-    setShareBusy(true);
-    try {
-      const res = await shareProject(doc.id);
-      const url = `${window.location.origin}${res.path}`;
-      setShareLink(url);
+  const requireVerified = (reason: string, action: () => void): boolean => {
+    if (user?.verifiedEmail) {
+      action();
+      return true;
+    }
+    setAuthReason(reason);
+    pendingActionRef.current = action;
+    setAuthOpen(true);
+    return false;
+  };
+
+  const handleVerified = async (u: AuthUser, migratedProjectId?: string) => {
+    setUser(u);
+    setClientGuestMode(!u.verifiedEmail);
+    setAuthOpen(false);
+    localStorage.setItem('breadbox-name', u.name ?? u.email ?? 'Student');
+    if (migratedProjectId && docRef.current) {
+      const cur = docRef.current;
+      updateDocSilent((d) => {
+        d.meta.ownerId = u.id;
+        return d;
+      });
+      lastSavedRef.current = '';
       try {
-        await navigator.clipboard.writeText(url);
-        toast('Read-only share link copied to clipboard.');
+        await localProjectDelete(cur.id);
       } catch {
-        toast('Share link created.');
+        /* ignore */
       }
-    } catch (e) {
-      setError((e as Error).message);
-      toast('Share failed: ' + (e as Error).message);
-    } finally {
-      setShareBusy(false);
+      try {
+        await saveProject(cur.id, { ...cur, meta: { ...cur.meta, ownerId: u.id } });
+      } catch {
+        /* autosave will retry */
+      }
+    }
+    refreshRecent();
+    toast(`Signed in as ${u.email}`);
+    const action = pendingActionRef.current;
+    pendingActionRef.current = null;
+    if (action) setTimeout(action, 120);
+  };
+
+  const shareProjectAction = () => {
+    if (!doc) return;
+    requireVerified('Verify your email to share an invite link and keep your rover synced across devices', () => setShareOpen(true));
+  };
+
+  const openChatDrawer = () => {
+    requireVerified('Verify your email to chat with your team, create commit snapshots and restore checkpoints', () => {
+      setChatOpen(true);
+      setChatUnread(0);
+    });
+  };
+
+  const openProfile = () => {
+    if (user?.verifiedEmail) setAccountOpen(true);
+    else {
+      setAuthReason('Sign in with your email to sync projects across computers, collaborate live and run backend RL training.');
+      pendingActionRef.current = null;
+      setAuthOpen(true);
     }
   };
 
@@ -1540,7 +1668,10 @@ export default function App() {
       const cur = docRef.current;
       if (cur) {
         const { doc: migrated, changed } = ensureLayouts(cur, catalog);
-        if (changed) setDoc(migrated);
+        if (changed) {
+          setDoc(migrated);
+          collabRef.current?.pushDoc(migrated);
+        }
       }
     }
     if (m === 'simulate') {
@@ -1549,6 +1680,7 @@ export default function App() {
         const synced = syncLegacyEntryFromVfs(cur, catalog);
         if (JSON.stringify(synced.firmware.files) !== JSON.stringify(cur.firmware.files) || synced.firmware.entry !== cur.firmware.entry) {
           setDoc(synced);
+          collabRef.current?.pushDoc(synced);
         }
       }
       setRightTab('agent');
@@ -1654,6 +1786,9 @@ export default function App() {
         setShareLink(null);
         setShowDiagnostics(false);
         setExtraSelectedIds(new Set());
+        setAuthOpen(false);
+        setShareOpen(false);
+        setAccountOpen(false);
         return;
       }
       if (typing) return;
@@ -1722,6 +1857,32 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, leftOpen, rightOpen, selectedId, activeTool, doc, readOnly]);
+
+  // ── Join invite page (/join/<token>) ───────────────────────────────────────
+  if (loaded && joinToken) {
+    return (
+      <div className="app-root">
+        <JoinPage
+          token={joinToken}
+          user={user}
+          onJoined={(project, _projectId, joinedUser) => {
+            setUser(joinedUser);
+            setClientGuestMode(false);
+            window.history.replaceState({}, '', '/');
+            setJoinToken(null);
+            openLoadedDoc(project);
+            refreshRecent();
+            toast(`Joined “${project.meta.name}” via invite link.`);
+          }}
+          onGoHome={() => {
+            window.history.replaceState({}, '', '/');
+            setJoinToken(null);
+            refreshRecent();
+          }}
+        />
+      </div>
+    );
+  }
 
   // ── Render helpers ─────────────────────────────────────────────────────────
   if (!loaded) {
@@ -1995,7 +2156,7 @@ export default function App() {
             onAddPart={addPart}
             onDragPartStart={onDragPartStart}
             onGenerateStl={() => openExportKit('stl')}
-            readOnly={readOnly}
+            readOnly={readOnly || viewerReadOnly}
             selectedId={selectedId}
             onSelect={handleSceneSelect}
             hiddenIds={hiddenIds}
@@ -2032,7 +2193,7 @@ export default function App() {
           onAddPart={addPart}
           onDragPartStart={onDragPartStart}
           onGenerateStl={() => openExportKit('stl')}
-          readOnly={readOnly}
+          readOnly={readOnly || viewerReadOnly}
           selectedId={selectedId}
           onSelect={handleSceneSelect}
           hiddenIds={hiddenIds}
@@ -2091,7 +2252,7 @@ export default function App() {
         doc={doc}
         catalog={catalog}
         selectedId={selectedId}
-        readOnly={readOnly}
+        readOnly={readOnly || viewerReadOnly}
         onMove={moveSelected}
         onDelete={deleteSelected}
         onAutoWire={autoWireSelected}
@@ -2147,6 +2308,10 @@ export default function App() {
         simEngine={simEngine}
         rlBackend={rlBackend}
         busy={busy}
+        user={user}
+        onProfile={openProfile}
+        onChat={openChatDrawer}
+        unreadCount={chatUnread}
       />
 
       {error && (
@@ -2163,7 +2328,7 @@ export default function App() {
         <CodeIDE
           doc={doc}
           catalog={catalog}
-          readOnly={readOnly}
+          readOnly={readOnly || viewerReadOnly}
           compileRes={compileRes}
           busy={busy}
           flashStatus={flashStatus}
@@ -2194,6 +2359,8 @@ export default function App() {
             if (opts?.history === false) updateDocSilent(fn);
             else updateDoc(fn);
           }}
+          collab={collabStatus === 'online' && collabRef.current ? { ydoc: collabRef.current.getYDoc(), awareness: collabRef.current.getAwareness() } : null}
+          onPresenceFile={(path) => collabRef.current?.setPresence({ activeFile: path })}
         />
       ) : (
         <div
@@ -2212,7 +2379,7 @@ export default function App() {
               <Wire2D
                 doc={sceneDoc}
                 catalog={catalog}
-                readOnly={readOnly || previewing}
+                readOnly={readOnly || viewerReadOnly || previewing}
                 selectedId={previewing ? null : selectedId}
                 selectedNetId={selectedNetId}
                 pendingPin={previewing || readOnly ? null : pendingPin}
@@ -2239,6 +2406,8 @@ export default function App() {
                 onCommitDoc={(fn) => updateDoc(fn)}
                 onCancelPending={() => setPendingPin(null)}
                 onToast={toast}
+                remoteCursors={peers.filter((p) => p.cursor && p.userId !== user?.id).map((p) => ({ id: p.id, name: p.name, color: p.color, x: p.cursor!.x, y: p.cursor!.y }))}
+                onCursorMove={(pt) => collabRef.current?.setCursor(pt)}
               />
             ) : (
               <Scene3D
@@ -2251,7 +2420,7 @@ export default function App() {
                   if (!previewing && !readOnly) handlePinAction(ref);
                 }}
                 ghost={previewing}
-                readOnly={readOnly || previewing}
+                readOnly={readOnly || viewerReadOnly || previewing}
                 activeTool={activeTool}
                 snapOn={snapOn}
                 layers={layers}
@@ -2261,6 +2430,7 @@ export default function App() {
                 frameRequest={frameRequest}
                 onTransform={handleSceneTransform}
                 onRequestFrame={() => setFrameRequest((n) => n + 1)}
+                remoteEditors={peers.filter((p) => p.selection && p.userId !== user?.id).map((p) => ({ id: p.id, name: p.name, color: p.color, selection: p.selection }))}
               />
             )}
           </div>
@@ -2426,6 +2596,11 @@ export default function App() {
                 cameraMode={cameraMode}
                 onCameraMode={setCameraMode}
                 onToast={toast}
+                verified={!!user?.verifiedEmail}
+                onRequireAuth={(reason) => {
+                  requireVerified(reason, () => {});
+                  return !!user?.verifiedEmail;
+                }}
               />
               <TelemetryDrawer
                 open={telemetryOpen}
@@ -2608,6 +2783,86 @@ export default function App() {
               </div>
             </div>
           </div>
+        )}
+        <AuthModal
+          open={authOpen}
+          reason={authReason}
+          migrateProject={doc && !readOnly && !shareToken ? doc : undefined}
+          onClose={() => { setAuthOpen(false); pendingActionRef.current = null; }}
+          onVerified={(u, migratedId) => void handleVerified(u, migratedId)}
+        />
+        {shareOpen && doc && user?.verifiedEmail && (
+          <ShareModal doc={doc} user={user} onClose={() => setShareOpen(false)} onToast={toast} />
+        )}
+        {accountOpen && user?.verifiedEmail && (
+          <div className="modal-backdrop" onClick={() => setAccountOpen(false)}>
+            <div className="modal modal-sm account-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <b>Account</b>
+                <button type="button" className="mini-icon" onClick={() => setAccountOpen(false)} aria-label="Close"><Icon name="x" size={16} /></button>
+              </div>
+              <div className="account-info">
+                <span className="profile-avatar is-verified">{user.name?.slice(0, 1).toUpperCase() ?? 'U'}</span>
+                <div>
+                  <b>{user.email}</b>
+                  <span className="pill is-ok">Email verified</span>
+                  <div className="muted small">Cloud sync + multiplayer + team chat/commits + RL Studio enabled.</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-outline full-btn"
+                onClick={async () => {
+                  try {
+                    await authApi.logout();
+                  } catch {
+                    /* ignore */
+                  }
+                  collabRef.current?.close();
+                  collabRef.current = null;
+                  setUser({ id: 'local', email: null, name: 'Guest', verifiedEmail: false, isAnonymous: true, createdAt: new Date().toISOString() });
+                  setClientGuestMode(true);
+                  setAccountOpen(false);
+                  setChatOpen(false);
+                  toast('Signed out — local guest mode active.');
+                }}
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        )}
+        {chatOpen && doc && user?.verifiedEmail && (
+          <TeamChatDrawer
+            open={chatOpen}
+            doc={doc}
+            user={user}
+            role={myRole}
+            peers={peers}
+            events={collabEvents}
+            onClose={() => setChatOpen(false)}
+            onJump={(target) => {
+              if (target.kind === 'component') {
+                setSelectedId(target.id);
+                changeMode('design');
+              } else if (target.kind === 'net') {
+                setSelectedNetId(target.id);
+                changeMode('wire');
+              } else if (target.kind === 'file') {
+                changeMode('code');
+                window.setTimeout(() => window.dispatchEvent(new CustomEvent('breadbox-open-file', { detail: { path: target.id } })), 180);
+              } else if (target.kind === 'rl') {
+                changeMode('simulate');
+                setSimSubMode('rl');
+              }
+            }}
+            onRestored={(project) => {
+              replaceDocWithHistory(project);
+              lastSavedRef.current = JSON.stringify(project);
+            }}
+            onToast={toast}
+            onTyping={(typing) => collabRef.current?.setPresence({ typing })}
+          />
         )}
         {shareLink && (
           <div className="modal-backdrop" onClick={() => setShareLink(null)}>

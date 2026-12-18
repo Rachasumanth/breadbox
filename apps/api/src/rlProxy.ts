@@ -3,6 +3,8 @@ import type { FastifyInstance } from 'fastify';
 import http from 'node:http';
 import https from 'node:https';
 import { WebSocket, WebSocketServer } from 'ws';
+import { authUserFromRequest, isVerified, parseCookies, SESSION_COOKIE } from './auth.js';
+import { getUserBySession } from './db.js';
 
 export function rlEngineUrl(): string {
   return (process.env.RL_ENGINE_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '');
@@ -49,6 +51,12 @@ export async function attachRlProxy(app: FastifyInstance, opts: { target?: strin
       const status = await checkRlBackend(target, 400);
       if (status.connected) return reply.code(200).send(status.info ?? { ok: true });
       return reply.code(200).send({ ok: false, connected: false, status: 'offline', backend: target });
+    }
+    // Backend VM RL jobs require a verified email account (Guest mode is blocked server-side).
+    if (path.startsWith('/api/rl/jobs')) {
+      const user = authUserFromRequest(req);
+      if (!user) return reply.code(401).send({ error: 'Sign in with a verified email to run RL Studio jobs', code: 'AUTH_REQUIRED' });
+      if (!isVerified(user)) return reply.code(403).send({ error: 'Verify your email to launch, monitor and persist backend VM RL training jobs', code: 'EMAIL_VERIFIED_REQUIRED' });
     }
     const headers: Record<string, any> = { ...req.headers, host: targetUrl.host };
     delete headers['content-length'];
@@ -112,6 +120,16 @@ export async function attachRlProxy(app: FastifyInstance, opts: { target?: strin
     try {
       const url = req.url ?? '';
       if (!url.startsWith('/api/rl/')) return;
+      if (url.startsWith('/api/rl/jobs')) {
+        const cookies = parseCookies(req.headers.cookie);
+        const token = cookies[SESSION_COOKIE] ?? (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : undefined);
+        const user = getUserBySession(token);
+        if (!user || !isVerified(user)) {
+          socket.write(`HTTP/1.1 ${user ? '403 Forbidden' : '401 Unauthorized'}\r\nConnection: close\r\n\r\n`);
+          socket.destroy();
+          return;
+        }
+      }
       wss.handleUpgrade(req, socket, head, (client) => {
         const wsTarget = target.replace(/^http/, 'ws') + url;
         let upstream: WebSocket;
