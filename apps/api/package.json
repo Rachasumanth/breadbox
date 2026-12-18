@@ -9,14 +9,22 @@
   },
   "dependencies": {
     "@breadbox/agent-service": "*",
+    "@breadbox/artifacts": "*",
+    "@breadbox/cad": "*",
     "@breadbox/catalog": "*",
+    "@breadbox/collab": "*",
+    "@breadbox/projects": "*",
     "@breadbox/schema": "*",
     "@breadbox/sim": "*",
+    "@breadbox/sourcing": "*",
     "@breadbox/tool-registry": "*",
     "@breadbox/verifiers": "*",
     "@fastify/cors": "^10.0.0",
     "@fastify/static": "^11.0.0",
     "fastify": "^5.0.0",
-    "@breadbox/projects": "*"
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
   }
 }

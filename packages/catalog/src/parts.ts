@@ -111,6 +111,91 @@ const nanoRules: BoardRules = {
   ],
 };
 
+
+function makeEsp32DevkitV1(): ComponentPackage {
+  const esp32Rules: BoardRules = {
+    boardId: 'esp32-devkit-v1',
+    mcu: 'ESP32-WROOM-32',
+    logicVoltage: 3.3,
+    brownoutV: 2.43,
+    digitalPins: ['GPIO0', 'GPIO2', 'GPIO4', 'GPIO5', 'GPIO6', 'GPIO7', 'GPIO8', 'GPIO9', 'GPIO10', 'GPIO11', 'GPIO12', 'GPIO13', 'GPIO14', 'GPIO15', 'GPIO16', 'GPIO17', 'GPIO18', 'GPIO19', 'GPIO21', 'GPIO22', 'GPIO23', 'GPIO25', 'GPIO26', 'GPIO27', 'GPIO32', 'GPIO33', 'GPIO34', 'GPIO35', 'GPIO36', 'GPIO39', 'TX0', 'RX0'],
+    pwmPins: ['GPIO2', 'GPIO4', 'GPIO5', 'GPIO12', 'GPIO13', 'GPIO14', 'GPIO15', 'GPIO16', 'GPIO17', 'GPIO18', 'GPIO19', 'GPIO21', 'GPIO22', 'GPIO23', 'GPIO25', 'GPIO26', 'GPIO27', 'GPIO32', 'GPIO33'],
+    analogPins: ['GPIO32', 'GPIO33', 'GPIO34', 'GPIO35', 'GPIO36', 'GPIO39', 'GPIO0', 'GPIO2', 'GPIO4', 'GPIO12', 'GPIO13', 'GPIO14', 'GPIO15', 'GPIO25', 'GPIO26', 'GPIO27'],
+    i2c: { sda: 'GPIO21', scl: 'GPIO22' },
+    spi: { mosi: 'GPIO23', miso: 'GPIO19', sck: 'GPIO18', ss: 'GPIO5' },
+    uart: { tx: 'TX0', rx: 'RX0' },
+    interruptPins: ['GPIO2', 'GPIO4', 'GPIO5', 'GPIO12', 'GPIO13', 'GPIO14', 'GPIO15', 'GPIO16', 'GPIO17', 'GPIO18', 'GPIO19', 'GPIO21', 'GPIO22', 'GPIO23', 'GPIO25', 'GPIO26', 'GPIO27', 'GPIO32', 'GPIO33', 'GPIO34', 'GPIO35', 'GPIO36', 'GPIO39'],
+    pinCurrentRecommendedMa: 12,
+    pinCurrentAbsoluteMa: 40,
+    chipTotalMa: 200,
+    strappingPins: ['GPIO0', 'GPIO2', 'GPIO4', 'GPIO5', 'GPIO12', 'GPIO15'],
+    inputOnlyPins: ['GPIO34', 'GPIO35', 'GPIO36', 'GPIO39'],
+    flashPins: ['GPIO6', 'GPIO7', 'GPIO8', 'GPIO9', 'GPIO10', 'GPIO11'],
+    adc2Pins: ['GPIO0', 'GPIO2', 'GPIO4', 'GPIO12', 'GPIO13', 'GPIO14', 'GPIO15', 'GPIO25', 'GPIO26', 'GPIO27'],
+    rails: [
+      { id: '3V3', source: 'usb_or_vin_regulator', maxMa: 600, minV: 3.0, note: '3.3 V rail from the onboard regulator (USB or VIN)' },
+      { id: 'VIN', source: 'external', minV: 5, maxV: 12, note: '5 V USB or 5–12 V external supply' },
+    ],
+  };
+
+  const leftPins = ['3V3', 'GND1', 'GPIO15', 'GPIO2', 'GPIO4', 'GPIO16', 'GPIO17', 'GPIO5', 'GPIO18', 'GPIO19', 'GPIO21', 'RX0', 'TX0', 'GPIO22', 'GPIO23', 'GND2'];
+  const rightPins = ['VIN', 'GPIO13', 'GPIO12', 'GPIO14', 'GPIO27', 'GPIO26', 'GPIO25', 'GPIO33', 'GPIO32', 'GPIO35', 'GPIO34', 'GPIO39', 'GPIO36', 'GPIO0', 'GPIO6', 'GPIO7', 'GPIO8', 'GPIO9', 'GPIO10', 'GPIO11'];
+  const pins: Pin[] = [];
+  const strapping = new Set(esp32Rules.strappingPins ?? []);
+  const inputOnly = new Set(esp32Rules.inputOnlyPins ?? []);
+  const flash = new Set(esp32Rules.flashPins ?? []);
+  const adc2 = new Set(esp32Rules.adc2Pins ?? []);
+  const adc1 = new Set(['GPIO32', 'GPIO33', 'GPIO34', 'GPIO35', 'GPIO36', 'GPIO39']);
+
+  const mk = (id: string, x: number, y: number): Pin => {
+    if (id === '3V3') return pin(id, 'power', 'power', { pos: V(x, y, 2), voltageDomain: 3.3, rail: '3V3' });
+    if (id === 'VIN') return pin(id, 'power', 'power', { pos: V(x, y, 2), voltageDomain: 5, rail: 'VIN' });
+    if (id.startsWith('GND')) return pin(id, 'ground', 'power', { pos: V(x, y, 2), voltageDomain: 0 });
+    const isUart = id === 'TX0' || id === 'RX0';
+    const caps = ['digital'];
+    if (esp32Rules.pwmPins.includes(id)) caps.push('pwm');
+    if (esp32Rules.analogPins.includes(id)) caps.push('adc');
+    let reservedReason: string | undefined;
+    if (isUart) reservedReason = 'UART0 — used by USB serial (upload/serial monitor)';
+    else if (flash.has(id)) reservedReason = 'SPI flash bus — do not connect anything';
+    else if (inputOnly.has(id)) reservedReason = 'Input-only pin — no output, no internal pull-up';
+    else if (strapping.has(id)) reservedReason = 'Boot strapping pin — sampled at reset';
+    return pin(id, id.startsWith('GPIO') && inputOnly.has(id) ? 'adc' : 'gpio', inputOnly.has(id) ? 'in' : 'io', {
+      pos: V(x, y, 2),
+      capabilities: caps,
+      voltageDomain: 3.3,
+      fiveVoltTolerant: false,
+      maxCurrentMa: inputOnly.has(id) ? undefined : 12,
+      ...(reservedReason ? { reservedReason } : {}),
+      ...(adc2.has(id) ? {} : {}),
+    });
+  };
+
+  leftPins.forEach((id, i) => pins.push(mk(id, -24, 26 - i * 3.4)));
+  rightPins.forEach((id, i) => pins.push(mk(id, 24, 26 - i * 2.8)));
+
+  return {
+    schemaVersion: '0.1',
+    id: 'esp32-devkit-v1',
+    name: 'ESP32 DevKit V1 (30-pin)',
+    category: 'board',
+    shape: { kind: 'box', size: [55, 28, 13], color: '#1f2937' },
+    mechanical: { bbox: [55, 28, 13], massGrams: 10, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    electrical: { pins, boardRules: esp32Rules, typicalCurrentMa: 80 },
+    behavioral: { kind: 'mcu_board', params: { idleMa: 80, burstMa: 400, clockHz: 240000000, flashBytes: 4194304, wifi: true } },
+    sourcing: {
+      mpn: 'ESP32-DEVKIT-V1',
+      datasheetUrl: 'https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32_datasheet_en.pdf',
+      offers: [offer('robocraze', 'RC-ESP32-DEVKIT', 'esp32 devkit v1', 349), offer('zbotic', 'ZB-ESP32-DEVKIT', 'esp32 devkit v1', 329)],
+      kitTags: ['esp32', 'weather-station', 'iot'],
+    },
+    education: {
+      summary: 'ESP32-WROOM-32 dev board: 3.3 V logic, Wi-Fi + Bluetooth, 240 MHz dual-core. Use 3.3 V levels only; GPIO34–39 are input-only and ADC2 pins cannot be read while Wi-Fi is active.',
+      commonMistakes: ['Pulling GPIO12 high at boot (flash voltage 1.8 V → boot loop)', 'Using GPIO34–39 as outputs', 'Powering 5 V sensors from 3V3', 'Using ADC2 pins with Wi-Fi'],
+    },
+  };
+}
+
 export const PARTS: ComponentPackage[] = [
   // ───────────────────────────── Boards ─────────────────────────────
   {
@@ -188,6 +273,8 @@ export const PARTS: ComponentPackage[] = [
     },
     education: { summary: 'Compact ATmega328P board; A6/A7 are analog-only. Same 5 V logic as the Uno.' },
   },
+
+  makeEsp32DevkitV1(),
 
   // ───────────────────────────── Actuators / drivers ─────────────────────────────
   {
@@ -442,7 +529,7 @@ export const PARTS: ComponentPackage[] = [
     mechanical: { bbox: [15, 12, 6], massGrams: 2, frames: [] },
     electrical: {
       pins: [
-        pin('VCC', 'power', 'power', { pos: V(-5, 6, 0), voltageDomain: 5, rail: '5V' }),
+        pin('VCC', 'power', 'power', { pos: V(-5, 6, 0), voltageDomain: 3.3, fiveVoltTolerant: true, rail: '5V' }),
         pin('DATA', 'gpio', 'io', { pos: V(0, 6, 0), voltageDomain: 5 }),
         pin('GND', 'ground', 'power', { pos: V(5, 6, 0), voltageDomain: 0 }),
       ],
@@ -464,7 +551,7 @@ export const PARTS: ComponentPackage[] = [
     mechanical: { bbox: [15, 12, 6], massGrams: 2, frames: [] },
     electrical: {
       pins: [
-        pin('VCC', 'power', 'power', { pos: V(-5, 6, 0), voltageDomain: 5, rail: '5V' }),
+        pin('VCC', 'power', 'power', { pos: V(-5, 6, 0), voltageDomain: 3.3, fiveVoltTolerant: true, rail: '5V' }),
         pin('DATA', 'gpio', 'io', { pos: V(0, 6, 0), voltageDomain: 5 }),
         pin('GND', 'ground', 'power', { pos: V(5, 6, 0), voltageDomain: 0 }),
       ],
@@ -556,7 +643,7 @@ export const PARTS: ComponentPackage[] = [
     electrical: {
       pins: [
         pin('GND', 'ground', 'power', { pos: V(-9, 14, 0), voltageDomain: 0 }),
-        pin('VCC', 'power', 'power', { pos: V(-3, 14, 0), voltageDomain: 5, rail: '5V' }),
+        pin('VCC', 'power', 'power', { pos: V(-3, 14, 0), voltageDomain: 3.3, fiveVoltTolerant: true, rail: '5V' }),
         pin('SCL', 'i2c_scl', 'in', { pos: V(3, 14, 0), voltageDomain: 5 }),
         pin('SDA', 'i2c_sda', 'io', { pos: V(9, 14, 0), voltageDomain: 5 }),
       ],

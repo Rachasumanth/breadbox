@@ -6,6 +6,13 @@ import {
   createProject,
   getBom,
   getCatalog,
+  getGuide,
+  generateCad,
+  getShare,
+  shareProject,
+  getClassroom,
+  getComments,
+  addComment,
   getHealth,
   getProject,
   getProjects,
@@ -14,13 +21,19 @@ import {
   runAgent,
   saveProject,
   simulate,
+  syncSourcing,
   verify,
 } from './api';
 import { Scene3D } from './Scene3D';
+import { downloadBase64, downloadText, flashHexViaWebSerial } from './serial';
+import { CollabClient, type CollabStatus } from './collab';
+import { connectHil, type HilConnection } from './hil';
+import { instrumentFirmware } from '@breadbox/telemetry';
+import type { PeerInfo } from '@breadbox/collab';
 import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, VerifyResponse } from './types';
 import { connectPins, disconnectPin, nextComponentId, nextFreePosition, removeComponent, type PinRef } from './wiring';
 
-type Tab = 'checks' | 'firmware' | 'sim' | 'bom' | 'agent';
+type Tab = 'checks' | 'firmware' | 'sim' | 'bom' | 'cad' | 'agent';
 
 const CATEGORIES = ['all', 'board', 'sensor', 'actuator', 'driver', 'display', 'power', 'passive', 'mechanical'];
 
@@ -34,6 +47,9 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('checks');
   const [verifyRes, setVerifyRes] = useState<VerifyResponse | null>(null);
   const [bom, setBom] = useState<{ items: BomItem[]; totalInr: number } | null>(null);
+  const [pricing, setPricing] = useState<{ source: string; fetchedAt?: string; status?: Array<{ vendor: string; ok: boolean; matched: number; error?: string }> } | null>(null);
+  const [sourcingBusy, setSourcingBusy] = useState(false);
+  const [sourcingMsg, setSourcingMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty'>('saved');
@@ -49,18 +65,58 @@ export default function App() {
   const [agentPrompt, setAgentPrompt] = useState('');
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [agentLog, setAgentLog] = useState<string | null>(null);
+  const [previewProposal, setPreviewProposal] = useState(true);
+  const [guideBusy, setGuideBusy] = useState(false);
+  const [flashStatus, setFlashStatus] = useState<string | null>(null);
+  const [cadKind, setCadKind] = useState<'enclosure' | 'plate'>('enclosure');
+  const [cadWallMm, setCadWallMm] = useState(2.4);
+  const [cadThicknessMm, setCadThicknessMm] = useState(3);
+  const [cadMarginMm, setCadMarginMm] = useState(8);
+  const [cadRes, setCadRes] = useState<any>(null);
+  const [cadBusy, setCadBusy] = useState(false);
+  const [showCadPreview, setShowCadPreview] = useState(true);
+  const [hilStatus, setHilStatus] = useState<string>('not connected');
+  const [hilFrame, setHilFrame] = useState<any>(null);
+  const hilConnRef = useRef<HilConnection | null>(null);
+  const [readOnly, setReadOnly] = useState(false);
+  const [shareToken, setShareToken] = useState<string | null>(null);
+  const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [collabStatus, setCollabStatus] = useState<CollabStatus>('off');
+  const [shareLink, setShareLink] = useState<string | null>(null);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [showClassroom, setShowClassroom] = useState(false);
+  const [classroom, setClassroom] = useState<Awaited<ReturnType<typeof getClassroom>> | null>(null);
+  const [classroomError, setClassroomError] = useState<string | null>(null);
+  const [commentsFor, setCommentsFor] = useState<string | null>(null);
+  const [comments, setComments] = useState<Array<{ id: string; author: string; text: string; createdAt: string }>>([]);
+  const [commentText, setCommentText] = useState('');
+  const [commentAuthor, setCommentAuthor] = useState(localStorage.getItem('breadbox-name') || 'Student');
 
   const lastSavedRef = useRef<string>('');
   const savingRef = useRef(false);
+  const collabRef = useRef<CollabClient | null>(null);
+  const applyingRemoteRef = useRef(false);
 
-  // ── Initial load ──────────────────────────────────────────────────────────
+  // ── Initial load (normal workspace or read-only share link) ───────────────
   useEffect(() => {
     (async () => {
       try {
-        const [h, c, t, p] = await Promise.all([getHealth(), getCatalog(), getTemplates(), getProjects()]);
+        const shareMatch = /^\/share\/([^/]+)/.exec(window.location.pathname);
+        const [h, c, t] = await Promise.all([getHealth(), getCatalog(), getTemplates()]);
         setHealth(h);
         setCatalog(c.parts);
         setTemplates(t.templates);
+        if (shareMatch) {
+          const token = decodeURIComponent(shareMatch[1]);
+          const shared = await getShare(token);
+          setReadOnly(true);
+          setShareToken(token);
+          setComments(shared.comments);
+          lastSavedRef.current = JSON.stringify(shared.project);
+          setDoc(shared.project);
+          return;
+        }
+        const p = await getProjects();
         let loaded: ProjectDoc;
         if (p.projects.length > 0) {
           loaded = (await getProject(p.projects[0].id)).project;
@@ -75,19 +131,62 @@ export default function App() {
     })();
   }, []);
 
+  // ── Yjs real-time collaboration (one room per project) ────────────────────
+  useEffect(() => {
+    if (!doc || readOnly) return;
+    const projectId = doc.id;
+    const client = new CollabClient(projectId, doc, {
+      onDoc: (remote) => {
+        applyingRemoteRef.current = true;
+        setDoc((prev) => {
+          if (!prev || prev.id !== remote.id) return prev;
+          const merged = { ...remote, meta: { ...remote.meta, rev: prev.meta.rev, createdAt: prev.meta.createdAt, ownerId: prev.meta.ownerId } };
+          lastSavedRef.current = JSON.stringify(merged);
+          return merged;
+        });
+        setTimeout(() => (applyingRemoteRef.current = false), 0);
+      },
+      onPeers: (p) => setPeers(p),
+      onStatus: (st) => setCollabStatus(st),
+    });
+    collabRef.current = client;
+    return () => {
+      client.close();
+      collabRef.current = null;
+      setPeers([]);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.id, readOnly]);
+
+  // Push local edits to the shared Y.Doc
+  useEffect(() => {
+    if (!doc || readOnly || applyingRemoteRef.current) return;
+    collabRef.current?.pushDoc(doc);
+  }, [doc, readOnly]);
+
+  // Broadcast selection presence
+  useEffect(() => {
+    if (readOnly) return;
+    collabRef.current?.setSelection(selectedId);
+  }, [selectedId, readOnly]);
+
   // ── Verify + BOM on doc change (debounced) ────────────────────────────────
   useEffect(() => {
     if (!doc) return;
     const t = setTimeout(() => {
       verify(doc).then(setVerifyRes).catch(() => {});
-      getBom(doc).then((r) => r.ok && setBom(r.data)).catch(() => {});
+      getBom(doc).then((r) => { if (r.ok) { setBom(r.data); setPricing(r.pricing ?? null); } }).catch(() => {});
     }, 250);
     return () => clearTimeout(t);
   }, [doc]);
 
-  // ── Autosave ──────────────────────────────────────────────────────────────
+  // ── Autosave (REST fallback; collaboration server persists when connected) ─
   useEffect(() => {
-    if (!doc) return;
+    if (!doc || readOnly) return;
+    if (collabRef.current) {
+      setSaveState('saved');
+      return;
+    }
     const snapshot = JSON.stringify(doc);
     if (snapshot === lastSavedRef.current) return;
     setSaveState('dirty');
@@ -109,7 +208,7 @@ export default function App() {
       }
     }, 800);
     return () => clearTimeout(t);
-  }, [doc]);
+  }, [doc, readOnly]);
 
   // ── Escape cancels pending wiring ─────────────────────────────────────────
   useEffect(() => {
@@ -121,6 +220,7 @@ export default function App() {
   }, []);
 
   const updateDoc = (fn: (d: ProjectDoc) => ProjectDoc) => {
+    if (readOnly) return;
     setDoc((prev) => (prev ? fn(structuredClone(prev)) : prev));
   };
 
@@ -300,6 +400,187 @@ export default function App() {
     setProposal(null);
   };
 
+
+
+
+  const addTelemetryToFirmware = () => {
+    updateDoc((d) => {
+      d.firmware.files = instrumentFirmware(d.firmware.files, d.firmware.entry);
+      return d;
+    });
+    setFlashStatus('HIL telemetry helper added — Serial switched to 115200 baud. Compile, flash, then connect in the Simulate tab.');
+  };
+
+  const hilConnectAction = async () => {
+    if (hilConnRef.current) {
+      hilConnRef.current.close();
+      hilConnRef.current = null;
+      setHilStatus('disconnected');
+      return;
+    }
+    try {
+      const conn = await connectHil(
+        (_ev, latest) => {
+          if (latest) setHilFrame(latest);
+        },
+        (st) => setHilStatus(st),
+      );
+      hilConnRef.current = conn;
+    } catch (e) {
+      setHilStatus(`error: ${(e as Error).message}`);
+    }
+  };
+
+  const shareProjectAction = async () => {
+    if (!doc) return;
+    setShareBusy(true);
+    try {
+      const res = await shareProject(doc.id);
+      const url = `${window.location.origin}${res.path}`;
+      setShareLink(url);
+      try {
+        await navigator.clipboard.writeText(url);
+      } catch {
+        /* clipboard may be unavailable */
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const openClassroom = async () => {
+    setShowClassroom(true);
+    setClassroomError(null);
+    try {
+      setClassroom(await getClassroom());
+    } catch (e) {
+      setClassroomError((e as Error).message);
+    }
+  };
+
+  const openProjectFromClassroom = async (id: string) => {
+    try {
+      const res = await getProject(id);
+      collabRef.current?.close();
+      collabRef.current = null;
+      lastSavedRef.current = JSON.stringify(res.project);
+      setDoc(res.project);
+      setSelectedId(null);
+      setProposal(null);
+      setShowClassroom(false);
+    } catch (e) {
+      setClassroomError((e as Error).message);
+    }
+  };
+
+  const loadComments = async (projectId: string) => {
+    setCommentsFor(projectId);
+    try {
+      const res = await getComments(projectId);
+      setComments(res.comments);
+    } catch {
+      setComments([]);
+    }
+  };
+
+  const submitComment = async () => {
+    const pid = commentsFor;
+    if (!pid || !commentText.trim()) return;
+    try {
+      const res = await addComment(pid, { author: commentAuthor.trim() || 'Student', text: commentText.trim() });
+      setComments((c) => [...c, res.comment]);
+      setCommentText('');
+      if (classroom) {
+        setClassroom({ ...classroom, projects: classroom.projects.map((p) => (p.id === pid ? { ...p, comments: p.comments + 1 } : p)) });
+      }
+    } catch (e) {
+      setClassroomError((e as Error).message);
+    }
+  };
+
+  const downloadGuideFile = async () => {
+    if (!doc) return;
+    setGuideBusy(true);
+    try {
+      const g = await getGuide(doc);
+      const base = doc.meta.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+      downloadText(`${base}-guide.md`, g.markdown, 'text/markdown');
+      downloadText(`${base}-wiring.csv`, g.wiringCsv, 'text/csv');
+      downloadText(`${base}-bom.csv`, g.bomCsv, 'text/csv');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGuideBusy(false);
+    }
+  };
+
+  const downloadHex = () => {
+    if (!doc || !compileRes?.hexBase64) return;
+    downloadText(doc.firmware.entry.replace(/\.ino$/i, '') + '.hex', atob(compileRes.hexBase64), 'text/plain');
+  };
+
+  const flashFirmware = async () => {
+    if (!doc) return;
+    setFlashStatus('Compiling…');
+    try {
+      let res = compileRes;
+      if (!res?.success || !res.hexBase64) {
+        res = await compile(doc);
+        setCompileRes(res);
+      }
+      if (!res.success || !res.hexBase64) {
+        setFlashStatus('Compile failed — fix the errors first.');
+        return;
+      }
+      const hexText = atob(res.hexBase64);
+      const result = await flashHexViaWebSerial(hexText, (p) => setFlashStatus(`Flashing page ${p.pagesWritten}/${p.pagesTotal}…`));
+      setFlashStatus(`✓ Flashed ${result.pagesWritten} pages (${result.bytesWritten} bytes)${result.signature ? ` · signature ${result.signature}` : ''}`);
+    } catch (e) {
+      setFlashStatus(`Flash failed: ${(e as Error).message}`);
+    }
+  };
+
+
+
+  const syncSourcingAction = async () => {
+    setSourcingBusy(true);
+    setSourcingMsg('Contacting Robocraze and Zbotic…');
+    try {
+      const res = await syncSourcing();
+      const parts = res.status.map((s) => `${s.vendor}: ${s.ok ? `${s.matched} matched` : `unavailable (${s.error})`}`).join(' · ');
+      setSourcingMsg(res.applied ? `Updated ${res.partsWithOffers} parts · ${parts}` : `No live prices fetched — ${parts}. Using curated prices.`);
+      if (doc) {
+        const r = await getBom(doc);
+        if (r.ok) {
+          setBom(r.data);
+          setPricing(r.pricing ?? null);
+        }
+      }
+    } catch (e) {
+      setSourcingMsg(`Sync failed: ${(e as Error).message}`);
+    } finally {
+      setSourcingBusy(false);
+    }
+  };
+
+  const runCadAction = async () => {
+    if (!doc) return;
+    setCadBusy(true);
+    setError(null);
+    try {
+      const options: Record<string, number> = cadKind === 'enclosure' ? { wallMm: cadWallMm, marginMm: cadMarginMm, clearanceMm: 0.3 } : { thicknessMm: cadThicknessMm, marginMm: cadMarginMm };
+      const res = await generateCad(doc, cadKind, options);
+      setCadRes(res);
+      if (!res.ok) setError(res.error ?? 'CAD generation failed');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setCadBusy(false);
+    }
+  };
+
   if (!doc) {
     return (
       <div className="loading">
@@ -310,6 +591,8 @@ export default function App() {
   }
 
   const firmwareText = doc.firmware.files[doc.firmware.entry] ?? '';
+  const previewing = !!(proposal && previewProposal);
+  const sceneDoc = previewing ? proposal!.stagedDoc : doc;
 
   return (
     <div className="app">
@@ -325,17 +608,34 @@ export default function App() {
             value={doc.meta.name}
             onChange={(e) => updateDoc((d) => ((d.meta.name = e.target.value), d))}
             aria-label="Project name"
+            readOnly={readOnly}
           />
-          <select className="tpl-select" value="" onChange={(e) => newFromTemplate(e.target.value)} aria-label="New from template">
-            <option value="">＋ New from template…</option>
-            {templates.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </select>
+          {!readOnly && (
+            <select className="tpl-select" value="" onChange={(e) => newFromTemplate(e.target.value)} aria-label="New from template">
+              <option value="">＋ New from template…</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {readOnly && <span className="pill">read-only share link</span>}
         </div>
         <div className="topbar-right">
+          {!readOnly && (
+            <>
+              <span className={`pill ${collabStatus === 'online' ? 'ok' : collabStatus === 'offline' ? 'bad' : ''}`} title={peers.map((p) => p.name).join(', ')}>
+                {collabStatus === 'online' ? `● ${peers.length} online` : collabStatus === 'offline' ? '○ offline' : collabStatus === 'connecting' ? '… connecting' : '○ solo'}
+              </span>
+              <button className="btn tiny" onClick={shareProjectAction} disabled={shareBusy}>
+                {shareBusy ? '…' : '🔗 Share'}
+              </button>
+              <button className="btn tiny" onClick={openClassroom}>
+                🏫 Classroom
+              </button>
+            </>
+          )}
           <span className={`pill ${health?.fireworks?.configured ? 'ok' : 'bad'}`} title="AI backend (Fireworks)">
             AI · {health?.fireworks?.configured ? String(health.fireworks.model).split('/').pop() : 'not configured'}
           </span>
@@ -351,8 +651,9 @@ export default function App() {
         </div>
       )}
 
-      <div className="layout">
+      <div className={`layout ${readOnly ? 'readonly' : ''}`}>
         {/* ── Catalog ─────────────────────────────────────────────────────── */}
+        {!readOnly && (
         <aside className="catalog-panel">
           <div className="panel-title">
             Parts <span className="muted">{filteredParts.length}</span>
@@ -384,21 +685,34 @@ export default function App() {
             })}
           </div>
         </aside>
+        )}
 
         {/* ── 3D Canvas ───────────────────────────────────────────────────── */}
         <main className="canvas-area">
           <div className="canvas-wrap">
             <Scene3D
-              doc={doc}
+              doc={sceneDoc}
               catalog={catalog}
-              selectedId={selectedId}
-              onSelect={(id) => setSelectedId(id)}
-              pendingPin={pendingPin}
+              selectedId={previewing ? null : selectedId}
+              onSelect={(id) => {
+                if (!previewing) setSelectedId(id);
+              }}
+              pendingPin={previewing || readOnly ? null : pendingPin}
+              onPinClick={(ref) => {
+                if (!previewing && !readOnly) handlePinAction(ref);
+              }}
+              ghost={previewing}
+              previewStlBase64={!previewing && showCadPreview && cadRes?.ok ? cadRes.stlBase64 : null}
             />
-            <div className="canvas-hint">click a part to select · drag to orbit · scroll to zoom</div>
-            {pendingPin && (
+            <div className="canvas-hint">click a part to select · click pins to wire · drag to orbit · scroll to zoom</div>
+            {pendingPin && !previewing && (
               <div className="pending-banner">
-                Wiring from <b>{pendingPin.componentId}.{pendingPin.pinId}</b> — select another part and click a pin's <b>Connect</b> button (Esc to cancel)
+                Wiring from <b>{pendingPin.componentId}.{pendingPin.pinId}</b> — click another pin in 3D or its <b>Connect</b> button (Esc to cancel)
+              </div>
+            )}
+            {previewing && (
+              <div className="pending-banner ghost-banner">
+                👻 Previewing AI proposal — staged changes shown in green, not applied yet
               </div>
             )}
             <div className="canvas-stats">
@@ -427,9 +741,11 @@ export default function App() {
                       {selectedComp.id} · {selectedPart.id}
                     </div>
                   </div>
-                  <button className="btn danger small-btn" onClick={deleteSelected}>
-                    Delete
-                  </button>
+                  {!readOnly && (
+                    <button className="btn danger small-btn" onClick={deleteSelected}>
+                      Delete
+                    </button>
+                  )}
                 </div>
                 {selectedPart.education?.summary && <p className="insp-summary">{selectedPart.education.summary}</p>}
                 <div className="xyz-row">
@@ -441,6 +757,7 @@ export default function App() {
                         step={5}
                         value={selectedComp.transform.position[i]}
                         onChange={(e) => moveSelected(i as 0 | 1 | 2, Number(e.target.value))}
+                        disabled={readOnly}
                       />
                     </label>
                   ))}
@@ -466,22 +783,24 @@ export default function App() {
                             </span>
                           )}
                         </div>
-                        <div className="pin-actions">
-                          <button className={`btn tiny ${pendingPin ? 'primary' : ''}`} onClick={() => handlePinAction(ref)}>
-                            {isPending ? 'cancel' : pendingPin ? 'Connect' : net ? 'Rewire' : 'Wire'}
-                          </button>
-                          {net && (
-                            <button
-                              className="btn tiny"
-                              onClick={() => {
-                                updateDoc((d) => disconnectPin(d, ref));
-                                setPendingPin(null);
-                              }}
-                            >
-                              Disconnect
+                        {!readOnly && (
+                          <div className="pin-actions">
+                            <button className={`btn tiny ${pendingPin ? 'primary' : ''}`} onClick={() => handlePinAction(ref)}>
+                              {isPending ? 'cancel' : pendingPin ? 'Connect' : net ? 'Rewire' : 'Wire'}
                             </button>
-                          )}
-                        </div>
+                            {net && (
+                              <button
+                                className="btn tiny"
+                                onClick={() => {
+                                  updateDoc((d) => disconnectPin(d, ref));
+                                  setPendingPin(null);
+                                }}
+                              >
+                                Disconnect
+                              </button>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -503,12 +822,27 @@ export default function App() {
             <button className={tab === 'bom' ? 'active' : ''} onClick={() => setTab('bom')}>
               BOM
             </button>
-            <button className={tab === 'agent' ? 'active' : ''} onClick={() => setTab('agent')}>
-              ✨ AI
+            <button className={tab === 'cad' ? 'active' : ''} onClick={() => setTab('cad')}>
+              CAD
             </button>
+            {!readOnly && (
+              <button className={tab === 'agent' ? 'active' : ''} onClick={() => setTab('agent')}>
+                ✨ AI
+              </button>
+            )}
           </div>
 
           <div className="tab-body">
+            {readOnly && comments.length > 0 && (
+              <div className="shared-comments">
+                <div className="proposal-section-title">Teacher comments</div>
+                {comments.map((c) => (
+                  <div key={c.id} className="comment-row">
+                    <b>{c.author}</b>: {c.text}
+                  </div>
+                ))}
+              </div>
+            )}
             {tab === 'checks' && (
               <div className="checks">
                 {verifyRes && verifyRes.diagnostics.length === 0 && (
@@ -575,6 +909,7 @@ export default function App() {
                 </div>
                 <textarea
                   className="fw-editor"
+                  readOnly={readOnly}
                   spellCheck={false}
                   value={firmwareText}
                   onChange={(e) =>
@@ -588,12 +923,24 @@ export default function App() {
                   <button className="btn primary" onClick={runCompile} disabled={!!busy}>
                     {busy === 'Compiling…' ? 'Compiling…' : '⚙ Compile'}
                   </button>
+                  <button className="btn" onClick={downloadHex} disabled={!compileRes?.hexBase64} title="Download the compiled HEX file">
+                    ⬇ HEX
+                  </button>
+                  <button className="btn" onClick={flashFirmware} disabled={!!busy} title="Flash over USB using WebSerial (Chrome/Edge desktop)">
+                    ⚡ Flash via USB
+                  </button>
+                  {!readOnly && (
+                    <button className="btn" onClick={addTelemetryToFirmware} title="Add the @B: telemetry helper to the sketch for HIL bench debugging">
+                      ＋ HIL telemetry
+                    </button>
+                  )}
                   {compileRes && (
                     <span className={`compile-status ${compileRes.success ? 'ok-text' : 'bad-text'}`}>
                       {compileRes.success ? `✓ ${compileRes.sizeBytes ?? '?'} bytes · ${compileRes.durationMs} ms${compileRes.cached ? ' (cached)' : ''}` : '✗ compile failed'}
                     </span>
                   )}
                 </div>
+                {flashStatus && <div className="flash-status">{flashStatus}</div>}
                 {compileRes?.diagnostics?.length > 0 && (
                   <div className="compile-diags">
                     {compileRes.diagnostics.map((d: any, i: number) => (
@@ -656,6 +1003,16 @@ export default function App() {
                   </>
                 )}
                 {!simRes && <div className="empty">Compile and run real firmware in the AVR emulator. Toggle inputs above to test sensors and buttons.</div>}
+                <div className="sim-section-title">HIL bench (real board over USB)</div>
+                <div className="fw-actions">
+                  <button className="btn small-btn" onClick={hilConnectAction}>
+                    {hilConnRef.current ? 'Disconnect HIL' : '🔌 Connect real board'}
+                  </button>
+                  <span className="muted small">serial: {hilStatus}</span>
+                </div>
+                {hilFrame && (
+                  <pre className="serial small-pre">{JSON.stringify(hilFrame, null, 2)}</pre>
+                )}
               </div>
             )}
 
@@ -665,6 +1022,22 @@ export default function App() {
                   <div className="empty">Loading BOM…</div>
                 ) : (
                   <>
+                    <div className="bom-actions">
+                      <button className="btn primary small-btn" onClick={downloadGuideFile} disabled={guideBusy}>
+                        {guideBusy ? 'Preparing…' : '⬇ Build guide + CSV files'}
+                      </button>
+                      <button className="btn small-btn" onClick={syncSourcingAction} disabled={sourcingBusy}>
+                        {sourcingBusy ? 'Syncing…' : '↻ Sync vendor prices'}
+                      </button>
+                    </div>
+                    {pricing && (
+                      <div className="muted small sourcing-note">
+                        {pricing.source === 'live-snapshot'
+                          ? `Live vendor snapshot · ${pricing.fetchedAt ? new Date(pricing.fetchedAt).toLocaleString() : ''}`
+                          : 'Curated INR catalog prices (click Sync to fetch live vendor prices)'}
+                      </div>
+                    )}
+                    {sourcingMsg && <div className="sourcing-note">{sourcingMsg}</div>}
                     <table className="bom-table">
                       <thead>
                         <tr>
@@ -698,6 +1071,73 @@ export default function App() {
               </div>
             )}
 
+            {tab === 'cad' && (
+              <div className="cad">
+                <div className="sim-controls">
+                  <label>
+                    Part{' '}
+                    <select value={cadKind} onChange={(e) => setCadKind(e.target.value as 'enclosure' | 'plate')}>
+                      <option value="enclosure">Enclosure + lid</option>
+                      <option value="plate">Mounting plate</option>
+                    </select>
+                  </label>
+                  <button className="btn primary" onClick={runCadAction} disabled={cadBusy || !!busy}>
+                    {cadBusy ? 'Generating…' : '⚙ Generate'}
+                  </button>
+                </div>
+                <div className="xyz-row">
+                  {cadKind === 'enclosure' ? (
+                    <label>
+                      Wall mm
+                      <input type="number" step={0.4} min={0.8} value={cadWallMm} onChange={(e) => setCadWallMm(Number(e.target.value))} />
+                    </label>
+                  ) : (
+                    <label>
+                      Thick mm
+                      <input type="number" step={0.5} min={0.8} value={cadThicknessMm} onChange={(e) => setCadThicknessMm(Number(e.target.value))} />
+                    </label>
+                  )}
+                  <label>
+                    Margin mm
+                    <input type="number" step={1} min={2} value={cadMarginMm} onChange={(e) => setCadMarginMm(Number(e.target.value))} />
+                  </label>
+                </div>
+                <label className="preview-toggle">
+                  <input type="checkbox" checked={showCadPreview} onChange={(e) => setShowCadPreview(e.target.checked)} /> Preview part in 3D
+                </label>
+                {cadRes?.ok && (
+                  <>
+                    <div className="cad-stats">
+                      <span className={`pill ${cadRes.dfm.watertight && cadRes.dfm.isVolume ? 'ok' : 'bad'}`}>{cadRes.dfm.watertight && cadRes.dfm.isVolume ? 'watertight' : 'mesh problem'}</span>
+                      <span className="pill">{cadRes.dfm.bodies} bodies</span>
+                      <span className="pill">{cadRes.dfm.triangles} tris</span>
+                      <span className="pill">overhang {cadRes.dfm.overhangAreaPct}%</span>
+                      <span className="pill">wall {cadRes.dfm.minWallMm} mm</span>
+                      <span className="pill">{cadRes.dfm.bboxMm.map((n: number) => Math.round(n)).join('×')} mm</span>
+                    </div>
+                    <div className="fw-actions">
+                      <button className="btn small-btn" onClick={() => downloadBase64(`${doc.meta.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${cadKind}.stl`, cadRes.stlBase64, 'model/stl')}>
+                        ⬇ STL
+                      </button>
+                      <button className="btn small-btn" onClick={() => downloadBase64(`${doc.meta.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${cadKind}.step`, cadRes.stepBase64, 'model/step')}>
+                        ⬇ STEP
+                      </button>
+                    </div>
+                    {cadRes.diagnostics.length === 0 && <div className="all-clear"><div className="check-mark">✓</div><div><b>DFM checks pass</b><div className="muted small">Ready to slice and print.</div></div></div>}
+                    {cadRes.diagnostics.map((d: any, i: number) => (
+                      <div key={i} className={`diag ${d.severity}`}>
+                        <div className="diag-head"><span className={`sev ${d.severity}`}>{d.severity}</span><span className="diag-code">{d.code}</span></div>
+                        <div className="diag-title">{d.title}</div>
+                        <div className="diag-msg">{d.message}</div>
+                        {d.why && <div className="diag-why">{d.why}</div>}
+                      </div>
+                    ))}
+                  </>
+                )}
+                {!cadRes && !cadBusy && <div className="empty">Generate a parametric enclosure (with lid, screw bosses and USB cutout) or a mounting plate with holes matched to your component mount frames. Outputs: STL + STEP, validated with build123d + trimesh.</div>}
+              </div>
+            )}
+
             {tab === 'agent' && (
               <div className="agent">
                 <textarea
@@ -724,6 +1164,9 @@ export default function App() {
                         {proposal.verifier.errors} errors · {proposal.verifier.warnings} warnings
                       </span>
                     </div>
+                    <label className="preview-toggle">
+                      <input type="checkbox" checked={previewProposal} onChange={(e) => setPreviewProposal(e.target.checked)} /> Preview proposal in 3D
+                    </label>
                     {proposal.summary && <p className="proposal-summary">{proposal.summary}</p>}
                     <div className="proposal-section-title">Changes</div>
                     <ul className="diff-lines">
@@ -765,6 +1208,123 @@ export default function App() {
           </div>
         </aside>
       </div>
+
+      {shareLink && (
+        <div className="modal-backdrop" onClick={() => setShareLink(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <b>Read-only share link</b>
+              <button className="btn tiny" onClick={() => setShareLink(null)}>✕</button>
+            </div>
+            <p className="muted small">Anyone with this link can view the 3D scene, checks, firmware and BOM in read-only mode.</p>
+            <div className="share-row">
+              <input readOnly value={shareLink} onFocus={(e) => e.target.select()} />
+              <button
+                className="btn primary small-btn"
+                onClick={() => {
+                  navigator.clipboard?.writeText(shareLink).catch(() => {});
+                }}
+              >
+                Copy
+              </button>
+              <a className="btn small-btn" href={shareLink} target="_blank" rel="noreferrer">
+                Open ↗
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showClassroom && (
+        <div className="modal-backdrop" onClick={() => setShowClassroom(false)}>
+          <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <b>🏫 Classroom</b>
+              <button className="btn tiny" onClick={() => setShowClassroom(false)}>✕</button>
+            </div>
+            {classroomError && <div className="diag error">{classroomError}</div>}
+            {!classroom ? (
+              <div className="empty">Loading classroom…</div>
+            ) : (
+              <>
+                <div className="proposal-section-title">Assignments</div>
+                <div className="assignment-grid">
+                  {classroom.assignments.map((a) => (
+                    <div key={a.id} className="assignment-card">
+                      <div className="assignment-title">{a.title}</div>
+                      <div className="muted small">Due {a.dueDate}</div>
+                      <p className="small">{a.description}</p>
+                      <button
+                        className="btn tiny primary"
+                        onClick={() => {
+                          setShowClassroom(false);
+                          newFromTemplate(a.templateId);
+                        }}
+                      >
+                        Start from template
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <div className="proposal-section-title">Student projects</div>
+                <table className="bom-table classroom-table">
+                  <thead>
+                    <tr>
+                      <th>Project</th>
+                      <th>Parts</th>
+                      <th>Checks</th>
+                      <th>Comments</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {classroom.projects.map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          <div>{p.name}</div>
+                          <div className="muted small">{new Date(p.updatedAt).toLocaleString()}</div>
+                        </td>
+                        <td>{p.components}</td>
+                        <td>
+                          <span className={p.errors > 0 ? 'bad-text' : 'ok-text'}>{p.errors} err</span> · <span className={p.warnings > 0 ? 'warn-text' : 'ok-text'}>{p.warnings} warn</span>
+                        </td>
+                        <td>{p.comments}</td>
+                        <td className="classroom-actions">
+                          <button className="btn tiny" onClick={() => openProjectFromClassroom(p.id)}>
+                            Open
+                          </button>
+                          <button className="btn tiny" onClick={() => loadComments(p.id)}>
+                            💬
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {commentsFor && (
+                  <div className="comments-panel">
+                    <div className="proposal-section-title">Comments · {classroom.projects.find((p) => p.id === commentsFor)?.name}</div>
+                    {comments.length === 0 && <div className="muted small">No comments yet.</div>}
+                    {comments.map((c) => (
+                      <div key={c.id} className="comment-row">
+                        <b>{c.author}</b> <span className="muted small">{new Date(c.createdAt).toLocaleString()}</span>
+                        <div>{c.text}</div>
+                      </div>
+                    ))}
+                    <div className="comment-form">
+                      <input placeholder="Your name" value={commentAuthor} onChange={(e) => setCommentAuthor(e.target.value)} style={{ width: 110 }} />
+                      <input placeholder="Leave feedback for the student…" value={commentText} onChange={(e) => setCommentText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submitComment()} />
+                      <button className="btn primary tiny" onClick={submitComment} disabled={!commentText.trim()}>
+                        Post
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

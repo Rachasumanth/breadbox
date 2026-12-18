@@ -12,7 +12,11 @@
   "dependencies": {
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "@breadbox/flash": "*",
+    "@breadbox/collab": "*",
+    "yjs": "^13.6.0",
+    "@breadbox/telemetry": "*"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

@@ -1,0 +1,15 @@
+services:
+  breadbox:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    ports:
+      - "4311:4311"
+    env_file:
+      - ../.env
+    environment:
+      API_PORT: 4311
+      LOG_LEVEL: info
+    volumes:
+      - ../.data:/app/.data
+    restart: unless-stopped

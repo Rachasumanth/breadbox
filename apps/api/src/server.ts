@@ -5,12 +5,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { validateProjectDoc, type ProjectDoc } from '@breadbox/schema';
-import { catalog, CATALOG_VERSION } from '@breadbox/catalog';
+import { catalog as curatedCatalog, CATALOG_VERSION, type Catalog } from '@breadbox/catalog';
+import { applyOffersSnapshot, syncOffers, type OffersSnapshot } from '@breadbox/sourcing';
 import { verifyProject, applyPatch, simulatePowerBudget } from '@breadbox/verifiers';
 import { compileFirmware } from '@breadbox/sim';
 import { TOOL_MAP } from '@breadbox/tool-registry';
 import { runAgent, loadEnv, loadFireworksConfig, type AgentProposal } from '@breadbox/agent-service';
 import { TEMPLATES } from '@breadbox/projects';
+import { buildGuideMarkdown, buildWiringTable, wiringToCsv, buildBom, bomToCsv, buildAssemblyGuide } from '@breadbox/artifacts';
+import { generateCad } from '@breadbox/cad';
+import { attachCollab } from './collab.js';
 
 loadEnv();
 
@@ -18,27 +22,90 @@ const PORT = Number(process.env.API_PORT ?? 4311);
 const DATA_DIR = resolve(import.meta.dirname, '../../../.data');
 const DATA_FILE = resolve(DATA_DIR, 'store.json');
 
+export interface ProjectComment {
+  id: string;
+  author: string;
+  text: string;
+  createdAt: string;
+  anchor?: { componentId?: string };
+}
+
+interface ShareRecord {
+  token: string;
+  projectId: string;
+  createdAt: string;
+}
+
 interface Store {
   projects: Record<string, ProjectDoc>;
   proposals: Record<string, AgentProposal & { projectId?: string; status: 'pending' | 'accepted' | 'rejected' }>;
+  shares: Record<string, ShareRecord>;
+  comments: Record<string, ProjectComment[]>;
 }
 
 function loadStore(): Store {
   try {
-    if (existsSync(DATA_FILE)) return JSON.parse(readFileSync(DATA_FILE, 'utf8')) as Store;
+    if (existsSync(DATA_FILE)) {
+      const parsed = JSON.parse(readFileSync(DATA_FILE, 'utf8')) as Partial<Store>;
+      return { projects: parsed.projects ?? {}, proposals: parsed.proposals ?? {}, shares: parsed.shares ?? {}, comments: parsed.comments ?? {} };
+    }
   } catch {
     /* start fresh */
   }
-  return { projects: {}, proposals: {} };
+  return { projects: {}, proposals: {}, shares: {}, comments: {} };
 }
+
+const ASSIGNMENTS = [
+  { id: 'asg-line-follower', title: 'Line-Following Robot', templateId: 'tpl-line-follower', dueDate: '2027-01-15', description: 'Two IR sensors + L298N driver + two TT motors. Pass ERC, power and simulation, then build the kit.' },
+  { id: 'asg-weather', title: 'Weather Station', templateId: 'tpl-weather-station', dueDate: '2027-01-22', description: 'DHT22 + I2C OLED + buzzer. Add a status LED with a series resistor and verify with the simulator.' },
+  { id: 'asg-esp32', title: 'ESP32 Wi-Fi Weather Station', templateId: 'tpl-esp32-weather-station', dueDate: '2027-01-29', description: '3.3 V logic: DHT22, OLED and buzzer on an ESP32 DevKit V1. Respect strapping and ADC2 rules.' },
+];
 const store = loadStore();
 function saveStore() {
   mkdirSync(DATA_DIR, { recursive: true });
   writeFileSync(DATA_FILE, JSON.stringify(store, null, 2));
 }
 
+const SNAPSHOT_FILE = resolve(DATA_DIR, 'offers-snapshot.json');
+let offersSnapshot: OffersSnapshot | null = null;
+try {
+  if (existsSync(SNAPSHOT_FILE)) offersSnapshot = JSON.parse(readFileSync(SNAPSHOT_FILE, 'utf8')) as OffersSnapshot;
+} catch {
+  offersSnapshot = null;
+}
+let activeCatalog: Catalog = offersSnapshot ? applyOffersSnapshot(curatedCatalog, offersSnapshot) : curatedCatalog;
+
 const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
 await app.register(cors, { origin: true });
+
+attachCollab(app, {
+  getProject: (id) => store.projects[id],
+  saveProject: (id, doc) => {
+    store.projects[id] = doc;
+    saveStore();
+  },
+});
+
+app.get('/sourcing/status', async () => ({
+  snapshot: offersSnapshot ? { fetchedAt: offersSnapshot.fetchedAt, status: offersSnapshot.status, partsWithOffers: Object.keys(offersSnapshot.offers).length } : null,
+  catalogParts: activeCatalog.all().length,
+}));
+
+app.post('/sourcing/sync', async () => {
+  const snapshot = await syncOffers({ delayMs: Number(process.env.SOURCING_DELAY_MS ?? 150) });
+  if (Object.keys(snapshot.offers).length > 0) {
+    offersSnapshot = snapshot;
+    activeCatalog = applyOffersSnapshot(curatedCatalog, snapshot);
+    mkdirSync(DATA_DIR, { recursive: true });
+    writeFileSync(SNAPSHOT_FILE, JSON.stringify(snapshot, null, 2));
+  }
+  return {
+    fetchedAt: snapshot.fetchedAt,
+    status: snapshot.status,
+    partsWithOffers: Object.keys(snapshot.offers).length,
+    applied: Object.keys(snapshot.offers).length > 0,
+  };
+});
 
 app.get('/health', async () => {
   let fireworks: { configured: boolean; projectId?: string; model?: string } = { configured: false };
@@ -57,15 +124,15 @@ app.get('/health', async () => {
     name: 'breadbox-api',
     version: '0.1.0',
     catalogVersion: CATALOG_VERSION,
-    parts: catalog.all().length,
+    parts: activeCatalog.all().length,
     templates: TEMPLATES.length,
     fireworks,
   };
 });
 
 app.get('/catalog', async () => ({
-  version: catalog.version,
-  parts: catalog.all(),
+  version: activeCatalog.version,
+  parts: activeCatalog.all(),
 }));
 
 app.get('/templates', async () => ({
@@ -128,7 +195,7 @@ app.put('/projects/:id', async (req, reply) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc; rev?: number };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
   const existing = store.projects[id];
-  const check = validateProjectDoc(body.doc, catalog.get);
+  const check = validateProjectDoc(body.doc, activeCatalog.get);
   if (!check.ok) return reply.code(422).send({ error: 'Invalid project document', issues: check.issues });
   if (existing && body.rev !== undefined && existing.meta.rev !== body.rev) {
     return reply.code(409).send({ error: 'Revision conflict', currentRev: existing.meta.rev });
@@ -152,7 +219,7 @@ app.delete('/projects/:id', async (req, reply) => {
 app.post('/verify', async (req) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc };
   if (!body.doc) return { error: 'Missing doc' };
-  const report = verifyProject(body.doc, catalog);
+  const report = verifyProject(body.doc, activeCatalog);
   return {
     errors: report.errors,
     warnings: report.warnings,
@@ -165,7 +232,7 @@ app.post('/verify', async (req) => {
 app.post('/power', async (req) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc };
   if (!body.doc) return { error: 'Missing doc' };
-  const res = simulatePowerBudget(body.doc, catalog);
+  const res = simulatePowerBudget(body.doc, activeCatalog);
   return {
     diagnostics: res.diagnostics,
     results: res.results.map((r) => ({ scenario: r.scenario, rail5V: r.rail5V, sources: r.sources })),
@@ -185,24 +252,52 @@ app.post('/simulate', async (req, reply) => {
     doc?: ProjectDoc;
     durationMs?: number;
     inputs?: Array<{ atMs: number; componentId: string; pinId: string; value: number }>;
+    stalls?: Array<{ atMs: number; componentId: string; stalled: boolean }>;
   };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
   const tool = TOOL_MAP['run_simulation'];
-  const result = await tool.handler({ doc: structuredClone(body.doc), catalog }, { durationMs: body.durationMs ?? 800, inputs: body.inputs ?? [] });
+  const result = await tool.handler(
+    { doc: structuredClone(body.doc), catalog: activeCatalog },
+    { durationMs: body.durationMs ?? 800, inputs: body.inputs ?? [], stalls: body.stalls ?? [] },
+  );
   return result;
 });
 
 app.post('/bom', async (req) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc };
-  const result = await TOOL_MAP['get_bom'].handler({ doc: structuredClone(body.doc!), catalog }, {});
-  return result;
+  const result = await TOOL_MAP['get_bom'].handler({ doc: structuredClone(body.doc!), catalog: activeCatalog }, {});
+  return {
+    ...result,
+    pricing: offersSnapshot
+      ? { source: 'live-snapshot', fetchedAt: offersSnapshot.fetchedAt, status: offersSnapshot.status }
+      : { source: 'curated' },
+  };
+});
+
+app.post('/artifacts/guide', async (req, reply) => {
+  const body = (req.body ?? {}) as { doc?: ProjectDoc };
+  if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
+  const bom = buildBom(body.doc, activeCatalog);
+  return {
+    markdown: buildGuideMarkdown(body.doc, activeCatalog),
+    wiringCsv: wiringToCsv(buildWiringTable(body.doc, activeCatalog)),
+    bomCsv: bomToCsv(bom.items),
+    steps: buildAssemblyGuide(body.doc, activeCatalog),
+  };
+});
+
+app.post('/cad/generate', async (req, reply) => {
+  const body = (req.body ?? {}) as { doc?: ProjectDoc; kind?: 'plate' | 'enclosure'; options?: Record<string, number> };
+  if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
+  const kind = body.kind === 'plate' ? 'plate' : 'enclosure';
+  return generateCad(body.doc, activeCatalog, kind, body.options ?? {});
 });
 
 app.post('/fix', async (req, reply) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc; patch?: Array<Record<string, unknown>> };
   if (!body.doc || !body.patch) return reply.code(400).send({ error: 'Missing doc or patch' });
   const doc = applyPatch(body.doc, body.patch);
-  const report = verifyProject(doc, catalog);
+  const report = verifyProject(doc, activeCatalog);
   return { doc, errors: report.errors, warnings: report.warnings, diagnostics: report.diagnostics };
 });
 
@@ -225,7 +320,7 @@ app.post('/agent', async (req, reply) => {
   const proposal = await runAgent({
     prompt: body.prompt,
     doc: body.doc,
-    catalog,
+    catalog: activeCatalog,
     config,
     maxTurns: body.maxTurns ?? 20,
     lockedComponents: body.lockedComponents,
@@ -244,7 +339,7 @@ app.post('/proposals/:id/accept', async (req, reply) => {
   if (!proposal) return reply.code(404).send({ error: 'Proposal not found' });
   if (body.doc) {
     const patched = applyPatch(body.doc, proposal.patch);
-    const check = validateProjectDoc(patched, catalog.get);
+    const check = validateProjectDoc(patched, activeCatalog.get);
     if (!check.ok) return reply.code(422).send({ error: 'Patched document is invalid', issues: check.issues });
     const existing = store.projects[body.doc.id];
     patched.meta.rev = (existing?.meta.rev ?? body.doc.meta.rev) + 1;
@@ -272,6 +367,79 @@ app.get('/proposals/:id', async (req, reply) => {
   return { proposal };
 });
 
+
+// ── Sharing, comments, classroom ────────────────────────────────────────────
+app.post('/projects/:id/share', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  if (!store.projects[id]) return reply.code(404).send({ error: 'Project not found' });
+  let record = Object.values(store.shares).find((s) => s.projectId === id);
+  if (!record) {
+    const token = randomUUID().replace(/-/g, '').slice(0, 12);
+    record = { token, projectId: id, createdAt: new Date().toISOString() };
+    store.shares[token] = record;
+    saveStore();
+  }
+  return { token: record.token, path: `/share/${record.token}`, createdAt: record.createdAt };
+});
+
+app.get('/share/:token', async (req, reply) => {
+  const { token } = req.params as { token: string };
+  const record = store.shares[token];
+  if (!record) return reply.code(404).send({ error: 'Share link not found' });
+  const project = store.projects[record.projectId];
+  if (!project) return reply.code(404).send({ error: 'Shared project no longer exists' });
+  return {
+    token,
+    readOnly: true,
+    project,
+    comments: store.comments[record.projectId] ?? [],
+  };
+});
+
+app.get('/projects/:id/comments', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  if (!store.projects[id]) return reply.code(404).send({ error: 'Project not found' });
+  return { comments: store.comments[id] ?? [] };
+});
+
+app.post('/projects/:id/comments', async (req, reply) => {
+  const { id } = req.params as { id: string };
+  if (!store.projects[id]) return reply.code(404).send({ error: 'Project not found' });
+  const body = (req.body ?? {}) as { author?: string; text?: string; anchor?: { componentId?: string } };
+  const text = (body.text ?? '').trim();
+  if (!text || text.length > 2000) return reply.code(400).send({ error: 'Comment text must be 1–2000 characters' });
+  const comment: ProjectComment = {
+    id: `cmt_${randomUUID().slice(0, 8)}`,
+    author: (body.author ?? 'Student').trim().slice(0, 40) || 'Student',
+    text,
+    createdAt: new Date().toISOString(),
+    ...(body.anchor?.componentId ? { anchor: { componentId: body.anchor.componentId } } : {}),
+  };
+  store.comments[id] = [...(store.comments[id] ?? []), comment];
+  saveStore();
+  return reply.code(201).send({ comment });
+});
+
+app.get('/classroom/overview', async () => {
+  const projects = Object.values(store.projects).map((p) => {
+    const report = verifyProject(p, activeCatalog);
+    const share = Object.values(store.shares).find((s) => s.projectId === p.id);
+    return {
+      id: p.id,
+      name: p.meta.name,
+      updatedAt: p.meta.updatedAt,
+      rev: p.meta.rev,
+      components: Object.keys(p.components).length,
+      errors: report.errors,
+      warnings: report.warnings,
+      shareToken: share?.token,
+      comments: (store.comments[p.id] ?? []).length,
+    };
+  });
+  projects.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+  return { assignments: ASSIGNMENTS, projects };
+});
+
 // Serve the built web app if present (apps/web/dist)
 const webDist = resolve(import.meta.dirname, '../../web/dist');
 if (existsSync(webDist)) {
@@ -289,7 +457,7 @@ if (existsSync(webDist)) {
 
 try {
   await app.listen({ port: PORT, host: '0.0.0.0' });
-  app.log.info(`Breadbox API listening on http://localhost:${PORT} (catalog ${CATALOG_VERSION}, ${catalog.all().length} parts)`);
+  app.log.info(`Breadbox API listening on http://localhost:${PORT} (catalog ${CATALOG_VERSION}, ${activeCatalog.all().length} parts)`);
 } catch (e) {
   app.log.error(e);
   process.exit(1);

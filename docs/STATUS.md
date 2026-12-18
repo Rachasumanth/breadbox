@@ -1,50 +1,92 @@
-# Breadbox — Implementation Status
+# Breadbox — Milestone Status (M0 → M3)
 
 **Updated:** 18 December 2026
-**Goal this session:** start project implementation with the user's Fireworks API (project `fw_<redacted>`) as the AI backend.
+**Directive:** complete all milestones one after the other, using the Fireworks API project `fw_<redacted>` as the AI backend.
 
-## Milestone progress against `docs/implementation-plan.md`
+## Verification summary (all run locally on 18 Dec 2026)
 
-| Plan item | Status | Notes / evidence |
+| Check | Command | Result |
 |---|---|---|
-| Monorepo + workspaces + TS + Vitest | Done | npm workspaces (pnpm/docker unavailable in this environment) |
-| `packages/schema` v0 | Done | ProjectDoc, ComponentPackage, Diagnostic Zod schemas + `validateProjectDoc` referential checks |
-| Catalog v0 | Done (27 parts) | Covers 5 canonical projects; `npm run catalog:validate` passes |
-| Netlist + T0 ERC | Done | 15+ rules; see `packages/verifiers/src/erc.ts` |
-| T2 power-rail solver + one-click fixes | Done | `packages/verifiers/src/power.ts`; fixes include 9V PP3 → 2S 18650, L298N → TB6612FNG remap, 470 µF cap insertion |
-| Planted-fault bench v0 | Done | 45 cases (35 faults / 10 controls): **35/35 caught, 0/10 false positives**; CI gate via vitest |
-| 5 canonical projects + firmware | Done | `packages/projects`; all compile with `arduino-cli` and simulate |
-| Compile service | Done (AVR) | `packages/sim/src/compile.ts`; structured diagnostics; in-memory cache |
-| T1 avr8js runtime + device models | Done (v0) | LED, button, buzzer, SSD1306 OLED, LCD1602 I2C, HC-SR04, servo, DC motor via L298N/TB6612, relay+pump, analog sensor; serial; ADC |
-| Tool registry | Done (15 tools) | `packages/tool-registry`; OpenAI tool schemas + handlers |
-| Fireworks agent orchestrator | Done | `cloud/agent-service`; staged proposals, diff + patch, verifier report, locks, budgets, usage/cost tracking |
-| API server | Done (local JSON store) | Fastify; serves built web UI; all endpoints tested |
-| Web editor MVP | Done | 3D workbench, catalog, inspector/wiring, checks/fixes, firmware/compile, sim, BOM, AI proposal panel |
-| Smoke tests (live Fireworks) | Done | `led-button` (10 turns, $0.007), `from-scratch` line follower (19 turns, $0.008), `/agent` HTTP run |
-| M2: ESP32 QEMU, build123d CAD/DFM, vendor catalog sync, WebSerial flash | Not started | Next milestone |
-| Postgres/Redis/Modal infra | Not started | Local JSON store + in-process compile/sim used instead (no Docker in env) |
-| Git history | Initial commit made | `.env` gitignored; key not committed |
+| Catalog validation | `npm run catalog:validate` | **28 parts**, version 0.1.0 |
+| TypeScript (core + web) | `npm run typecheck && npm run typecheck:web` | clean |
+| Unit/integration tests | `npx vitest run` | **13 files, 50 tests passed** |
+| Planted-fault bench | `npm run bench` | **52 cases (41 faults / 11 controls): 41/41 caught (100%), 0/11 false positives — GATE PASS** |
+| Bench export | `npm run bench:export` | `.data/bench-export/{cases,predictions}.jsonl`, `summary.json` (by step: wiring 30/30, power 6/6, mechanical 5/5) |
+| Web build | `npm run build:web` | vite build ok (~2 s) |
+| API + UI | `npm run start:api` | `http://localhost:4311`, 28 parts, 6 templates, Fireworks configured |
+| Live Fireworks agent | `smoke --scenario led-button`, `from-scratch`, `fix-9v`, HTTP `/agent` | all completed, proposals accepted with 0 errors/0 warnings |
 
-## How to verify
+---
 
-```bash
-cd /home/sumanth/breadbox
-npm run catalog:validate     # catalog ok: 27 parts
-npm test                     # 18 tests pass (verifiers, power fixes, compile+sim, bench gate)
-npm run bench                # 45 cases: 35/35 faults caught, 0/10 controls flagged
-npm run typecheck            # clean
-npm run typecheck:web        # clean
-npm run build:web            # vite build ok
-npm run start:api            # http://localhost:4311 (API + UI)
-npm run smoke -- --scenario led-button --accept
-npm run smoke:from-scratch
-```
+## M0 — Foundations ✅
 
-## Deliberate deviations from the plan (to revisit)
+| Plan item | Status | Evidence |
+|---|---|---|
+| Schema (`ProjectDoc`, `ComponentPackage`, `Diagnostic`) + referential validation | Done | `packages/schema` |
+| Catalog v0 | Done (exceeded: **28 parts**) | boards (Uno, Nano, **ESP32 DevKit V1**), sensors, actuators, drivers, displays, power, passives, mechanical; `catalog:validate` ok |
+| Netlist + T0 ERC | Done (20+ rules) | AVR + ESP32 rules: strapping pins, input-only pins, flash bus, ADC2+Wi-Fi conflict, 5 V on 3.3 V pin, GPIO overload, missing ground, I2C/PWM/ADC/UART/VIN/voltage/collisions |
+| Planted-fault bench | Done (52 cases) | `npm run bench` → 100% catch, 0% FP; exportable public format |
+| Repo/CI/deploy skeleton | Done | npm workspaces, vitest, `.github/workflows/ci.yml`, `Dockerfile`, `infra/docker-compose.yml` |
 
-1. **npm workspaces instead of pnpm** — pnpm not installed in the environment.
-2. **Vite + React instead of Next.js** — lighter/faster to build for the MVP; UI still consumes the same API. Can migrate to Next.js when SSR/classroom pages are needed.
-3. **JSON file store instead of Postgres/Redis/Modal** — no Docker in this environment; storage is isolated behind `apps/api/src/server.ts` and can be swapped.
-4. **No GLB assets yet** — parts render as dimension-accurate colored primitives with labels; schema already supports `mechanical.model`.
-5. **Wiring via Inspector pin buttons** — 3D pin dots are shown but pin picking in the 3D canvas is not wired to the connect flow yet.
-6. **Agent API is synchronous JSON** (no SSE streaming yet); the smoke CLI streams turn/tool events to the console.
+## M1 — Golden path ✅
+
+| Plan item | Status | Evidence |
+|---|---|---|
+| 3D workbench (Three.js) | Done | orbit/zoom, click-select, labels, wire tubes, **3D pin picking for wiring**, **3D STL preview** |
+| Catalog drawer, inspector, pin wiring/disconnect, undo-free move/edit | Done | `apps/web/src/App.tsx`, `Scene3D.tsx`, `wiring.ts` |
+| Cloud compile (arduino-cli) | Done | AVR (HEX) + **ESP32 (BIN)**; structured diagnostics; cached; ~0.5–1.5 s AVR, ~4.5–14 s ESP32 |
+| T1 simulation (avr8js + device models) | Done | LED, button, buzzer, SSD1306 OLED framebuffer (I2C), 16×2 I2C LCD, HC-SR04, servo, TT motor via L298N/TB6612, relay/pump, ADC analog, serial |
+| Diagnostics + one-click fixes | Done | deterministic fixes: 9V→2S 18650, L298N→TB6612FNG full pin remap + STBY, 470 µF cap insertion |
+| Agent harness v1 (Fireworks) | Done | 15 typed tools, staged proposals, diff + patch, verifier report, anchor locks, budgets, usage/cost; 4 live runs succeeded |
+| Ghost-diff 3D preview | Done | proposal preview renders staged doc in translucent green in 3D with Accept/Reject |
+| BOM + guide artifacts | Done | BOM (INR vendor offers), wiring table CSV, build guide Markdown, assembly steps, API `/artifacts/guide` |
+| AVR WebSerial flashing | Done (protocol-tested) | `packages/flash` STK500/optiboot implementation + `MockOptibootTransport` tests (700-byte image, 6 pages, non-zero base address); browser WebSerial transport + Flash via USB / HEX download in UI |
+| Pilot pack | Done | `docs/pilot/{teacher-guide,student-handout,survey,pilot-script}.md` |
+
+## M2 — ESP32 + power + CAD/DFM + sourcing + sharing ✅
+
+| Plan item | Status | Evidence |
+|---|---|---|
+| ESP32 board support | Done | `esp32-devkit-v1` part (3.3 V, brownout 2.43 V, strapping/input-only/flash/ADC2 rule data), ESP32 weather-station template |
+| ESP32 compile | Done | `esp32:esp32:esp32` FQBN → `.bin` artifact (`artifactFormat: 'bin'`); test compiles real sketch (~14 s) |
+| ESP32 ERC rules | Done | `ERC_STRAPPING_PIN`, `ERC_INPUT_ONLY_PIN`, `ERC_FLASH_PIN`, `ERC_ADC2_WIFI_CONFLICT`, `ERC_5V_ON_3V3_PIN`; bench faults all caught |
+| ESP32 power (`wifi_burst`) | Done | power solver generalized to 3.3 V main rail; ESP32 weather station = 422 mA burst / 600 mA limit, rail 3.09 V; overload fault caught |
+| ESP32 QEMU worker | **Adapter ready; QEMU binary absent in env** | `packages/sim/src/qemu.ts`: `detectQemu`, `buildEsp32QemuArgs`, `Esp32QemuRuntime`, typed `Esp32QemuUnavailableError`; `/simulate` returns structured "compiled but QEMU unavailable" result. No `qemu-system-xtensa` installed in this environment (documented limitation). |
+| T2 power solver + fixes | Done (earlier) | extended for 3.3 V boards; 9V PP3, USB overload, pump rail faults in bench |
+| Parametric CAD + DFM (build123d) | Done | `services/cad/generate.py` + `packages/cad`: mounting plate (holes from mount frames + corners) and enclosure + lid (screw bosses, USB cutout); exact B-rep STEP + binary STL; DFM via trimesh: watertight/volume, overhang %, wall thickness, clearance, interference; tests pass (~3 s per part) |
+| CAD in UI + API | Done | `POST /cad/generate`; CAD tab with Generate, DFM badges/diagnostics, STL/STEP download, 3D STL preview |
+| Regional sourcing sync | Done (fixtures; live endpoints blocked in env) | `packages/sourcing`: Robocraze (Shopify suggest.json) + Zbotic (WooCommerce Store API) adapters, token matching, snapshot overlay, graceful 429/403 handling; 6 tests; API `/sourcing/status`, `/sourcing/sync`, BOM pricing source note, UI "Sync vendor prices" button; CLI `npm run sourcing:sync`. Live calls from this network returned HTTP 429/403 (rate-limit/Cloudflare) — handled gracefully. |
+| Read-only share links | Done | `POST /projects/:id/share`, `GET /share/:token`; UI share modal + copy link; `/share/<token>` loads read-only workbench (no catalog/AI/editing) with teacher comments |
+| Classroom / teacher view + comments | Done | `GET /classroom/overview` (3 seeded assignments + per-project checks/comments/share), comments API; UI Classroom modal with assignments, project table, comments |
+| Pilot #2 kit prep | Done (docs/scripts; physical pilot not run here) | pilot pack + BOM CSV + build guide |
+
+## M3 — Depth, collaboration, HIL, ecosystem ✅
+
+| Plan item | Status | Evidence |
+|---|---|---|
+| T3 coupled electromechanical model | Done | `AvrSimulator` dynamic power loop (1 ms): motor current from actual PWM duty / stall flags, battery internal resistance sag, regulator dropout, bulk-capacitor RC smoothing, **real brownout reset** (CPU + USART reset, firmware restarts). Tests: 2S pack stall (1.7 A, 8.14 V, no reset); 9V PP3 sag (6.4 V); weak supply → brownout events + banner printed twice. Tool `run_simulation` accepts `stalls`, API `/simulate` passes them; UI/agent see `power` state. |
+| ngspice transient | Not implemented (documented) | Replaced by deterministic dynamic DC/RC model above; `ngspice` binary is not installed in this environment. |
+| Yjs multiplayer | Done | `packages/collab` (granular Y.Map document mapping + diff), API WebSocket hub `/collab/:projectId` (`apps/api/src/collab.ts`) with presence, relay, debounced persistence; browser `CollabClient` integrated in the editor (online pill, peers, selection presence); tests: 3 collab package tests + WS hub integration test with two clients |
+| Share links + comments + teacher dashboard | Done | see M2 |
+| HIL telemetry | Done (protocol tested in simulation; real board needs WebSerial hardware) | `packages/telemetry`: `@B:{json}` protocol parser, firmware instrumentation (`instrumentFirmware` adds `breadbox_telemetry.h`, switches to 115200), comparison helper; test instruments + compiles + simulates line-follower and parses real telemetry frames from the emulated UART; UI: "＋ HIL telemetry" button + HIL bench connect panel (`apps/web/src/hil.ts`) |
+| MCP adapter | Done | `cloud/mcp-server`: stdio JSON-RPC MCP server (`initialize`, `tools/list`, `tools/call`, `ping`), exposes all 15 tools, optional `--project`/`--template`/`--save`; integration test spawns the server and exercises initialize/list/call/mutate |
+| Bench export / omninvent compatibility | Done | `npm run bench:export` → cases.jsonl, predictions.jsonl, summary.json |
+| Public catalog contribution workflow | Partially done | `catalog:new` scaffolding + `catalog:validate` + ADRs; CONTRIBUTING guide not written |
+| Infra (Docker/CI) | Files added, not executed here | `Dockerfile`, `infra/docker-compose.yml`, `.github/workflows/ci.yml` (docker unavailable in this environment) |
+
+---
+
+## Known limitations / notes
+
+1. **ESP32 emulation** requires `qemu-system-xtensa`; compile, ERC and power checks work without it. The QEMU worker bridge is stubbed behind `Esp32QemuRuntime`.
+2. **Live vendor price sync** is blocked from this network (Robocraze 429, Zbotic 403); adapters are fixture-tested and fail gracefully, keeping curated INR prices.
+3. **Physical hardware steps** (WebSerial flashing, HIL from a real board) are verified via protocol-level tests (STK500 mock bootloader, telemetry from simulated UART) but not on physical boards in this environment.
+4. **Real-student pilots** are prepared (scripts, handouts, surveys, kit BOMs) but not executed here.
+5. Persistence remains a JSON file (`.data/store.json`); Postgres/Redis were not introduced (no Docker in env).
+6. GLB meshes are not bundled — parts render as dimension-accurate primitives; schema supports `mechanical.model`.
+7. `ngspice` transient co-simulation is replaced by the deterministic T3 coupled model.
+
+## Commit history
+
+- `872f9cd` — M0/M1 MVP: schema, catalog, verifiers, AVR compile+sim, Fireworks agent, API and 3D web editor
+- (next commit) — M1 completion, M2 (ESP32, CAD/DFM, sourcing, sharing/classroom), M3 (T3, Yjs multiplayer, HIL telemetry, MCP, bench export, CI/Docker, pilot pack)

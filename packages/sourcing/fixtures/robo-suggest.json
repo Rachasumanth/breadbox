@@ -1,0 +1,14 @@
+{
+  "resources": {
+    "results": {
+      "products": [
+        { "title": "Arduino Uno R3 Compatible Board with USB Cable", "url": "/products/arduino-uno-r3-compatible-board", "price": "Rs. 549.00", "available": true },
+        { "title": "Arduino Nano V3 Board CH340", "url": "/products/arduino-nano-v3-ch340", "price": "Rs. 299.00", "available": true },
+        { "title": "SG90 Micro Servo Motor 9g", "url": "/products/sg90-micro-servo", "price": "Rs. 149.00", "available": true },
+        { "title": "L298N Dual H Bridge Motor Driver Module", "url": "/products/l298n-motor-driver", "price": "Rs. 149.00", "available": true },
+        { "title": "HC-SR04 Ultrasonic Distance Sensor", "url": "/products/hc-sr04-ultrasonic-sensor", "price": "Rs. 99.00", "available": true },
+        { "title": "0.96 inch I2C OLED Display SSD1306", "url": "/products/oled-display-096-i2c", "price": "Rs. 199.00", "available": true }
+      ]
+    }
+  }
+}

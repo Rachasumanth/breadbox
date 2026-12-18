@@ -5,6 +5,7 @@ import {
   WEATHER_STATION_SKETCH,
   PLANT_WATERER_SKETCH,
   SMART_DUSTBIN_SKETCH,
+  ESP32_WEATHER_STATION_SKETCH,
 } from './firmware.js';
 
 export * from './build.js';
@@ -180,6 +181,31 @@ export const TEMPLATE_SPECS: TemplateSpec[] = [
       entry: 'smart_dustbin.ino',
       files: { 'smart_dustbin.ino': SMART_DUSTBIN_SKETCH },
       libraries: ['Servo', 'Adafruit GFX Library', 'Adafruit SSD1306'],
+    },
+  },
+  {
+    id: 'esp32-weather-station',
+    name: 'ESP32 Wi-Fi Weather Station',
+    description: 'ESP32 DevKit V1 with a DHT22, I2C OLED and buzzer — 3.3 V logic, Wi-Fi telemetry.',
+    boardPartId: 'esp32-devkit-v1',
+    components: [
+      { id: 'esp32', partId: 'esp32-devkit-v1', label: 'ESP32 DevKit', position: [0, 0, 0] },
+      { id: 'dht', partId: 'dht22', label: 'DHT22', position: [-50, -40, 0] },
+      { id: 'oled', partId: 'ssd1306-oled-i2c', label: 'OLED Display', position: [50, -40, 0] },
+      { id: 'buzzer', partId: 'piezo-buzzer', label: 'Buzzer', position: [0, -80, 0] },
+    ],
+    nets: [
+      { id: 'rail-3v3', kind: 'power', pins: ['esp32.3V3', 'dht.VCC', 'oled.VCC'] },
+      { id: 'gnd', kind: 'ground', pins: ['esp32.GND1', 'esp32.GND2', 'dht.GND', 'oled.GND', 'buzzer.MINUS'] },
+      { id: 'dht-data', kind: 'signal', pins: ['dht.DATA', 'esp32.GPIO16'] },
+      { id: 'i2c-sda', kind: 'signal', pins: ['oled.SDA', 'esp32.GPIO21'] },
+      { id: 'i2c-scl', kind: 'signal', pins: ['oled.SCL', 'esp32.GPIO22'] },
+      { id: 'buzzer-sig', kind: 'signal', pins: ['buzzer.PLUS', 'esp32.GPIO25'] },
+    ],
+    firmware: {
+      entry: 'esp32_weather_station.ino',
+      files: { 'esp32_weather_station.ino': ESP32_WEATHER_STATION_SKETCH },
+      libraries: ['WiFi', 'DHT sensor library', 'Adafruit GFX Library', 'Adafruit SSD1306'],
     },
   },
 ];

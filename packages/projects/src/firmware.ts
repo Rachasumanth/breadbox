@@ -244,3 +244,70 @@ void loop() {
   delay(300);
 }
 `;
+
+export const ESP32_WEATHER_STATION_SKETCH = `// Breadbox template: ESP32 Wi-Fi weather station (DHT22 + OLED + buzzer)
+#include <WiFi.h>
+#include <Wire.h>
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
+#include <DHT.h>
+
+#define DHTPIN 16
+#define DHTTYPE DHT22
+#define BUZZER 25
+#define WIFI_SSID "Breadbox-Lab"
+#define WIFI_PASS "breadbox123"
+
+DHT dht(DHTPIN, DHTTYPE);
+Adafruit_SSD1306 display(128, 64, &Wire, -1);
+
+void setup() {
+  pinMode(BUZZER, OUTPUT);
+  Serial.begin(115200);
+  dht.begin();
+  Wire.begin(21, 22);
+  if (display.begin(SSD1306_SWITCHCAPVCC, 0x3C)) {
+    display.clearDisplay();
+    display.setTextSize(1);
+    display.setTextColor(SSD1306_WHITE);
+    display.setCursor(0, 0);
+    display.println("ESP32 Weather");
+    display.display();
+  }
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < 5000) {
+    delay(100);
+  }
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("WiFi connected: ");
+    Serial.println(WiFi.localIP());
+  } else {
+    Serial.println("WiFi offline - continuing");
+  }
+  Serial.println("ESP32 weather station ready");
+}
+
+void loop() {
+  float t = dht.readTemperature();
+  float h = dht.readHumidity();
+  if (!isnan(t) && !isnan(h)) {
+    Serial.print("T=");
+    Serial.print(t, 1);
+    Serial.print("C H=");
+    Serial.print(h, 0);
+    Serial.println("%");
+    display.clearDisplay();
+    display.setCursor(0, 0);
+    display.print("Temp: ");
+    display.print(t, 1);
+    display.println(" C");
+    display.print("Hum:  ");
+    display.print(h, 0);
+    display.println(" %");
+    display.display();
+    if (t > 35.0) tone(BUZZER, 2400, 200);
+  }
+  delay(2000);
+}
+`;

@@ -8,6 +8,7 @@ import type { Diagnostic } from '@breadbox/schema';
 export const BOARD_FQBN: Record<string, string> = {
   'arduino-uno-r3': 'arduino:avr:uno',
   'arduino-nano-v3': 'arduino:avr:nano',
+  'esp32-devkit-v1': 'esp32:esp32:esp32',
 };
 
 export interface CompileInput {
@@ -19,7 +20,11 @@ export interface CompileInput {
 
 export interface CompileResult {
   success: boolean;
+  /** AVR HEX image (base64). Present for AVR boards. */
   hexBase64?: string;
+  /** ESP32 binary image (base64). Present for ESP32 boards. */
+  binBase64?: string;
+  artifactFormat?: 'hex' | 'bin';
   sizeBytes?: number;
   diagnostics: Diagnostic[];
   stderr: string;
@@ -140,28 +145,34 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
       });
     }
     let hexBase64: string | undefined;
+    let binBase64: string | undefined;
+    let artifactFormat: 'hex' | 'bin' | undefined;
     let sizeBytes: number | undefined;
     if (res.status === 0) {
-      const hexFile = readdirSync(outDir).find((f) => f.endsWith('.ino.hex'));
+      const files = readdirSync(outDir);
+      const hexFile = files.find((f) => f.endsWith('.ino.hex'));
+      const binFile = files.find((f) => f.endsWith('.ino.bin'));
       if (hexFile) {
         const hex = readFileSync(join(outDir, hexFile), 'utf8');
         hexBase64 = Buffer.from(hex, 'utf8').toString('base64');
-        const elfFile = readdirSync(outDir).find((f) => f.endsWith('.ino.elf'));
-        if (elfFile && existsSync(join(outDir, elfFile))) {
-          const m = stdout.match(/Sketch uses (\d+) bytes/);
-          sizeBytes = m ? Number(m[1]) : undefined;
-        }
+        artifactFormat = 'hex';
+      } else if (binFile) {
+        const bin = readFileSync(join(outDir, binFile));
+        binBase64 = bin.toString('base64');
+        artifactFormat = 'bin';
       } else {
         diagnostics.push({
           code: 'FW_NO_OUTPUT',
           severity: 'error',
-          title: 'Compiler produced no HEX file',
+          title: 'Compiler produced no firmware image',
           message: stderr.slice(-500) || 'Unknown compiler failure',
           anchors: [],
         });
       }
+      const m = stdout.match(/Sketch uses (\d+) bytes/);
+      if (m) sizeBytes = Number(m[1]);
     }
-    const success = res.status === 0 && !!hexBase64;
+    const success = res.status === 0 && (!!hexBase64 || !!binBase64);
     if (!success && diagnostics.length === 0) {
       diagnostics.push({
         code: 'FW_COMPILE_ERROR',
@@ -174,6 +185,8 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     const result: CompileResult = {
       success,
       hexBase64,
+      binBase64,
+      artifactFormat,
       sizeBytes,
       diagnostics,
       stderr: stderr.slice(-4000),

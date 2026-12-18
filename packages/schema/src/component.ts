@@ -55,6 +55,14 @@ export const boardRulesSchema = z.object({
   pinCurrentRecommendedMa: z.number(),
   pinCurrentAbsoluteMa: z.number(),
   chipTotalMa: z.number(),
+  /** Boot-strapping pins sampled at reset (ESP32: GPIO0, 2, 4, 5, 12, 15). */
+  strappingPins: z.array(z.string()).optional(),
+  /** Pins that cannot drive outputs or internal pull-ups (ESP32: GPIO34–39). */
+  inputOnlyPins: z.array(z.string()).optional(),
+  /** Pins connected to the SPI flash bus — never use (ESP32: GPIO6–11). */
+  flashPins: z.array(z.string()).optional(),
+  /** ADC2 pins — unusable for analogRead while Wi-Fi is active on ESP32. */
+  adc2Pins: z.array(z.string()).optional(),
   rails: z.array(
     z.object({
       id: z.string(),

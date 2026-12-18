@@ -167,6 +167,109 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
     }
   }
 
+
+    // 1d. Board-specific pin constraints (ESP32 strapping / input-only / flash / ADC2+Wi-Fi)
+    const boardC = board!;
+    const rulesC = rules!;
+    const fwSourceAll = Object.values((opts.firmware ?? doc.firmware).files).join('\n');
+    const pinNumber = (id: string): number | undefined => {
+      const m = /^GPIO(\d+)$/.exec(id);
+      return m ? Number(m[1]) : undefined;
+    };
+    const usesWifi = /#include\s*[<"]WiFi\.h[>"]|\bWiFi\s*\.\s*begin\b|\bWiFiServer\b/.test(fwSourceAll);
+    const boardPinById = (id: string) => [...netlist.pins.values()].find((p) => p.boardRules && p.pin.id === id);
+
+    for (const pinId of rulesC.strappingPins ?? []) {
+      const rp = boardPinById(pinId);
+      if (!rp?.netId) continue;
+      const net = netlist.nets.find((n) => n.id === rp.netId);
+      const others = net?.pins.filter((p) => p.componentId !== boardC.componentId) ?? [];
+      if (others.length === 0) continue;
+      const specific =
+        pinId === 'GPIO12'
+          ? 'GPIO12 (MTDI) selects the flash voltage at boot; a pull-up latches 1.8 V and the 3.3 V flash fails to boot.'
+          : pinId === 'GPIO0'
+            ? 'GPIO0 low at boot puts the chip into UART download mode.'
+            : pinId === 'GPIO2'
+              ? 'GPIO2 must be floating or low during boot; a pull-up can block flashing.'
+              : pinId === 'GPIO15'
+                ? 'GPIO15 must be low at boot (it controls the boot log output).'
+                : `${pinId} is sampled during the power-on reset window.`;
+      out.push(
+        d(
+          'ERC_STRAPPING_PIN',
+          'warning',
+          `${pinId} is a boot strapping pin`,
+          `${pinId} is connected to ${others.map((o) => `${o.part.name}.${o.pin.id}`).join(', ')}. ${specific}`,
+          [pinAnchor(rp), ...others.map(pinAnchor)],
+          { why: 'Strapping pins are sampled in the first milliseconds after reset; external circuitry can force the wrong boot mode.', data: { pinId } },
+        ),
+      );
+    }
+
+    for (const pinId of rulesC.flashPins ?? []) {
+      const rp = boardPinById(pinId);
+      if (!rp?.netId) continue;
+      const net = netlist.nets.find((n) => n.id === rp.netId);
+      const others = net?.pins.filter((p) => p.componentId !== boardC.componentId) ?? [];
+      if (others.length === 0) continue;
+      out.push(
+        d(
+          'ERC_FLASH_PIN',
+          'error',
+          `${pinId} is reserved for the SPI flash`,
+          `${pinId} is wired to ${others.map((o) => `${o.part.name}.${o.pin.id}`).join(', ')}. GPIO6–11 are connected to the internal SPI flash and must never be used.`,
+          [pinAnchor(rp), ...others.map(pinAnchor)],
+          { why: 'Using the flash bus pins corrupts program memory and crashes the chip.', data: { pinId } },
+        ),
+      );
+    }
+
+    for (const pinId of rulesC.inputOnlyPins ?? []) {
+      const rp = boardPinById(pinId);
+      if (!rp?.netId) continue;
+      const net = netlist.nets.find((n) => n.id === rp.netId);
+      const others = net?.pins.filter((p) => p.componentId !== boardC.componentId) ?? [];
+      const drivesInput = others.some((o) => o.pin.direction === 'in' && o.pin.role !== 'ground');
+      const num = pinNumber(pinId);
+      const firmwareDrives =
+        num !== undefined &&
+        (new RegExp(`pinMode\\s*\\(\\s*${num}\\s*,\\s*OUTPUT\\s*\\)`).test(fwSourceAll) ||
+          new RegExp(`digitalWrite\\s*\\(\\s*${num}\\s*,`).test(fwSourceAll) ||
+          new RegExp(`analogWrite\\s*\\(\\s*${num}\\s*,`).test(fwSourceAll));
+      if (drivesInput || firmwareDrives) {
+        out.push(
+          d(
+            'ERC_INPUT_ONLY_PIN',
+            'error',
+            `${pinId} is input-only`,
+            `${pinId} cannot drive ${others.map((o) => `${o.part.name}.${o.pin.id}`).join(', ') || 'outputs'} or use an internal pull-up. Use an output-capable GPIO instead.`,
+            [pinAnchor(rp), ...others.map(pinAnchor)],
+            { why: 'ESP32 GPIO34–39 have no output driver and no pull-up/pull-down resistors.', data: { pinId } },
+          ),
+        );
+      }
+    }
+
+    if (usesWifi && (rulesC.adc2Pins?.length ?? 0) > 0) {
+      for (const net of netlist.nets) {
+        const adc2Pin = net.pins.find((p) => p.boardRules && rulesC.adc2Pins!.includes(p.pin.id));
+        const analogSource = net.pins.find((p) => !p.boardRules && p.pin.role === 'analog_out');
+        if (adc2Pin && analogSource) {
+          out.push(
+            d(
+              'ERC_ADC2_WIFI_CONFLICT',
+              'error',
+              `${adc2Pin.pin.id} (ADC2) cannot be read while Wi-Fi is active`,
+              `${analogSource.part.name}.${analogSource.pin.id} is wired to ${adc2Pin.pin.id}, an ADC2 pin, but the firmware uses Wi-Fi. Move it to an ADC1 pin (GPIO32–39).`,
+              [pinAnchor(adc2Pin), pinAnchor(analogSource)],
+              { why: 'On ESP32 the Wi-Fi driver owns ADC2; analogRead() fails while Wi-Fi is enabled.', data: { pinId: adc2Pin.pin.id } },
+            ),
+          );
+        }
+      }
+    }
+
   // ── 2. Net-level checks ───────────────────────────────────────────────────
   for (const net of netlist.nets) {
     const boardPins = boardPinsOnNet(net);
@@ -224,6 +327,28 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
                 `${p.part.name} is wired directly to ${boardDataPins[0].pin.id} with no series resistor. Add a 220–1kΩ resistor.`,
                 [pinAnchor(p), pinAnchor(boardDataPins[0])],
                 { why: 'An LED has almost no resistance; without a resistor the current is limited only by the pin and can exceed its rating.' },
+              ),
+            );
+          }
+        }
+      }
+    }
+
+
+    // 2c-bis. 5V outputs must not drive 3.3V-only board pins
+    if (boardDataPins.length > 0) {
+      const lowVoltBoardPin = boardDataPins.find((bp) => bp.pin.voltageDomain <= 3.3 && bp.pin.fiveVoltTolerant !== true);
+      if (lowVoltBoardPin) {
+        for (const p of otherPins) {
+          if (p.pin.direction === 'out' && p.pin.voltageDomain >= 5) {
+            out.push(
+              d(
+                'ERC_5V_ON_3V3_PIN',
+                'warning',
+                `${p.part.name} drives 5 V into ${lowVoltBoardPin.pin.id}`,
+                `${p.part.name}.${p.pin.id} outputs ${p.pin.voltageDomain} V into ${lowVoltBoardPin.pin.id}, which is a ${lowVoltBoardPin.pin.voltageDomain} V-only pin. Add a level shifter or voltage divider.`,
+                [pinAnchor(p), pinAnchor(lowVoltBoardPin)],
+                { why: 'ESP32 GPIOs are not 5 V tolerant; a 5 V signal can damage the pin.', data: { componentId: p.componentId, pinId: p.pin.id } },
               ),
             );
           }

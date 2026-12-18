@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import type { Part, ProjectDoc } from './types';
 
 const S = 0.1; // 1 three.js unit = 10 mm
@@ -66,6 +67,9 @@ interface Props {
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   pendingPin: { componentId: string; pinId: string } | null;
+  onPinClick?: (ref: { componentId: string; pinId: string }) => void;
+  ghost?: boolean;
+  previewStlBase64?: string | null;
 }
 
 interface SceneHandles {
@@ -75,15 +79,20 @@ interface SceneHandles {
   controls: OrbitControls;
   dynamic: THREE.Group;
   selection: THREE.Group;
+  cadGroup: THREE.Group;
   materials: Map<string, THREE.MeshStandardMaterial>;
   pinDots: Map<string, THREE.Mesh>;
 }
 
-export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Props) {
+export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinClick, ghost, previewStlBase64 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
+  const onPinClickRef = useRef(onPinClick);
+  onPinClickRef.current = onPinClick;
+  const pendingPinRef = useRef(pendingPin);
+  pendingPinRef.current = pendingPin;
 
   // ── Init once ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -134,8 +143,10 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Prop
 
     const dynamic = new THREE.Group();
     const selection = new THREE.Group();
+    const cadGroup = new THREE.Group();
     scene.add(dynamic);
     scene.add(selection);
+    scene.add(cadGroup);
 
     const handles: SceneHandles = {
       scene,
@@ -144,6 +155,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Prop
       controls,
       dynamic,
       selection,
+      cadGroup,
       materials: new Map(),
       pinDots: new Map(),
     };
@@ -164,7 +176,16 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Prop
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(dynamic.children, true);
+      const hits = raycaster.intersectObjects(dynamic.children, true).filter((h) => h.object.visible);
+      for (const hit of hits) {
+        const o = hit.object;
+        if (o.userData.pinId && o.userData.componentId && (pendingPinRef.current || o.parent?.userData.componentId)) {
+          if (o.userData.isPinDot) {
+            onPinClickRef.current?.({ componentId: o.userData.componentId as string, pinId: o.userData.pinId as string });
+            return;
+          }
+        }
+      }
       for (const hit of hits) {
         let obj: THREE.Object3D | null = hit.object;
         while (obj && !obj.userData.componentId) obj = obj.parent;
@@ -256,6 +277,12 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Prop
         emissive: new THREE.Color(0x000000),
         emissiveIntensity: 0,
       });
+      if (ghost) {
+        material.transparent = true;
+        material.opacity = 0.55;
+        material.emissive.setHex(0x22c55e);
+        material.emissiveIntensity = 0.45;
+      }
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = ht / 2;
       mesh.userData.componentId = cid;
@@ -297,7 +324,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Prop
       const curve = new THREE.CatmullRomCurve3([p1, mid, p2], false, 'centripetal', 0.5);
       const tube = new THREE.Mesh(
         new THREE.TubeGeometry(curve, 20, 0.055, 5, false),
-        new THREE.MeshBasicMaterial({ color: netColor(doc, wire.netId) }),
+        new THREE.MeshBasicMaterial({ color: ghost ? 0x86efac : netColor(doc, wire.netId), transparent: ghost, opacity: ghost ? 0.85 : 1 }),
       );
       tube.userData.componentId = wire.from.componentId;
       h.dynamic.add(tube);
@@ -317,7 +344,8 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Prop
         dot.position.copy(pos);
         dot.userData.componentId = cid;
         dot.userData.pinId = pin.id;
-        dot.visible = false; // shown for selected component / pending connection
+        dot.userData.isPinDot = true;
+        dot.visible = !!pendingPin; // show all pins while wiring; otherwise only the selected component's pins
         h.pinDots.set(`${cid}.${pin.id}`, dot);
         h.dynamic.add(dot);
       }
@@ -350,7 +378,44 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Prop
         (dot.material as THREE.MeshBasicMaterial).color.setHex(0xfacc15);
       }
     }
-  }, [doc, catalog, selectedId, pendingPin]);
+  }, [doc, catalog, selectedId, pendingPin, ghost]);
+
+  // ── CAD STL preview overlay ───────────────────────────────────────────────
+  useEffect(() => {
+    const h = handlesRef.current;
+    if (!h) return;
+    h.cadGroup.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const mat = (mesh as any).material as THREE.Material | undefined;
+      if (mat) mat.dispose();
+    });
+    h.cadGroup.clear();
+    if (!previewStlBase64) return;
+    try {
+      const bin = atob(previewStlBase64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const geometry = new STLLoader().parse(bytes.buffer);
+      geometry.computeVertexNormals();
+      const material = new THREE.MeshStandardMaterial({
+        color: 0x60a5fa,
+        transparent: true,
+        opacity: 0.42,
+        roughness: 0.4,
+        metalness: 0.1,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.scale.setScalar(S);
+      mesh.userData.isCadPreview = true;
+      h.cadGroup.add(mesh);
+    } catch {
+      /* ignore malformed STL previews */
+    }
+  }, [previewStlBase64]);
 
   return <div className="scene" ref={mountRef} />;
 }

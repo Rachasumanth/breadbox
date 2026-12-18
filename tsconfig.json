@@ -23,6 +23,27 @@
       ],
       "@breadbox/projects": [
         "./packages/projects/src/index.ts"
+      ],
+      "@breadbox/artifacts": [
+        "./packages/artifacts/src/index.ts"
+      ],
+      "@breadbox/flash": [
+        "./packages/flash/src/index.ts"
+      ],
+      "@breadbox/cad": [
+        "./packages/cad/src/index.ts"
+      ],
+      "@breadbox/sourcing": [
+        "./packages/sourcing/src/index.ts"
+      ],
+      "@breadbox/collab": [
+        "./packages/collab/src/index.ts"
+      ],
+      "@breadbox/telemetry": [
+        "./packages/telemetry/src/index.ts"
+      ],
+      "@breadbox/mcp-server": [
+        "./cloud/mcp-server/src/index.ts"
       ]
     }
   },

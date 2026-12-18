@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  core:
+    name: Core (schema, catalog, verifiers, bench, collab, sourcing, artifacts, flash, MCP, API)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run catalog:validate
+      - run: npm run typecheck
+      - run: npm run typecheck:web
+      - run: npm run bench
+      - run: npm run bench:export
+      - run: npx vitest run packages/verifiers packages/catalog packages/collab packages/sourcing packages/artifacts packages/flash cloud/mcp-server apps/api
+      - run: npm run build:web
+
+  avr-sim:
+    name: AVR compile + simulation + HIL
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: arduino/setup-arduino-cli@v2
+      - run: arduino-cli core update-index && arduino-cli core install arduino:avr
+      - run: arduino-cli lib install "Servo" "Adafruit GFX Library" "Adafruit SSD1306" "DHT sensor library" "LiquidCrystal I2C"
+      - run: npx vitest run packages/sim/src/sim.test.ts packages/sim/src/t3.test.ts packages/sim/src/hil.test.ts
+
+  esp32:
+    name: ESP32 compile + ERC + power
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: arduino/setup-arduino-cli@v2
+      - run: arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - run: arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+      - run: arduino-cli lib install "Adafruit GFX Library" "Adafruit SSD1306" "DHT sensor library"
+      - run: npx vitest run packages/sim/src/esp32.test.ts
+
+  cad:
+    name: Parametric CAD + DFM (build123d)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: npm ci
+      - run: pip install build123d trimesh numpy
+      - run: npx vitest run packages/cad

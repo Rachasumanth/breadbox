@@ -77,6 +77,56 @@ export interface SimState {
     | { kind: 'lcd'; width: number; height: number; text: string[] }
   >;
   serial: string;
+  power?: DynamicPowerState;
+}
+
+export interface PowerEvent {
+  atMs: number;
+  railV: number;
+  currentA: number;
+  kind: 'brownout_reset';
+}
+
+export interface DynamicPowerState {
+  railV: number;
+  batteryV: number;
+  currentA: number;
+  capV: number;
+  brownoutCount: number;
+  events: PowerEvent[];
+  source: string;
+  stalled: string[];
+}
+
+interface PowerMotor {
+  componentId: string;
+  stallA: number;
+  noLoadA: number;
+  stalled: boolean;
+  viaRelay: boolean;
+  binding: DeviceBinding;
+}
+
+interface PowerModel {
+  vocV: number;
+  rintOhm: number;
+  dropoutV: number;
+  mainRailV: number;
+  brownoutV: number;
+  vinFed: boolean;
+  usbImplicit: boolean;
+  baseLoadsA: number;
+  capFarads: number;
+  sourceId: string;
+  railV: number;
+  batteryV: number;
+  currentA: number;
+  capV: number;
+  brownoutCount: number;
+  events: PowerEvent[];
+  nextBrownoutCycle: number;
+  lastPowerCycle: number;
+  motors: PowerMotor[];
 }
 
 class I2CBus implements TWIEventHandler {
@@ -139,6 +189,7 @@ export class AvrSimulator {
   private readonly servoPulseUs = new Map<string, number>();
   private readonly pending: Array<{ atCycle: number; fn: () => void }> = [];
   private serialBuffer = '';
+  private powerModel?: PowerModel;
 
   constructor(doc: ProjectDoc, catalog: PartLookup, firmwareHex: string) {
     this.netlist = buildNetlist(doc, catalog);
@@ -165,6 +216,7 @@ export class AvrSimulator {
     this.twi.eventHandler = new I2CBus(this);
     this.adc = new AVRADC(this.cpu, adcConfig);
     this.setupDevices(doc, catalog);
+    this.setupPowerModel(doc, catalog);
   }
 
   // ── Wiring helpers ────────────────────────────────────────────────────────
@@ -367,6 +419,187 @@ export class AvrSimulator {
     this.ports[pm.port].setPin(pm.bit, !!value);
   }
 
+  // ── T3 coupled electromechanical power model ──────────────────────────────
+
+  private setupPowerModel(doc: ProjectDoc, catalog: PartLookup): void {
+    const rules = this.netlist.board?.rules;
+    if (!rules) return;
+    const mainRailId: '5V' | '3V3' = !rules.rails.some((r) => r.id === '5V') && rules.rails.some((r) => r.id === '3V3') ? '3V3' : '5V';
+    const mainRailV = mainRailId === '3V3' ? 3.3 : 5;
+    const regulatorDropout = mainRailId === '3V3' ? 0.6 : 1.0;
+    const brownoutV = rules.brownoutV;
+
+    // Which source feeds the board (VIN or main rail)? Otherwise implicit USB.
+    let sourceId = 'usb';
+    let vocV = mainRailV;
+    let rintOhm = 0.25;
+    let vinFed = false;
+    let usbImplicit = true;
+    let dropoutV = 0;
+    const boardComp = this.netlist.board!;
+    const boardPowerPins = boardComp.part.electrical.pins.filter((p) => p.role === 'power' && p.direction === 'power');
+    outer: for (const bp of boardPowerPins) {
+      if (bp.rail !== 'VIN' && bp.rail !== mainRailId) continue;
+      const net = this.netOf(boardComp.componentId, bp.id);
+      if (!net) continue;
+      const srcPin = net.pins.find((p) => p.part.behavioral?.kind === 'power_source' && p.pin.role === 'power');
+      if (srcPin) {
+        const sp = srcPin.part.behavioral!.params;
+        sourceId = srcPin.componentId;
+        vocV = typeof sp.vocV === 'number' ? sp.vocV : mainRailV;
+        rintOhm = typeof sp.rintOhm === 'number' ? sp.rintOhm : 0.25;
+        vinFed = bp.rail === 'VIN';
+        usbImplicit = false;
+        dropoutV = vinFed ? regulatorDropout : 0;
+        break outer;
+      }
+    }
+    if (usbImplicit) {
+      vocV = mainRailV;
+      rintOhm = 0.25;
+      dropoutV = 0;
+      vinFed = false;
+    }
+
+    // Static base loads (everything except motors/pumps/sources/passives)
+    const boardParams = boardComp.part.behavioral?.params ?? {};
+    let baseLoadsA = typeof boardParams.idleMa === 'number' ? (boardParams.idleMa as number) / 1000 : 0.05;
+    let capFarads = 0;
+    for (const [componentId, comp] of Object.entries(doc.components)) {
+      const part = catalog.get(comp.partId);
+      const kind = part?.behavioral?.kind;
+      if (!part || !kind) continue;
+      if (['power_source', 'capacitor', 'resistor', 'mechanical', 'mcu_board', 'dc_motor', 'pump', 'motor_driver'].includes(kind)) {
+        if (kind === 'capacitor') {
+          const uf = part.behavioral?.params.capacitanceUf;
+          if (typeof uf === 'number') capFarads += uf * 1e-6;
+        }
+        continue;
+      }
+      if (componentId === boardComp.componentId) continue;
+      // Only count modules powered from a board rail or source (not unpowered)
+      baseLoadsA += (part.electrical.typicalCurrentMa ?? 0) / 1000;
+    }
+
+    const motors: PowerMotor[] = [];
+    for (const [componentId, b] of this.bindings) {
+      if (b.kind === 'dc_motor') {
+        motors.push({
+          componentId,
+          stallA: typeof b.params.stallCurrentA === 'number' ? (b.params.stallCurrentA as number) : 0.8,
+          noLoadA: typeof b.params.noLoadCurrentA === 'number' ? (b.params.noLoadCurrentA as number) : 0.15,
+          stalled: false,
+          viaRelay: false,
+          binding: b,
+        });
+      } else if (b.kind === 'pump') {
+        motors.push({
+          componentId,
+          stallA: typeof b.params.stallCurrentA === 'number' ? (b.params.stallCurrentA as number) : 0.45,
+          noLoadA: 0.3,
+          stalled: false,
+          viaRelay: true,
+          binding: b,
+        });
+      }
+    }
+
+    this.powerModel = {
+      vocV,
+      rintOhm,
+      dropoutV,
+      mainRailV,
+      brownoutV,
+      vinFed,
+      usbImplicit,
+      baseLoadsA,
+      capFarads,
+      sourceId,
+      railV: mainRailV,
+      batteryV: vocV,
+      currentA: baseLoadsA,
+      capV: mainRailV,
+      brownoutCount: 0,
+      events: [],
+      nextBrownoutCycle: 0,
+      lastPowerCycle: this.cpu.cycles,
+      motors,
+    };
+  }
+
+  private updatePower(dtMs: number): void {
+    const pm = this.powerModel;
+    if (!pm) return;
+    let motorA = 0;
+    for (const m of pm.motors) {
+      if (m.stalled) {
+        motorA += m.stallA;
+        continue;
+      }
+      if (m.viaRelay) {
+        const on = m.binding.relayIn ? this.pinValue(m.binding.relayIn) : 0;
+        if (on) motorA += m.noLoadA;
+      } else if (m.binding.motor) {
+        const in1 = this.pinValue(m.binding.motor.in1);
+        const in2 = this.pinValue(m.binding.motor.in2);
+        const duty = m.binding.motor.en ? this.dutyOf(m.binding.motor.en) : 1;
+        const running = in1 !== in2;
+        if (running) motorA += m.noLoadA + duty * (m.stallA - m.noLoadA);
+      }
+    }
+    const totalA = pm.baseLoadsA + motorA;
+    let batteryA = totalA;
+    if (!pm.usbImplicit && pm.vinFed) {
+      // Board loads go through the regulator; motors draw directly from the pack
+      batteryA = pm.baseLoadsA / 0.85 + motorA;
+    }
+    const batteryV = Math.max(0, pm.vocV - batteryA * pm.rintOhm);
+    const railTarget = pm.usbImplicit
+      ? Math.min(pm.mainRailV, Math.max(0, batteryV))
+      : pm.vinFed
+        ? Math.min(pm.mainRailV, Math.max(0, batteryV - pm.dropoutV))
+        : Math.min(pm.mainRailV, Math.max(0, batteryV));
+    if (pm.capFarads > 0) {
+      const tauMs = Math.max(0.01, pm.rintOhm * pm.capFarads * 1000);
+      const alpha = 1 - Math.exp(-dtMs / tauMs);
+      pm.capV += (railTarget - pm.capV) * alpha;
+    } else {
+      pm.capV = railTarget;
+    }
+    pm.railV = Math.max(0, Math.min(pm.mainRailV, pm.capV));
+    pm.batteryV = batteryV;
+    pm.currentA = totalA;
+
+    if (pm.railV < pm.brownoutV && this.cpu.cycles >= pm.nextBrownoutCycle) {
+      pm.events.push({
+        atMs: Math.round((this.cpu.cycles / F_CPU) * 1000 * 100) / 100,
+        railV: Math.round(pm.railV * 100) / 100,
+        currentA: Math.round(totalA * 100) / 100,
+        kind: 'brownout_reset',
+      });
+      pm.brownoutCount++;
+      pm.nextBrownoutCycle = this.cpu.cycles + Math.round(0.05 * F_CPU);
+      // Brownout reset: restart the MCU and clear in-flight peripherals
+      this.cpu.reset();
+      this.usart.reset();
+      this.pending.length = 0;
+      this.pinValues.clear();
+      this.transitions.clear();
+      this.servoPulseUs.clear();
+      this.riseCycle.clear();
+    }
+  }
+
+  /** Mark a motor/pump as mechanically stalled (wheel blocked) or released. */
+  setMotorStall(componentId: string, stalled: boolean): boolean {
+    const pm = this.powerModel;
+    if (!pm) return false;
+    const m = pm.motors.find((x) => x.componentId === componentId);
+    if (!m) return false;
+    m.stalled = stalled;
+    return true;
+  }
+
   // ── Public control API ────────────────────────────────────────────────────
 
   /** Run unthrottled for the given number of simulated milliseconds. */
@@ -381,6 +614,12 @@ export class AvrSimulator {
       for (let i = 0; i < step; i++) {
         avrInstruction(this.cpu);
         this.cpu.tick();
+      }
+      if (this.powerModel) {
+        while (this.cpu.cycles - this.powerModel.lastPowerCycle >= F_CPU / 1000) {
+          this.powerModel.lastPowerCycle += F_CPU / 1000;
+          this.updatePower(1);
+        }
       }
       this.processPending();
     }
@@ -556,6 +795,7 @@ export class AvrSimulator {
       }
     }
 
+    const pm = this.powerModel;
     return {
       timeMs: Math.round((this.cpu.cycles / F_CPU) * 1000 * 1000) / 1000,
       pins: Object.fromEntries(this.pinValues),
@@ -565,6 +805,20 @@ export class AvrSimulator {
       motors,
       displays,
       serial: this.serialBuffer,
+      ...(pm
+        ? {
+            power: {
+              railV: Math.round(pm.railV * 1000) / 1000,
+              batteryV: Math.round(pm.batteryV * 1000) / 1000,
+              currentA: Math.round(pm.currentA * 1000) / 1000,
+              capV: Math.round(pm.capV * 1000) / 1000,
+              brownoutCount: pm.brownoutCount,
+              events: [...pm.events],
+              source: pm.sourceId,
+              stalled: pm.motors.filter((m) => m.stalled).map((m) => m.componentId),
+            },
+          }
+        : {}),
     };
   }
 }

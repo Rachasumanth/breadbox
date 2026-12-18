@@ -17,7 +17,7 @@ export interface SourceResult {
 export interface PowerResult {
   scenario: PowerScenario;
   sources: SourceResult[];
-  rail5V?: { currentMa: number; maxMa: number; voltageV: number };
+  rail5V?: { currentMa: number; maxMa: number; voltageV: number; railId?: '5V' | '3V3' };
   diagnostics: Diagnostic[];
 }
 
@@ -145,6 +145,10 @@ export function simulatePowerBudget(
   const netlist = buildNetlist(doc, catalog);
   const board = netlist.board;
   const rules = board?.rules;
+  const mainRailId: '5V' | '3V3' =
+    rules && !rules.rails.some((r) => r.id === '5V') && rules.rails.some((r) => r.id === '3V3') ? '3V3' : '5V';
+  const mainRailV = mainRailId === '3V3' ? 3.3 : 5;
+  const mainRailDropoutV = mainRailId === '3V3' ? 0.6 : 1.0;
   const results: PowerResult[] = [];
 
   // Identify explicit sources
@@ -187,7 +191,7 @@ export function simulatePowerBudget(
       let supply: Load['supply'];
       if (vinSourceId) supply = { kind: 'source', componentId: vinSourceId };
       else if (board5VSourceId) supply = { kind: 'source', componentId: board5VSourceId };
-      else supply = { kind: 'rail', rail: '5V' };
+      else supply = { kind: 'rail', rail: mainRailId };
       loads.push({ componentId: board.componentId, name: board.part.name, currentMa: mcuMa, supply, kind: 'mcu_board' });
     }
 
@@ -213,33 +217,35 @@ export function simulatePowerBudget(
     const railLoads: Record<'5V' | '3V3', number> = { '5V': 0, '3V3': 0 };
     const sourceDirect: Record<string, number> = {};
     for (const l of loads) {
+      if (l.kind === 'mcu_board') continue; // MCU current is accounted for explicitly below
       if (l.supply.kind === 'rail') railLoads[l.supply.rail] += l.currentMa;
       else if (l.supply.kind === 'source') sourceDirect[l.supply.componentId] = (sourceDirect[l.supply.componentId] ?? 0) + l.currentMa;
     }
 
-    const fiveRail = rules?.rails.find((r) => r.id === '5V');
-    const railMaxMa = fiveRail?.maxMa ?? 500;
+    const mainRail = rules?.rails.find((r) => r.id === mainRailId);
+    const railMaxMa = mainRail?.maxMa ?? (mainRailId === '3V3' ? 600 : 500);
     const brownoutV = rules?.brownoutV ?? 2.7;
     const vinRail = rules?.rails.find((r) => r.id === 'VIN');
     const vinMinV = vinRail?.minV ?? 7;
     const vinMaxV = vinRail?.maxV ?? 12;
-    const dropoutV = 1.0;
+    const dropoutV = mainRailDropoutV;
     const regEff = 0.85;
+    const otherRailId: '5V' | '3V3' = mainRailId === '5V' ? '3V3' : '5V';
+    const otherRailV = otherRailId === '3V3' ? 3.3 : 5;
 
-    // Total 5V-rail current includes MCU when MCU supplied via rail (USB) or via VIN regulator
+    // Total main-rail current includes MCU when supplied via rail (USB) or via the VIN regulator
     const mcuLoad = loads.find((l) => l.kind === 'mcu_board');
-    let fiveRailCurrentMa = railLoads['5V'];
+    let mainRailCurrentMa = railLoads[mainRailId];
     if (mcuLoad) {
-      // If MCU is on a source via VIN, its current also passes through the 5V regulator; if on 5V source directly, it's direct.
-      if (mcuLoad.supply.kind === 'rail') fiveRailCurrentMa += mcuLoad.currentMa;
+      if (mcuLoad.supply.kind === 'rail' && mcuLoad.supply.rail === mainRailId) mainRailCurrentMa += mcuLoad.currentMa;
       else if (vinSourceId && mcuLoad.supply.kind === 'source' && mcuLoad.supply.componentId === vinSourceId) {
-        fiveRailCurrentMa += mcuLoad.currentMa;
+        mainRailCurrentMa += mcuLoad.currentMa;
       }
     }
 
     const sourceResults: SourceResult[] = [];
-    let fiveRailVoltageV = 5;
-    let fiveRailSuppliedByUsb = false;
+    let mainRailVoltageV = mainRailV;
+    let mainRailSuppliedByUsb = false;
 
     // Explicit sources
     for (const sid of sourceIds) {
@@ -248,19 +254,19 @@ export function simulatePowerBudget(
       const vocV = typeof params.vocV === 'number' ? params.vocV : 5;
       const rint = typeof params.rintOhm === 'number' ? params.rintOhm : 0.2;
       const maxA = typeof params.maxDischargeA === 'number' ? params.maxDischargeA : 1;
-      const feedsVia5V = board5VSourceId === sid;
-      const directMa = (sourceDirect[sid] ?? 0) + (feedsVia5V ? railLoads['5V'] + railLoads['3V3'] : 0);
+      const feedsViaMainRail = board5VSourceId === sid;
+      const directMa = (sourceDirect[sid] ?? 0) + (feedsViaMainRail ? railLoads['5V'] + railLoads['3V3'] : 0);
       let v = vocV;
       let totalA = 0;
       for (let i = 0; i < 30; i++) {
-        // For VIN-fed boards, the 5V/3V3 loads are drawn through the regulator
+        // For VIN-fed boards, the board-rail loads are drawn through the regulator
         let regInputMa = 0;
         if (vinSourceId === sid) {
           const vIn = Math.max(1, v - dropoutV);
-          const out5 = Math.min(5, vIn);
+          const outMain = Math.min(mainRailV, vIn);
           const mcuOnSource = mcuLoad && mcuLoad.supply.kind === 'source' && mcuLoad.supply.componentId === sid ? mcuLoad.currentMa : 0;
-          regInputMa = ((railLoads['5V'] + mcuOnSource) * (5 / Math.max(1, out5))) / regEff;
-          regInputMa += (railLoads['3V3'] * (3.3 / Math.max(1, out5))) / regEff;
+          regInputMa = ((railLoads[mainRailId] + mcuOnSource) * (mainRailV / Math.max(1, outMain))) / regEff;
+          regInputMa += (railLoads[otherRailId] * (otherRailV / Math.max(1, outMain))) / regEff;
         }
         totalA = (directMa + regInputMa) / 1000;
         v = Math.max(0, vocV - totalA * rint);
@@ -281,7 +287,7 @@ export function simulatePowerBudget(
         });
       }
       if (vinSourceId === sid) {
-        if (v < vinMinV) {
+        if (v < vinMinV - 0.2) {
           diagnostics.push({
             code: 'PWR_VIN_SAG',
             severity: 'error',
@@ -301,14 +307,14 @@ export function simulatePowerBudget(
             data: { scenario, sourceId: sid, vUnderLoad: v, vinMaxV },
           });
         }
-        const v5 = Math.min(5, Math.max(0, v - dropoutV));
-        fiveRailVoltageV = Math.min(fiveRailVoltageV, v5);
-        if (v5 < 4.75) {
+        const v5 = Math.min(mainRailV, Math.max(0, v - dropoutV));
+        mainRailVoltageV = Math.min(mainRailVoltageV, v5);
+        if (v5 < mainRailV - 0.25) {
           diagnostics.push({
             code: 'PWR_REGULATOR_DROPOUT',
             severity: v5 < brownoutV ? 'error' : 'warning',
-            title: '5V rail droops under load',
-            message: `Under "${scenario}" the 5V rail falls to ${v5.toFixed(2)} V (regulator dropout ~${dropoutV} V).`,
+            title: `${mainRailId} rail droops under load`,
+            message: `Under "${scenario}" the ${mainRailId} rail falls to ${v5.toFixed(2)} V (regulator dropout ~${dropoutV} V).`,
             why: 'A linear regulator cannot hold 5 V when its input drops below ~6 V.',
             anchors: [anchor, ...(board ? [{ componentId: board.componentId }] : [])],
             data: { scenario, sourceId: sid, railV: v5 },
@@ -330,45 +336,56 @@ export function simulatePowerBudget(
 
     // Implicit USB source for the board (when VIN is not fed and no source feeds 5V pin)
     if (board && !vinSourceId && !board5VSourceId) {
-      fiveRailSuppliedByUsb = true;
-      const usbCurrentMa = fiveRailCurrentMa + railLoads['3V3'];
-      const vUsb = Math.max(0, 5 - (usbCurrentMa / 1000) * 0.25);
-      fiveRailVoltageV = vUsb;
+      mainRailSuppliedByUsb = true;
+      const usbCurrentMa = mainRailCurrentMa + (mainRailId === '5V' ? railLoads['3V3'] : 0);
+      const vUsb = Math.max(0, mainRailV - (usbCurrentMa / 1000) * 0.25);
+      mainRailVoltageV = vUsb;
       if (usbCurrentMa > railMaxMa) {
         diagnostics.push({
           code: 'PWR_REGULATOR_OVERLOAD',
           severity: 'error',
-          title: 'USB / 5V rail overloaded',
-          message: `Under "${scenario}" the 5V rail draws ${Math.round(usbCurrentMa)} mA, above the ${railMaxMa} mA limit (${fiveRail?.source ?? 'USB'}).`,
-          why: 'The Arduino 5V rail (USB or onboard regulator) can only supply about 500 mA; motors must use a separate supply through their driver.',
+          title: `USB / ${mainRailId} rail overloaded`,
+          message: `Under "${scenario}" the ${mainRailId} rail draws ${Math.round(usbCurrentMa)} mA, above the ${railMaxMa} mA limit (${mainRail?.source ?? 'USB'}).`,
+          why: 'The board supply rail (USB or onboard regulator) has a limited current budget; motors must use a separate supply through their driver.',
           anchors: [{ componentId: board.componentId }],
           data: { scenario, currentMa: Math.round(usbCurrentMa), maxMa: railMaxMa },
         });
       }
+      if (vUsb < brownoutV) {
+        diagnostics.push({
+          code: 'PWR_BROWNOUT_RISK',
+          severity: 'error',
+          title: 'Brownout reset risk',
+          message: `Under "${scenario}" the MCU supply falls to ${vUsb.toFixed(2)} V, below the ${brownoutV} V brownout threshold — the board will reset.`,
+          why: 'When the supply dips below the brownout detector threshold the MCU resets.',
+          anchors: [{ componentId: board.componentId }],
+          data: { scenario, railV: vUsb, brownoutV },
+        });
+      }
     } else if (board && board5VSourceId) {
-      // Board 5V pin fed by an external 5V source (power bank)
+      // Board rail fed by an external source (e.g., power bank on the 5V pin)
       const src = sourceResults.find((s) => s.componentId === board5VSourceId);
-      fiveRailVoltageV = src ? src.vUnderLoad : 5;
+      mainRailVoltageV = src ? src.vUnderLoad : mainRailV;
     }
 
     // 5V regulator current check when VIN-fed (board regulator limit)
     if (board && vinSourceId) {
-      if (fiveRailCurrentMa > railMaxMa) {
+      if (mainRailCurrentMa > railMaxMa) {
         diagnostics.push({
           code: 'PWR_REGULATOR_OVERLOAD',
           severity: 'error',
-          title: 'Board 5V regulator overloaded',
-          message: `Under "${scenario}" the board's 5V rail draws ${Math.round(fiveRailCurrentMa)} mA, above its ${railMaxMa} mA limit.`,
-          why: 'The onboard linear regulator and its thermal limit cannot supply motor-class currents.',
+          title: `Board ${mainRailId} regulator overloaded`,
+          message: `Under "${scenario}" the board's ${mainRailId} rail draws ${Math.round(mainRailCurrentMa)} mA, above its ${railMaxMa} mA limit.`,
+          why: 'The onboard regulator and its thermal limit cannot supply motor-class currents.',
           anchors: [{ componentId: board.componentId }],
-          data: { scenario, currentMa: Math.round(fiveRailCurrentMa), maxMa: railMaxMa },
+          data: { scenario, currentMa: Math.round(mainRailCurrentMa), maxMa: railMaxMa },
         });
       }
     }
     // 3.3V rail check (FTDI ~50 mA)
     const rail33 = rules?.rails.find((r) => r.id === '3V3');
     const rail33Max = rail33?.maxMa ?? 50;
-    if (rail33 && railLoads['3V3'] > rail33Max) {
+    if (rail33 && mainRailId !== '3V3' && railLoads['3V3'] > rail33Max) {
       diagnostics.push({
         code: 'PWR_REGULATOR_OVERLOAD',
         severity: 'error',
@@ -386,7 +403,7 @@ export function simulatePowerBudget(
       const driverPart = driver ? catalog.get(driver[1].partId) : undefined;
       const dropV = typeof driverPart?.behavioral?.params.dropV === 'number' ? (driverPart.behavioral.params.dropV as number) : 0;
       // Voltage feeding the motors
-      let supplyV = fiveRailVoltageV;
+      let supplyV = mainRailVoltageV;
       const motorSupply = motors[0].supply;
       if (motorSupply.kind === 'source') {
         supplyV = sourceResults.find((s) => s.componentId === motorSupply.componentId)?.vUnderLoad ?? supplyV;
@@ -429,9 +446,10 @@ export function simulatePowerBudget(
       sources: sourceResults,
       rail5V: board
         ? {
-            currentMa: Math.round(fiveRailCurrentMa + (fiveRailSuppliedByUsb ? railLoads['3V3'] : 0)),
+            currentMa: Math.round(mainRailCurrentMa + (mainRailSuppliedByUsb && mainRailId === '5V' ? railLoads['3V3'] : 0)),
             maxMa: railMaxMa,
-            voltageV: fiveRailVoltageV,
+            voltageV: mainRailVoltageV,
+            railId: mainRailId,
           }
         : undefined,
       diagnostics,

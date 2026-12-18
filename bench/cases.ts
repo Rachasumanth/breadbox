@@ -549,6 +549,94 @@ export const BENCH_CASES: BenchCase[] = [
     },
   },
 
+
+  // ── ESP32 faults ──
+  {
+    id: 'erc-esp32-strapping-gpio12',
+    base: 'esp32-weather-station',
+    faulty: true,
+    fault: 'buzzer wired to strapping pin GPIO12',
+    expect: ['ERC_STRAPPING_PIN'],
+    build: () => {
+      const d = base('esp32-weather-station');
+      setNetPins(d, 'buzzer-sig', ['buzzer.PLUS', 'esp32.GPIO12']);
+      return d;
+    },
+  },
+  {
+    id: 'erc-esp32-input-only',
+    base: 'esp32-weather-station',
+    faulty: true,
+    fault: 'buzzer driven by input-only GPIO34',
+    expect: ['ERC_INPUT_ONLY_PIN'],
+    build: () => {
+      const d = base('esp32-weather-station');
+      setNetPins(d, 'buzzer-sig', ['buzzer.PLUS', 'esp32.GPIO34']);
+      return d;
+    },
+  },
+  {
+    id: 'erc-esp32-flash-pin',
+    base: 'esp32-weather-station',
+    faulty: true,
+    fault: 'button wired to flash pin GPIO6',
+    expect: ['ERC_FLASH_PIN'],
+    build: () => {
+      const d = base('esp32-weather-station');
+      addComponent(d, 'btn', 'push-button', [70, 20, 0], 'Button');
+      addNet(d, 'btn-sig', 'signal', ['btn.A', 'esp32.GPIO6']);
+      d.nets['gnd'].connections.push({ componentId: 'btn', pinId: 'B' });
+      return d;
+    },
+  },
+  {
+    id: 'erc-esp32-adc2-wifi-conflict',
+    base: 'esp32-weather-station',
+    faulty: true,
+    fault: 'soil analog output on ADC2 pin GPIO4 with Wi-Fi firmware',
+    expect: ['ERC_ADC2_WIFI_CONFLICT'],
+    build: () => {
+      const d = base('esp32-weather-station');
+      addComponent(d, 'soil', 'soil-moisture-sensor', [-80, -80, 0], 'Soil');
+      addNet(d, 'soil-ao', 'signal', ['soil.AO', 'esp32.GPIO4']);
+      d.nets['rail-3v3'].connections.push({ componentId: 'soil', pinId: 'VCC' });
+      d.nets['gnd'].connections.push({ componentId: 'soil', pinId: 'GND' });
+      return d;
+    },
+  },
+  {
+    id: 'erc-5v-on-3v3-pin',
+    base: 'esp32-weather-station',
+    faulty: true,
+    fault: 'HC-SR04 ECHO (5V) wired to 3.3V-only GPIO17',
+    expect: ['ERC_5V_ON_3V3_PIN'],
+    build: () => {
+      const d = base('esp32-weather-station');
+      addComponent(d, 'sonar', 'hc-sr04', [-75, -80, 0], 'HC-SR04');
+      addComponent(d, 'psu', 'usb-power-5v', [-75, -120, 0], '5V supply');
+      addNet(d, 'sonar-vcc', 'power', ['sonar.VCC', 'psu.PLUS']);
+      addNet(d, 'sonar-trig', 'signal', ['sonar.TRIG', 'esp32.GPIO18']);
+      addNet(d, 'sonar-echo', 'signal', ['sonar.ECHO', 'esp32.GPIO17']);
+      d.nets['gnd'].connections.push({ componentId: 'sonar', pinId: 'GND' }, { componentId: 'psu', pinId: 'MINUS' });
+      return d;
+    },
+  },
+  {
+    id: 'pwr-esp32-3v3-overload',
+    base: 'esp32-weather-station',
+    faulty: true,
+    fault: 'servo + Wi-Fi burst exceed the 3.3V regulator budget',
+    expect: ['PWR_REGULATOR_OVERLOAD'],
+    build: () => {
+      const d = base('esp32-weather-station');
+      addComponent(d, 'servo', 'sg90-servo', [70, 15, 0], 'Servo');
+      addNet(d, 'servo-sig', 'signal', ['servo.SIG', 'esp32.GPIO26']);
+      d.nets['rail-3v3'].connections.push({ componentId: 'servo', pinId: 'VCC' });
+      d.nets['gnd'].connections.push({ componentId: 'servo', pinId: 'GND' });
+      return d;
+    },
+  },
+
   // ── Mechanical faults ──
   {
     id: 'mech-collision-motor-driver',

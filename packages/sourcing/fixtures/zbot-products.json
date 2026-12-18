@@ -1,0 +1,7 @@
+[
+  { "id": 101, "name": "Arduino UNO R3 Development Board", "permalink": "https://zbotic.in/product/arduino-uno-r3/", "sku": "ZB-UNO-R3", "is_in_stock": true, "prices": { "price": "49900", "currency_minor_unit": 2, "currency_code": "INR" } },
+  { "id": 102, "name": "ESP32 DevKit V1 WiFi Bluetooth Board 30 Pin", "permalink": "https://zbotic.in/product/esp32-devkit-v1/", "sku": "ZB-ESP32-DEVKIT", "is_in_stock": true, "prices": { "price": "32900", "currency_minor_unit": 2, "currency_code": "INR" } },
+  { "id": 103, "name": "DHT22 AM2302 Temperature Humidity Sensor", "permalink": "https://zbotic.in/product/dht22-sensor/", "sku": "ZB-DHT22", "is_in_stock": true, "prices": { "price": "22900", "currency_minor_unit": 2, "currency_code": "INR" } },
+  { "id": 104, "name": "TT Gear Motor Yellow with Wheel", "permalink": "https://zbotic.in/product/tt-gear-motor/", "sku": "ZB-TT-MOTOR", "is_in_stock": false, "prices": { "price": "6900", "currency_minor_unit": 2, "currency_code": "INR" } },
+  { "id": 105, "name": "5V Single Channel Relay Module", "permalink": "https://zbotic.in/product/5v-relay-module/", "sku": "ZB-RELAY-1CH", "is_in_stock": true, "prices": { "price": "6900", "currency_minor_unit": 2, "currency_code": "INR" } }
+]

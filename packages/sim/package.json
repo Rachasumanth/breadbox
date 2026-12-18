@@ -14,5 +14,8 @@
     "@breadbox/catalog": "*",
     "@breadbox/verifiers": "*",
     "avr8js": "^0.21.1"
+  },
+  "devDependencies": {
+    "@breadbox/telemetry": "*"
   }
 }

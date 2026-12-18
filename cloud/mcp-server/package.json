@@ -1,0 +1,16 @@
+{
+  "name": "@breadbox/mcp-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "LicenseRef-Breadbox-Proprietary",
+  "exports": { ".": "./src/index.ts" },
+  "bin": { "breadbox-mcp": "./src/server.ts" },
+  "dependencies": {
+    "@breadbox/schema": "*",
+    "@breadbox/catalog": "*",
+    "@breadbox/verifiers": "*",
+    "@breadbox/tool-registry": "*",
+    "@breadbox/projects": "*"
+  }
+}

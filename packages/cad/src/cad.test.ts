@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import { catalog } from '@breadbox/catalog';
+import { getTemplate } from '@breadbox/projects';
+import { generateCad } from './index.js';
+
+describe('parametric CAD + DFM (build123d + trimesh)', () => {
+  it('generates a watertight mounting plate with holes for mount frames and corners', () => {
+    const doc = getTemplate('line-follower')!;
+    const res = generateCad(doc, catalog, 'plate', { thicknessMm: 3, marginMm: 10 });
+    expect(res.ok, res.error).toBe(true);
+    expect(res.dfm!.watertight).toBe(true);
+    expect(res.dfm!.isVolume).toBe(true);
+    expect(res.dfm!.bodies).toBe(1);
+    expect(res.dfm!.bboxMm[2]).toBeCloseTo(3, 1);
+    expect(res.dfm!.triangles).toBeGreaterThan(500);
+    const holes = (res.extra as any).holes as Array<{ componentId: string }>;
+    expect(holes.filter((h) => h.componentId === 'uno').length).toBe(1);
+    expect(holes.filter((h) => h.componentId === 'driver').length).toBe(1);
+    expect(holes.filter((h) => h.componentId === 'corner').length).toBe(4);
+    // STL (binary) and STEP payloads decode to real files
+    const stl = Buffer.from(res.stlBase64!, 'base64');
+    expect(stl.length).toBeGreaterThan(84);
+    expect(stl.readUInt32LE(80)).toBe(res.dfm!.triangles);
+    const step = Buffer.from(res.stepBase64!, 'base64').toString('utf8');
+    expect(step).toContain('ISO-10303-21');
+    expect(res.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+  }, 60_000);
+
+  it('generates an enclosure with lid, screw bosses and a USB cutout, passing DFM', () => {
+    const doc = getTemplate('weather-station')!;
+    const res = generateCad(doc, catalog, 'enclosure', { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3 });
+    expect(res.ok, res.error).toBe(true);
+    expect(res.dfm!.watertight).toBe(true);
+    expect(res.dfm!.isVolume).toBe(true);
+    expect(res.dfm!.bodies).toBe(2); // body + lid
+    expect(res.dfm!.minWallMm).toBe(2.4);
+    expect(res.dfm!.overhangAreaPct).toBeLessThanOrEqual(5);
+    const extra = res.extra as any;
+    expect(extra.cutouts.some((c: any) => c.name === 'usb')).toBe(true);
+    expect(extra.bossCenters.length).toBe(4);
+    expect(res.diagnostics.filter((d) => d.severity === 'error' || d.severity === 'warning')).toEqual([]);
+  }, 60_000);
+
+  it('flags thin walls and tight clearance through DFM diagnostics', () => {
+    const doc = getTemplate('weather-station')!;
+    const res = generateCad(doc, catalog, 'enclosure', { wallMm: 0.4, clearanceMm: 0.1, marginMm: 8 });
+    expect(res.ok, res.error).toBe(true);
+    const codes = res.diagnostics.map((d) => d.code);
+    expect(codes).toContain('DFM_WALL_THIN');
+    expect(codes).toContain('DFM_CLEARANCE_TIGHT');
+  }, 60_000);
+
+  it('fails cleanly when the project has no components', () => {
+    const doc = structuredClone(getTemplate('line-follower')!);
+    doc.components = {};
+    doc.nets = {};
+    doc.wires = {};
+    const res = generateCad(doc, catalog, 'plate');
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('at least one component');
+  });
+});

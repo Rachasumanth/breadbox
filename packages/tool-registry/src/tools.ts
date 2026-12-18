@@ -1,6 +1,6 @@
 import type { Diagnostic, Net, PinRef, ProjectDoc } from '@breadbox/schema';
 import { verifyProject, simulatePowerBudget, buildNetlist, pinKey } from '@breadbox/verifiers';
-import { compileFirmware } from '@breadbox/sim';
+import { compileFirmware, detectQemu } from '@breadbox/sim';
 import { AvrSimulator } from '@breadbox/sim/runtime';
 import { compactDiagnostic, type ToolContext, type ToolDefinition, type ToolResult } from './types.js';
 
@@ -479,6 +479,7 @@ const compileFirmwareTool: ToolDefinition = {
       data: {
         success: res.success,
         sizeBytes: res.sizeBytes,
+        artifactFormat: res.artifactFormat,
         diagnostics: res.diagnostics.map(compactDiagnostic),
       },
       diagnostics: res.diagnostics,
@@ -507,6 +508,19 @@ const runSimulationTool: ToolDefinition = {
           required: ['atMs', 'componentId', 'pinId', 'value'],
         },
       },
+      stalls: {
+        type: 'array',
+        description: 'Mechanical stall events for motors/pumps (T3 coupled power model)',
+        items: {
+          type: 'object',
+          properties: {
+            atMs: { type: 'number' },
+            componentId: { type: 'string' },
+            stalled: { type: 'boolean' },
+          },
+          required: ['atMs', 'componentId', 'stalled'],
+        },
+      },
     },
     additionalProperties: false,
   },
@@ -518,21 +532,49 @@ const runSimulationTool: ToolDefinition = {
       entry: ctx.doc.firmware.entry,
       libraries: ctx.doc.firmware.libraries,
     });
-    if (!compiled.success || !compiled.hexBase64) {
+    if (!compiled.success) {
       return { ok: false, error: 'Firmware failed to compile.', data: { diagnostics: compiled.diagnostics.map(compactDiagnostic) }, diagnostics: compiled.diagnostics };
+    }
+    if (!compiled.hexBase64) {
+      // ESP32 (binary) firmware compiles, but emulation needs the QEMU worker.
+      const qemu = detectQemu();
+      return {
+        ok: false,
+        error: qemu.available
+          ? 'ESP32 QEMU worker is present but the peripheral bridge is not wired in this build.'
+          : `Firmware compiled (${compiled.sizeBytes ?? '?'} bytes, ${compiled.artifactFormat ?? 'bin'}) but ESP32 emulation requires the QEMU worker (qemu-system-xtensa not installed).`,
+        data: {
+          compiled: true,
+          sizeBytes: compiled.sizeBytes,
+          artifactFormat: compiled.artifactFormat,
+          qemu,
+        },
+      };
     }
     const hex = Buffer.from(compiled.hexBase64, 'base64').toString('utf8');
     const sim = new AvrSimulator(ctx.doc, ctx.catalog, hex);
     const duration = Math.max(10, Math.min(5000, Number(args?.durationMs ?? 800)));
-    const inputs = Array.isArray(args?.inputs) ? [...args.inputs].sort((a: any, b: any) => a.atMs - b.atMs) : [];
+    const events: Array<{ atMs: number; apply: () => void }> = [];
+    for (const inp of Array.isArray(args?.inputs) ? args.inputs : []) {
+      events.push({
+        atMs: Math.max(0, Math.min(duration, Number(inp.atMs ?? 0))),
+        apply: () => sim.setDigitalInput(String(inp.componentId), String(inp.pinId), Number(inp.value) ? 1 : 0),
+      });
+    }
+    for (const st of Array.isArray(args?.stalls) ? args.stalls : []) {
+      events.push({
+        atMs: Math.max(0, Math.min(duration, Number(st.atMs ?? 0))),
+        apply: () => sim.setMotorStall(String(st.componentId), !!st.stalled),
+      });
+    }
+    events.sort((a, b) => a.atMs - b.atMs);
     let now = 0;
-    for (const inp of inputs) {
-      const at = Math.max(0, Math.min(duration, Number(inp.atMs ?? 0)));
-      if (at > now) {
-        sim.runMs(at - now);
-        now = at;
+    for (const ev of events) {
+      if (ev.atMs > now) {
+        sim.runMs(ev.atMs - now);
+        now = ev.atMs;
       }
-      sim.setDigitalInput(String(inp.componentId), String(inp.pinId), Number(inp.value) ? 1 : 0);
+      ev.apply();
     }
     if (duration > now) sim.runMs(duration - now);
     const st = sim.state();
@@ -550,6 +592,7 @@ const runSimulationTool: ToolDefinition = {
         servos: st.servos,
         motors: st.motors,
         displays,
+        ...(st.power ? { power: st.power } : {}),
       },
     };
   },
