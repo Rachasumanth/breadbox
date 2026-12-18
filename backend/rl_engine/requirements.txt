@@ -1,0 +1,15 @@
+# Breadbox RL engine (Python 3.11+; verified on 3.14.7)
+# On a GPU VM install the matching CUDA build of torch instead of torch==2.15.0 (CPU).
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+gymnasium==1.4.0
+stable-baselines3==2.9.2
+torch==2.15.0
+mujoco==4.2.0
+numpy==2.5.3
+onnx==1.24.0
+onnxruntime==1.32.0
+# tests
+pytest==9.0.2
+httpx==0.28.1
+websockets==16.0

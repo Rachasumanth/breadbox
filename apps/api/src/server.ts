@@ -16,6 +16,7 @@ import { buildGuideMarkdown, buildWiringTable, wiringToCsv, buildBom, bomToCsv, 
 import { generateCad } from '@breadbox/cad';
 import { runCoSim } from '@breadbox/physics';
 import { attachCollab } from './collab.js';
+import { attachRlProxy, checkRlBackend } from './rlProxy.js';
 
 loadEnv();
 
@@ -86,6 +87,7 @@ attachCollab(app, {
     saveStore();
   },
 });
+await attachRlProxy(app);
 
 app.get('/sourcing/status', async () => ({
   snapshot: offersSnapshot ? { fetchedAt: offersSnapshot.fetchedAt, status: offersSnapshot.status, partsWithOffers: Object.keys(offersSnapshot.offers).length } : null,
@@ -129,6 +131,7 @@ app.get('/health', async () => {
     templates: TEMPLATES.length,
     runtimes: { avr: true, rp2040: true, esp32Qemu: detectQemu().available },
     fireworks,
+    rlBackend: await checkRlBackend(),
   };
 });
 

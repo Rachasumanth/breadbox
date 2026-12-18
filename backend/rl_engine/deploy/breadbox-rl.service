@@ -1,0 +1,13 @@
+[Unit]
+Description=Breadbox RL Engine (detached PPO training service)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/breadbox/backend/rl_engine
+Environment=BREADBOX_RL_DATA=/var/lib/breadbox-rl
+Environment=OMP_NUM_THREADS=1
+ExecStart=/opt/breadbox/backend/rl_engine/.venv/bin/python -m uvicorn rl_engine.main:app --host 0.0.0.0 --port 8000
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

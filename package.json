@@ -33,7 +33,9 @@
     "pilot:validate": "tsx scripts/hardware-validation.ts",
     "pilot:score": "tsx scripts/pilot-score.ts",
     "hil:replay": "tsx scripts/hil-replay.ts",
-    "twin:parity": "tsx packages/digital-twin/scripts/gen-parity.ts"
+    "twin:parity": "tsx packages/digital-twin/scripts/gen-parity.ts",
+    "rl:dev": "cd backend/rl_engine && .venv/bin/python -m uvicorn rl_engine.main:app --host 0.0.0.0 --port 8000",
+    "rl:test": "cd backend/rl_engine && .venv/bin/python -m pytest -q"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
