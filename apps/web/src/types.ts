@@ -19,7 +19,14 @@ export interface Part {
   name: string;
   category: string;
   shape?: { kind: 'box' | 'cylinder'; size: Vec3; color?: string };
-  mechanical: { bbox: Vec3; model?: string; massGrams?: number };
+  mechanical: {
+    bbox: Vec3;
+    model?: string;
+    massGrams?: number;
+    frames?: Array<{ id: string; type: string; position: Vec3 }>;
+    mountingHoles?: Array<{ id?: string; x: number; y: number; diameterMm: number }>;
+    keepOut?: Array<{ kind: string; widthMm: number; depthMm: number; heightMm?: number; note?: string }>;
+  };
   electrical: { pins: Pin[]; typicalCurrentMa?: number; boardRules?: any };
   behavioral?: { kind: string; params: Record<string, unknown> };
   sourcing: {

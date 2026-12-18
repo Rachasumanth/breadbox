@@ -1,4 +1,4 @@
-import type { MouseEvent as ReactMouseEvent, RefObject } from 'react';
+import { useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import type { Part, ProjectDoc } from '../types';
 import { Icon } from './icons';
 import { PartThumb } from './glyphs';
@@ -11,6 +11,15 @@ import {
   partSpec,
   shortPartName,
 } from './helpers';
+
+export const CAD_KIND_LABELS: Record<string, string> = {
+  plate: 'Rover Baseplate',
+  enclosure: 'Enclosure + Lid',
+  standoffs: 'PCB Standoffs',
+  'bracket-motor': 'TT Motor Bracket',
+  'bracket-servo': 'SG90 Mount',
+  'bracket-ultrasonic': 'HC-SR04 Bracket',
+};
 
 export interface PartsPanelProps {
   catalog: Part[];
@@ -26,7 +35,7 @@ export interface PartsPanelProps {
   onGenerateStl: () => void;
   readOnly: boolean;
   selectedId: string | null;
-  onSelect: (id: string | null) => void;
+  onSelect: (id: string | null, additive?: boolean) => void;
   hiddenIds: Set<string>;
   onToggleHidden: (id: string) => void;
   onToggleLock: (id: string) => void;
@@ -35,6 +44,14 @@ export interface PartsPanelProps {
   onCollapse?: () => void;
   onDelete?: () => void;
   searchRef?: RefObject<HTMLInputElement | null>;
+  onAddCad?: (kind: string) => void;
+  cadItems?: Array<{ kind: string; status: string }>;
+  selectedCadKind?: string | null;
+  onSelectCad?: (kind: string) => void;
+  onDeleteCad?: (kind: string) => void;
+  onToggleCadVisible?: (kind: string) => void;
+  cadHidden?: Set<string>;
+  onRename?: (id: string, label: string) => void;
 }
 
 export function PartsPanel(props: PartsPanelProps) {
@@ -70,6 +87,7 @@ export function PartsLibraryContent({
   onGenerateStl,
   readOnly,
   searchRef,
+  onAddCad,
 }: PartsPanelProps) {
   const q = catQuery.trim().toLowerCase();
   const filtered = catalog.filter(
@@ -121,6 +139,25 @@ export function PartsLibraryContent({
         ))}
         {filtered.length === 0 && <div className="empty-note">No parts match “{catQuery}”.</div>}
       </div>
+      {onAddCad && (catCategory === 'all' || catCategory === 'mounts') && !q && (
+        <div className="cad-quick-add">
+          <div className="cad-quick-title">Chassis &amp; Print · Parametric CAD</div>
+          {[
+            { kind: 'plate', label: 'Rover Baseplate' },
+            { kind: 'enclosure', label: 'Enclosure + Lid' },
+            { kind: 'standoffs', label: 'PCB Standoffs' },
+            { kind: 'bracket-motor', label: 'TT Motor Bracket' },
+            { kind: 'bracket-servo', label: 'SG90 Mount' },
+            { kind: 'bracket-ultrasonic', label: 'HC-SR04 Bracket' },
+          ].map((c) => (
+            <button key={c.kind} type="button" className="cad-quick-btn" onClick={() => onAddCad(c.kind)} title={`Add parametric ${c.label} (watertight manifold STL/3MF)`}>
+              <Icon name="printer" size={13} />
+              <span>{c.label}</span>
+              <span className="mono">+</span>
+            </button>
+          ))}
+        </div>
+      )}
       <button type="button" className="btn btn-ghost stl-btn" onClick={onGenerateStl}>
         <Icon name="plus" size={15} /> Generate Custom STL with AI
       </button>
@@ -140,7 +177,16 @@ export function OutlinerContent({
   onSelectNet,
   readOnly,
   onDelete,
+  cadItems,
+  selectedCadKind,
+  onSelectCad,
+  onDeleteCad,
+  onToggleCadVisible,
+  cadHidden,
+  onRename,
 }: PartsPanelProps) {
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameVal, setRenameVal] = useState('');
   const comps = Object.entries(doc.components).map(([id, comp]) => ({
     id,
     comp,
@@ -158,9 +204,9 @@ export function OutlinerContent({
       <div
         key={opts?.netId ?? id}
         className={`outliner-row ${selectedId === id ? 'is-selected' : ''} ${hidden ? 'is-hidden' : ''}`}
-        onClick={() => {
+        onClick={(e) => {
           if (opts?.netId && onSelectNet) onSelectNet(opts.netId);
-          else onSelect(id);
+          else onSelect(id, e.shiftKey);
         }}
         role="button"
         tabIndex={0}
@@ -168,10 +214,45 @@ export function OutlinerContent({
       >
         <span className={`outliner-dot ${fault ? 'is-fault' : ''}`} title={fault ? 'Has a diagnostic' : 'No issues'} />
         <span className="outliner-text">
-          <span className="outliner-name">{name}</span>
+          {renamingId === id ? (
+            <input
+              className="outliner-rename-input"
+              autoFocus
+              value={renameVal}
+              onChange={(e) => setRenameVal(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onBlur={() => {
+                if (renameVal.trim()) onRename?.(id, renameVal.trim());
+                setRenamingId(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                if (e.key === 'Escape') setRenamingId(null);
+              }}
+            />
+          ) : (
+            <span
+              className="outliner-name"
+              title="Double-click to rename"
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                if (!readOnly && onRename && !opts?.netId) {
+                  setRenameVal(name);
+                  setRenamingId(id);
+                }
+              }}
+            >
+              {name}
+            </span>
+          )}
           <span className="outliner-sub mono">{sub}</span>
         </span>
         <span className="outliner-actions" onClick={(e) => e.stopPropagation()}>
+          {opts?.canLock && onRename && !opts?.netId && (
+            <button type="button" className="mini-icon" title="Rename" onClick={() => { setRenameVal(name); setRenamingId(id); }}>
+              <Icon name="pencil" size={12} />
+            </button>
+          )}
           {opts?.canLock && (
             <button type="button" className="mini-icon" title={comp?.locked ? 'Unlock' : 'Lock position'} onClick={() => onToggleLock(id)}>
               <Icon name={comp?.locked ? 'lock' : 'unlock'} size={13} />
@@ -209,6 +290,39 @@ export function OutlinerContent({
         <>
           <div className="outliner-group-title">Mechanical / STLs <span className="muted">{mechanical.length}</span></div>
           {mechanical.map(({ id, comp, part }) => row(id, comp.label ?? part?.name ?? id, `${compShort(doc, catalog, id)} · mount`, { canLock: !readOnly }))}
+        </>
+      )}
+      {cadItems && cadItems.length > 0 && (
+        <>
+          <div className="outliner-group-title">Printable CAD <span className="muted">{cadItems.length}</span></div>
+          {cadItems.map((item) => (
+            <div
+              key={item.kind}
+              className={`outliner-row cad-outliner-row ${selectedCadKind === item.kind ? 'is-selected' : ''} ${cadHidden?.has(item.kind) ? 'is-hidden' : ''}`}
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelectCad?.(item.kind)}
+              onKeyDown={(e) => e.key === 'Enter' && onSelectCad?.(item.kind)}
+            >
+              <span className="outliner-dot" />
+              <span className="outliner-text">
+                <span className="outliner-name">{CAD_KIND_LABELS[item.kind] ?? item.kind}</span>
+                <span className="outliner-sub mono">{item.status} · manifold-3d</span>
+              </span>
+              <span className="outliner-actions" onClick={(e) => e.stopPropagation()}>
+                {onToggleCadVisible && (
+                  <button type="button" className="mini-icon" title={cadHidden?.has(item.kind) ? 'Show' : 'Hide'} onClick={() => onToggleCadVisible(item.kind)}>
+                    <Icon name={cadHidden?.has(item.kind) ? 'eyeOff' : 'eye'} size={13} />
+                  </button>
+                )}
+                {onDeleteCad && !readOnly && (
+                  <button type="button" className="mini-icon" title="Delete CAD part" onClick={() => onDeleteCad(item.kind)}>
+                    <Icon name="trash" size={13} />
+                  </button>
+                )}
+              </span>
+            </div>
+          ))}
         </>
       )}
       <div className="outliner-group-title">Wires <span className="muted">{nets.length}</span></div>

@@ -173,16 +173,33 @@ function makeEsp32DevkitV1(): ComponentPackage {
     });
   };
 
-  leftPins.forEach((id, i) => pins.push(mk(id, -24, 26 - i * 3.4)));
-  rightPins.forEach((id, i) => pins.push(mk(id, 24, 26 - i * 2.8)));
+  leftPins.forEach((id, i) => pins.push(mk(id, -17.78 + i * 2.54, -12.7)));
+  rightPins.forEach((id, i) => pins.push(mk(id, -24.13 + i * 2.54, 12.7)));
 
   return {
     schemaVersion: '0.1',
     id: 'esp32-devkit-v1',
     name: 'ESP32 DevKit V1 (30-pin)',
     category: 'board',
-    shape: { kind: 'box', size: [55, 28, 13], color: '#1f2937' },
-    mechanical: { model: 'models/esp32-devkit-v1.glb', bbox: [55, 28, 13], massGrams: 10, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    shape: { kind: 'box', size: [51.5, 28, 13], color: '#1f2937' },
+    mechanical: {
+      model: 'models/esp32-devkit-v1.glb',
+      bbox: [51.5, 28, 13],
+      massGrams: 10,
+      frames: [
+        { id: 'mount-tl', type: 'mount', position: V(-21, -10, 0), rotation: Q0 },
+        { id: 'mount-tr', type: 'mount', position: V(21, -10, 0), rotation: Q0 },
+        { id: 'mount-bl', type: 'mount', position: V(-21, 10, 0), rotation: Q0 },
+        { id: 'mount-br', type: 'mount', position: V(21, 10, 0), rotation: Q0 },
+      ],
+      mountingHoles: [
+        { id: 'mount-tl', x: -21, y: -10, diameterMm: 2.5 },
+        { id: 'mount-tr', x: 21, y: -10, diameterMm: 2.5 },
+        { id: 'mount-bl', x: -21, y: 10, diameterMm: 2.5 },
+        { id: 'mount-br', x: 21, y: 10, diameterMm: 2.5 },
+      ],
+      keepOut: [{ kind: 'usb-plug', widthMm: 12, depthMm: 18, heightMm: 8, note: 'Micro-USB cable plug clearance at front edge' }],
+    },
     electrical: { pins, boardRules: esp32Rules, typicalCurrentMa: 80 },
     behavioral: { kind: 'mcu_board', params: { idleMa: 80, burstMa: 400, clockHz: 240000000, flashBytes: 4194304, wifi: true } },
     sourcing: {
@@ -223,19 +240,19 @@ function makeRaspberryPiPico(): ComponentPackage {
     ],
   };
   const pins: Pin[] = [
-    pin('3V3', 'power', 'power', { pos: V(-24, 8, 1), voltageDomain: 3.3, rail: '3V3' }),
-    pin('VSYS', 'power', 'power', { pos: V(-24, 5, 1), voltageDomain: 5, rail: 'VIN' }),
-    pin('VBUS', 'power', 'power', { pos: V(-24, 2, 1), voltageDomain: 5, rail: 'VIN', required: false }),
-    pin('GND1', 'ground', 'power', { pos: V(-24, -8, 1), voltageDomain: 0 }),
-    pin('GND2', 'ground', 'power', { pos: V(-24, -6, 1), voltageDomain: 0 }),
-    pin('GND3', 'ground', 'power', { pos: V(-24, -4, 1), voltageDomain: 0 }),
+    pin('3V3', 'power', 'power', { pos: V(-24.13, 8.89, 1), voltageDomain: 3.3, rail: '3V3' }),
+    pin('VSYS', 'power', 'power', { pos: V(-21.59, 8.89, 1), voltageDomain: 5, rail: 'VIN' }),
+    pin('VBUS', 'power', 'power', { pos: V(-19.05, 8.89, 1), voltageDomain: 5, rail: 'VIN', required: false }),
+    pin('GND1', 'ground', 'power', { pos: V(-16.51, 8.89, 1), voltageDomain: 0 }),
+    pin('GND2', 'ground', 'power', { pos: V(-13.97, 8.89, 1), voltageDomain: 0 }),
+    pin('GND3', 'ground', 'power', { pos: V(-11.43, 8.89, 1), voltageDomain: 0 }),
   ];
   gpioPins.forEach((id, i) => {
     const caps = ['digital', 'pwm'];
     if (adcPins.includes(id)) caps.push('adc');
     pins.push(
       pin(id, adcPins.includes(id) ? 'adc' : 'gpio', 'io', {
-        pos: V(24, 10 - i * 0.9, 1),
+        pos: V(i < 17 ? -8.89 + i * 2.54 : -24.13 + (i - 17) * 2.54, i < 17 ? -8.89 : 8.89, 1),
         capabilities: caps,
         voltageDomain: 3.3,
         fiveVoltTolerant: false,
@@ -250,8 +267,25 @@ function makeRaspberryPiPico(): ComponentPackage {
     id: 'raspberry-pi-pico',
     name: 'Raspberry Pi Pico (RP2040)',
     category: 'board',
-    shape: { kind: 'box', size: [51, 21, 5], color: '#7a1f3d' },
-    mechanical: { model: 'models/raspberry-pi-pico.glb', bbox: [52.4, 21.0, 7.9], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    shape: { kind: 'box', size: [51, 21, 12.5], color: '#7a1f3d' },
+    mechanical: {
+      model: 'models/raspberry-pi-pico.glb',
+      bbox: [51.0, 21.0, 12.5],
+      massGrams: 3,
+      frames: [
+        { id: 'mount-tl', type: 'mount', position: V(-23.5, -5.7, 0), rotation: Q0 },
+        { id: 'mount-tr', type: 'mount', position: V(23.5, -5.7, 0), rotation: Q0 },
+        { id: 'mount-bl', type: 'mount', position: V(-23.5, 5.7, 0), rotation: Q0 },
+        { id: 'mount-br', type: 'mount', position: V(23.5, 5.7, 0), rotation: Q0 },
+      ],
+      mountingHoles: [
+        { id: 'mount-tl', x: -23.5, y: -5.7, diameterMm: 2.2 },
+        { id: 'mount-tr', x: 23.5, y: -5.7, diameterMm: 2.2 },
+        { id: 'mount-bl', x: -23.5, y: 5.7, diameterMm: 2.2 },
+        { id: 'mount-br', x: 23.5, y: 5.7, diameterMm: 2.2 },
+      ],
+      keepOut: [{ kind: 'usb-plug', widthMm: 10, depthMm: 14, heightMm: 6, note: 'Micro-USB plug clearance at front edge' }],
+    },
     electrical: { pins, boardRules: picoRules, typicalCurrentMa: 30 },
     behavioral: { kind: 'mcu_board', params: { idleMa: 30, burstMa: 80, clockHz: 125000000, flashBytes: 2097152 } },
     sourcing: {
@@ -275,7 +309,27 @@ const BASE_PARTS: ComponentPackage[] = [
     name: 'Arduino Uno R3',
     category: 'board',
     shape: { kind: 'box', size: [68.6, 53.4, 12], color: '#0e7c86' },
-    mechanical: { model: 'models/arduino-uno-r3.glb', bbox: [68.6, 53.4, 15], massGrams: 25, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: {
+      model: 'models/arduino-uno-r3.glb',
+      bbox: [68.6, 53.4, 15],
+      massGrams: 25,
+      frames: [
+        { id: 'mount-tl', type: 'mount', position: V(-24.13, -20.32, 0), rotation: Q0 },
+        { id: 'mount-tr', type: 'mount', position: V(24.13, -20.32, 0), rotation: Q0 },
+        { id: 'mount-bl', type: 'mount', position: V(-24.13, 20.32, 0), rotation: Q0 },
+        { id: 'mount-br', type: 'mount', position: V(24.13, 20.32, 0), rotation: Q0 },
+      ],
+      mountingHoles: [
+        { id: 'mount-tl', x: -24.13, y: -20.32, diameterMm: 3.2 },
+        { id: 'mount-tr', x: 24.13, y: -20.32, diameterMm: 3.2 },
+        { id: 'mount-bl', x: -24.13, y: 20.32, diameterMm: 3.2 },
+        { id: 'mount-br', x: 24.13, y: 20.32, diameterMm: 3.2 },
+      ],
+      keepOut: [
+        { kind: 'usb-b-plug', widthMm: 16, depthMm: 22, heightMm: 12, note: 'USB-B plug + cable bend clearance' },
+        { kind: 'dc-jack-plug', widthMm: 12, depthMm: 18, heightMm: 10, note: 'Barrel jack plug clearance' },
+      ],
+    },
     electrical: {
       pins: [...unoDigitalPins(), ...unoAnalogPins(), ...unoPowerPins()],
       boardRules: unoRules,
@@ -298,13 +352,26 @@ const BASE_PARTS: ComponentPackage[] = [
     id: 'arduino-nano-v3',
     name: 'Arduino Nano V3',
     category: 'board',
-    shape: { kind: 'box', size: [43.2, 18.3, 8], color: '#116b73' },
-    mechanical: { model: 'models/arduino-nano-v3.glb', bbox: [44.3, 18.3, 10.4], massGrams: 7, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    shape: { kind: 'box', size: [45, 18, 18], color: '#116b73' },
+    mechanical: {
+      model: 'models/arduino-nano-v3.glb',
+      bbox: [45.0, 18.0, 18.0],
+      massGrams: 7,
+      frames: [
+        { id: 'mount-l', type: 'mount', position: V(-18, 0, 0), rotation: Q0 },
+        { id: 'mount-r', type: 'mount', position: V(18, 0, 0), rotation: Q0 },
+      ],
+      mountingHoles: [
+        { id: 'mount-l', x: -18, y: 0, diameterMm: 2.0 },
+        { id: 'mount-r', x: 18, y: 0, diameterMm: 2.0 },
+      ],
+      keepOut: [{ kind: 'usb-plug', widthMm: 10, depthMm: 14, heightMm: 6, note: 'Mini-USB plug clearance at front edge' }],
+    },
     electrical: {
       pins: [
         ...['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9', 'D10', 'D11', 'D12', 'D13'].map((id, i) =>
           pin(id, 'gpio', 'io', {
-            pos: V(-20 + i * 3, 9, 1),
+            pos: V(-16.51 + i * 2.54, 7.62, 1),
             capabilities: [
               'digital',
               ...(nanoRules.pwmPins.includes(id) ? ['pwm'] : []),
@@ -354,15 +421,21 @@ const BASE_PARTS: ComponentPackage[] = [
     id: 'sg90-servo',
     name: 'SG90 Micro Servo',
     category: 'actuator',
-    shape: { kind: 'box', size: [23, 12, 29], color: '#2f6fb0' },
+    shape: { kind: 'box', size: [22.2, 11.8, 31], color: '#2f6fb0' },
     mechanical: {
       model: 'models/sg90-servo.glb',
-      bbox: [32.5, 12, 30],
+      bbox: [22.2, 11.8, 31.0],
       massGrams: 9,
       frames: [
-        { id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 },
+        { id: 'mount-l', type: 'mount', position: V(-14.5, 0, 0), rotation: Q0 },
+        { id: 'mount-r', type: 'mount', position: V(14.5, 0, 0), rotation: Q0 },
         { id: 'shaft', type: 'shaft', position: V(0, 0, 15), rotation: Q0 },
       ],
+      mountingHoles: [
+        { id: 'mount-l', x: -14.5, y: 0, diameterMm: 2.0 },
+        { id: 'mount-r', x: 14.5, y: 0, diameterMm: 2.0 },
+      ],
+      keepOut: [{ kind: 'horn-swing', widthMm: 40, depthMm: 40, heightMm: 8, note: 'Servo horn sweep clearance (180°)' }],
     },
     electrical: {
       pins: [
@@ -391,10 +464,19 @@ const BASE_PARTS: ComponentPackage[] = [
     shape: { kind: 'cylinder', size: [65, 65, 26], color: '#e0b400' },
     mechanical: {
       model: 'models/tt-gear-motor.glb',
-      // 70 mm gearbox+motor body (X) × 36 mm gearbox+wheel side-by-side (Y) × 65 mm wheel Ø (Z)
-      bbox: [70, 36, 65],
+      // 70 mm gearbox+motor body (X) × 26 mm wheel width (Y) × 65 mm wheel Ø (Z)
+      bbox: [70, 26, 65],
       massGrams: 35,
-      frames: [{ id: 'shaft', type: 'shaft', position: V(0, 0, 0), rotation: Q0 }],
+      frames: [
+        { id: 'mount-l', type: 'mount', position: V(-22, 0, 0), rotation: Q0 },
+        { id: 'mount-r', type: 'mount', position: V(22, 0, 0), rotation: Q0 },
+        { id: 'shaft', type: 'shaft', position: V(0, 0, 0), rotation: Q0 },
+      ],
+      mountingHoles: [
+        { id: 'mount-l', x: -22, y: 0, diameterMm: 3.2 },
+        { id: 'mount-r', x: 22, y: 0, diameterMm: 3.2 },
+      ],
+      keepOut: [{ kind: 'wheel-sweep', widthMm: 65, depthMm: 65, heightMm: 65, note: 'Wheel rotation sweep Ø65 mm' }],
     },
     electrical: {
       pins: [
@@ -419,7 +501,23 @@ const BASE_PARTS: ComponentPackage[] = [
     name: 'L298N Motor Driver Module',
     category: 'driver',
     shape: { kind: 'box', size: [43, 43, 27], color: '#b33a3a' },
-    mechanical: { model: 'models/l298n-module.glb', bbox: [43, 43, 27], massGrams: 30, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: {
+      model: 'models/l298n-module.glb',
+      bbox: [43, 43, 27],
+      massGrams: 30,
+      frames: [
+        { id: 'mount-tl', type: 'mount', position: V(-18.5, -18.5, 0), rotation: Q0 },
+        { id: 'mount-tr', type: 'mount', position: V(18.5, -18.5, 0), rotation: Q0 },
+        { id: 'mount-bl', type: 'mount', position: V(-18.5, 18.5, 0), rotation: Q0 },
+        { id: 'mount-br', type: 'mount', position: V(18.5, 18.5, 0), rotation: Q0 },
+      ],
+      mountingHoles: [
+        { id: 'mount-tl', x: -18.5, y: -18.5, diameterMm: 3.2 },
+        { id: 'mount-tr', x: 18.5, y: -18.5, diameterMm: 3.2 },
+        { id: 'mount-bl', x: -18.5, y: 18.5, diameterMm: 3.2 },
+        { id: 'mount-br', x: 18.5, y: 18.5, diameterMm: 3.2 },
+      ],
+    },
     electrical: {
       pins: [
         pin('IN1', 'gpio', 'in', { pos: V(-15, 18, 0), voltageDomain: 5 }),
@@ -453,8 +551,8 @@ const BASE_PARTS: ComponentPackage[] = [
     id: 'tb6612fng-module',
     name: 'TB6612FNG Motor Driver Module',
     category: 'driver',
-    shape: { kind: 'box', size: [20, 20, 8], color: '#3f8f5a' },
-    mechanical: { model: 'models/tb6612fng-module.glb', bbox: [20.0, 20.0, 8.2], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    shape: { kind: 'box', size: [20.3, 20.3, 3.5], color: '#3f8f5a' },
+    mechanical: { model: 'models/tb6612fng-module.glb', bbox: [20.3, 20.3, 3.5], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
     electrical: {
       pins: [
         pin('PWMA', 'pwm', 'in', { pos: V(-8, 9, 0), voltageDomain: 5, capabilities: ['pwm'] }),
@@ -556,7 +654,13 @@ const BASE_PARTS: ComponentPackage[] = [
     name: 'HC-SR04 Ultrasonic Sensor',
     category: 'sensor',
     shape: { kind: 'box', size: [45, 20, 15], color: '#1c4f9c' },
-    mechanical: { model: 'models/hc-sr04.glb', bbox: [45, 20, 15], massGrams: 8, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    mechanical: {
+      model: 'models/hc-sr04.glb',
+      bbox: [45, 20, 15],
+      massGrams: 8,
+      frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }],
+      keepOut: [{ kind: 'ultrasonic-fov', widthMm: 90, depthMm: 300, heightMm: 90, note: '15° ultrasonic detection cone in front of transducers (26 mm spacing)' }],
+    },
     electrical: {
       pins: [
         pin('VCC', 'power', 'power', { pos: V(-18, 10, 0), voltageDomain: 5, rail: '5V' }),
@@ -848,8 +952,14 @@ const BASE_PARTS: ComponentPackage[] = [
     id: 'battery-2s-18650',
     name: '2S 18650 Li-ion Pack (7.4V) with Holder',
     category: 'power',
-    shape: { kind: 'box', size: [75, 40, 22], color: '#2e7d32' },
-    mechanical: { model: 'models/battery-2s-18650.glb', bbox: [74.7, 40.2, 22.4], massGrams: 95, frames: [] },
+    shape: { kind: 'box', size: [77, 41, 21], color: '#2e7d32' },
+    mechanical: {
+      model: 'models/battery-2s-18650.glb',
+      bbox: [77.0, 41.0, 21.0],
+      massGrams: 95,
+      frames: [],
+      keepOut: [{ kind: 'wire-exit', widthMm: 16, depthMm: 14, heightMm: 10, note: 'Wire exit and strain relief clearance' }],
+    },
     electrical: {
       pins: [
         pin('PLUS', 'power', 'power', { pos: V(-10, 20, 0), voltageDomain: 8.4, rail: 'VIN' }),

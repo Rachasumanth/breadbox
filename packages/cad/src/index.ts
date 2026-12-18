@@ -2,8 +2,9 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Diagnostic, ProjectDoc, PartLookup } from '@breadbox/schema';
+import { runManifoldCad, type EngineComponent, type EngineOptions } from './manifoldEngine.js';
 
-export type CadKind = 'plate' | 'enclosure';
+export type CadKind = 'plate' | 'enclosure' | 'standoffs' | 'bracket-motor' | 'bracket-servo' | 'bracket-ultrasonic';
 
 export interface CadOptions {
   thicknessMm?: number;
@@ -11,6 +12,11 @@ export interface CadOptions {
   wallMm?: number;
   clearanceMm?: number;
   holeDiameterMm?: number;
+  filletMm?: number;
+  slotCount?: number;
+  targetComponentId?: string;
+  pillarHeightMm?: number;
+  ventCount?: number;
 }
 
 export interface CadComponentInput {
@@ -19,6 +25,7 @@ export interface CadComponentInput {
   bbox: [number, number, number];
   position: [number, number, number];
   category: string;
+  partId?: string;
   frames: Array<{ id: string; type: string; position: [number, number, number] }>;
 }
 
@@ -43,6 +50,15 @@ export interface CadResult {
   kind?: CadKind;
   stlBase64?: string;
   stepBase64?: string;
+  threeMfBase64?: string;
+  printability?: {
+    watertight: boolean;
+    minWallMm: number;
+    fitToleranceMm: number;
+    bedSizeMm: [number, number];
+    fitsBed: boolean;
+    flatBase: boolean;
+  };
   dfm?: {
     watertight: boolean;
     isVolume: boolean;
@@ -53,6 +69,12 @@ export interface CadResult {
     overhangAreaPct: number;
     minWallMm: number;
     bboxMm: [number, number, number];
+    boundaryEdges?: number;
+    nonManifoldEdges?: number;
+    vertices?: number;
+    minZ?: number;
+    flatBase?: boolean;
+    fitToleranceMm?: number;
   };
   extra?: Record<string, unknown>;
   diagnostics: Diagnostic[];
@@ -82,6 +104,7 @@ export function buildCadRequest(doc: ProjectDoc, catalog: PartLookup, kind: CadK
       bbox: part.mechanical.bbox as [number, number, number],
       position: comp.transform.position as [number, number, number],
       category: part.category,
+      partId: comp.partId,
       frames: part.mechanical.frames.map((f) => ({
         id: f.id,
         type: f.type,
@@ -143,8 +166,32 @@ export function runCad(request: CadRequest, opts: { python?: string; timeoutMs?:
 }
 
 export function generateCad(doc: ProjectDoc, catalog: PartLookup, kind: CadKind, options: CadOptions = {}): CadResult {
-  if (Object.keys(doc.components).length === 0) {
+  const request = buildCadRequest(doc, catalog, kind, options);
+  if (request.components.length === 0 && !kind.startsWith('bracket-')) {
     return { ok: false, error: 'Add at least one component before generating a part.', diagnostics: [] };
   }
-  return runCad(buildCadRequest(doc, catalog, kind, options));
+  // Default path: manifold-3d WASM kernel (guaranteed watertight solids, STL + 3MF).
+  const result = runManifoldCad(kind, request.components as EngineComponent[], options as EngineOptions);
+  const diagnostics: Diagnostic[] = result.diagnostics.map((d) => ({
+    code: d.code,
+    severity: d.severity,
+    title: d.title,
+    message: d.message,
+    ...(d.why ? { why: d.why } : {}),
+    anchors: [],
+    ...(d.data ? { data: d.data } : {}),
+  }));
+  if (!result.ok) return { ok: false, error: result.error, diagnostics };
+  return {
+    ok: true,
+    kind: result.kind as CadKind,
+    stlBase64: result.stlBase64,
+    stepBase64: result.stepBase64,
+    threeMfBase64: result.threeMfBase64,
+    dfm: result.dfm,
+    printability: result.printability,
+    extra: result.extra,
+    diagnostics,
+    options: result.options as CadOptions,
+  };
 }

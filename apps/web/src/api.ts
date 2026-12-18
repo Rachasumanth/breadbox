@@ -40,14 +40,36 @@ export const runAgent = (body: { doc: ProjectDoc; projectId?: string; prompt: st
 export const acceptProposal = (id: string, doc: ProjectDoc) => api<{ ok: boolean; doc?: ProjectDoc }>(`/proposals/${id}/accept`, { body: { doc, rev: doc.meta.rev } });
 export const rejectProposal = (id: string) => api<{ ok: boolean }>(`/proposals/${id}/reject`, { body: {} });
 
-export const generateCad = (doc: ProjectDoc, kind: 'plate' | 'enclosure', options: Record<string, number> = {}) =>
+export type CadKind = 'plate' | 'enclosure' | 'standoffs' | 'bracket-motor' | 'bracket-servo' | 'bracket-ultrasonic';
+
+export const generateCad = (doc: ProjectDoc, kind: CadKind, options: Record<string, number | string> = {}) =>
   api<{
     ok: boolean;
     error?: string;
     kind?: string;
     stlBase64?: string;
     stepBase64?: string;
-    dfm?: { watertight: boolean; isVolume: boolean; bodies: number; triangles: number; volumeMm3: number; overhangAreaPct: number; minWallMm: number; bboxMm: number[] };
+    threeMfBase64?: string;
+    dfm?: {
+      watertight: boolean;
+      isVolume: boolean;
+      bodies: number;
+      triangles: number;
+      volumeMm3: number;
+      overhangAreaPct: number;
+      minWallMm: number;
+      bboxMm: number[];
+      boundaryEdges?: number;
+      nonManifoldEdges?: number;
+    };
+    printability?: {
+      watertight: boolean;
+      minWallMm: number;
+      fitToleranceMm: number;
+      bedSizeMm: number[];
+      fitsBed: boolean;
+      flatBase: boolean;
+    };
     extra?: any;
     diagnostics: Diagnostic[];
   }>('/cad/generate', { body: { doc, kind, options } });

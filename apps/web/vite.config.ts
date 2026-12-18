@@ -14,7 +14,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       ...Object.fromEntries(apiPaths.map((p) => [p, { target: API, changeOrigin: true }])),
-      '/api/rl': { target: RL_API, changeOrigin: true, ws: true },
+      '/api/rl': { target: API, changeOrigin: true, ws: true },
     },
   },
   build: { outDir: 'dist', sourcemap: false },

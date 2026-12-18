@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BomItem, Part, ProjectDoc, VerifyResponse } from '../types';
-import type { CadResponse } from '../api';
+import type { CadResponse, CadKind } from '../api';
 import { Scene3D } from '../Scene3D';
 import { Icon, type IconName } from './icons';
 import { Spinner } from './controls';
@@ -32,15 +32,30 @@ export interface PolicyKitInfo {
 }
 
 export interface CadItemState {
-  kind: 'enclosure' | 'plate';
+  kind: CadKind;
   status: 'idle' | 'busy' | 'done' | 'error';
   res?: CadResponse;
   error?: string;
+  options?: Record<string, number | string>;
+  hidden?: boolean;
+}
+
+const CAD_FILE_NAMES: Record<string, string> = {
+  enclosure: 'chassis_enclosure',
+  plate: 'rover_baseplate',
+  standoffs: 'pcb_standoffs',
+  'bracket-motor': 'tt_motor_bracket',
+  'bracket-servo': 'sg90_mount',
+  'bracket-ultrasonic': 'hc_sr04_bracket',
+};
+
+export function cadFileName(kind: string): string {
+  return CAD_FILE_NAMES[kind] ?? kind.replace(/[^a-z0-9]+/gi, '_');
 }
 
 const TABS: Array<{ id: ExportTab; label: string; short: string; icon: IconName }> = [
   { id: 'bom', label: '1. Parts to Buy (BOM)', short: 'BOM', icon: 'cart' },
-  { id: 'stl', label: '2. 3D Print Files (STL)', short: 'STLs', icon: 'printer' },
+  { id: 'stl', label: '2. 3D Print Files (STL / 3MF)', short: 'STLs', icon: 'printer' },
   { id: 'wiring', label: '3. Step-by-Step Wiring', short: 'Wiring', icon: 'gitBranch' },
   { id: 'flash', label: '4. Flash Firmware', short: 'Flash', icon: 'zap' },
   { id: 'policy', label: '5. RL Policy Firmware', short: 'Policy', icon: 'cpu' },
@@ -219,7 +234,7 @@ export function ExportKit({
 
   // ── STL card ───────────────────────────────────────────────────────────────
   const renderStlCard = (item: CadItemState, compact: boolean) => {
-    const title = `${slugName}_${item.kind === 'enclosure' ? 'chassis_base' : 'mount_plate'}.stl`;
+    const title = `${slugName}_${cadFileName(item.kind)}.stl`;
     const artKind = item.kind === 'enclosure' ? 'enclosure' : 'plate';
     const dfm = item.res?.dfm;
     const grams = filamentGrams(item.res);
@@ -260,8 +275,13 @@ export function ExportKit({
               )}
               <div className={`tolerance ${toleranceOk ? 'is-ok' : 'is-bad'}`}>
                 <Icon name={toleranceOk ? 'shieldCheck' : 'warning'} size={14} />
-                {toleranceOk ? 'Tolerance Verified (+0.3mm clearance)' : item.status === 'done' ? 'Mesh needs review' : 'Verification pending'}
+                {toleranceOk ? 'Watertight PASS · Manifold verified' : item.status === 'done' ? 'Mesh needs review' : 'Verification pending'}
               </div>
+              {item.res?.printability && (
+                <div className="stl-meta mono">
+                  Min wall {item.res.printability.minWallMm} mm · fit +{item.res.printability.fitToleranceMm} mm · bed {item.res.printability.bedSizeMm.map((n) => Math.round(n)).join('×')} mm {item.res.printability.fitsBed ? '✓' : '⚠'}
+                </div>
+              )}
               <div className="stl-actions">
                 <button
                   type="button"
@@ -272,6 +292,16 @@ export function ExportKit({
                   }}
                 >
                   <Icon name="download" size={13} /> Download STL
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  disabled={item.status !== 'done' || !item.res?.threeMfBase64}
+                  onClick={() => {
+                    if (item.res?.threeMfBase64) downloadBase64Local(`${slugName}_${cadFileName(item.kind)}.3mf`, item.res.threeMfBase64);
+                  }}
+                >
+                  <Icon name="download" size={13} /> 3MF
                 </button>
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => setMeshView((m) => ({ ...m, [item.kind]: !m[item.kind] }))}>
                   <Icon name="cube" size={13} /> {expanded ? 'Hide Mesh' : 'View Mesh'}

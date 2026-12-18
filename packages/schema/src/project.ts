@@ -102,6 +102,8 @@ export const projectDocSchema = z.object({
           clearanceMm: z.number().optional(),
         })
         .optional(),
+      cad: z.array(z.record(z.string(), z.unknown())).optional(),
+      cadCutouts: z.array(z.record(z.string(), z.unknown())).optional(),
     })
     .optional(),
 });

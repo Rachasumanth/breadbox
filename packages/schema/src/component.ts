@@ -145,6 +145,29 @@ export const componentPackageSchema = z.object({
     bbox: vec3Schema,
     massGrams: z.number().optional(),
     frames: z.array(frameSchema).default([]),
+    /** Exact mounting-hole coordinates in local mm (origin at component center). */
+    mountingHoles: z
+      .array(
+        z.object({
+          id: z.string().optional(),
+          x: z.number(),
+          y: z.number(),
+          diameterMm: z.number(),
+        }),
+      )
+      .optional(),
+    /** Mechanical keep-out / clearance volumes (USB plug, wheel sweep, sensor FOV). */
+    keepOut: z
+      .array(
+        z.object({
+          kind: z.string(),
+          widthMm: z.number(),
+          depthMm: z.number(),
+          heightMm: z.number().optional(),
+          note: z.string().optional(),
+        }),
+      )
+      .optional(),
   }),
   electrical: z.object({
     pins: z.array(pinSchema),

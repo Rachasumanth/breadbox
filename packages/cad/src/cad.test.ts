@@ -14,8 +14,8 @@ describe('parametric CAD + DFM (build123d + trimesh)', () => {
     expect(res.dfm!.bboxMm[2]).toBeCloseTo(3, 1);
     expect(res.dfm!.triangles).toBeGreaterThan(500);
     const holes = (res.extra as any).holes as Array<{ componentId: string }>;
-    expect(holes.filter((h) => h.componentId === 'uno').length).toBe(1);
-    expect(holes.filter((h) => h.componentId === 'driver').length).toBe(1);
+    expect(holes.filter((h) => h.componentId === 'uno').length).toBe(4);
+    expect(holes.filter((h) => h.componentId === 'driver').length).toBe(4);
     expect(holes.filter((h) => h.componentId === 'corner').length).toBe(4);
     // STL (binary) and STEP payloads decode to real files
     const stl = Buffer.from(res.stlBase64!, 'base64');

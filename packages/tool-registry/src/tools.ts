@@ -678,6 +678,204 @@ const runSimulationTool: ToolDefinition = {
   },
 };
 
+
+// ── 3D-printable CAD tools (manifold-3d watertight kernel) ───────────────────
+function summarizeCad(res: any) {
+  if (!res.ok) return { ok: false, error: res.error ?? 'CAD generation failed', diagnostics: res.diagnostics ?? [] };
+  return {
+    ok: true,
+    data: {
+      kind: res.kind,
+      printability: res.printability,
+      dfm: res.dfm,
+      extra: res.extra,
+      diagnostics: res.diagnostics,
+    },
+    diagnostics: res.diagnostics ?? [],
+  };
+}
+
+function recordCadPlan(ctx: ToolContext, kind: string, options: Record<string, unknown>) {
+  const build = ((ctx.doc as any).build ??= {});
+  const cad = Array.isArray(build.cad) ? build.cad : [];
+  const idx = cad.findIndex((c: any) => c.kind === kind);
+  const entry = { kind, options };
+  if (idx >= 0) cad[idx] = entry;
+  else cad.push(entry);
+  build.cad = cad;
+}
+
+const generateChassisTool: ToolDefinition = {
+  name: 'generate_chassis',
+  description: 'Generate a watertight 3D-printable rover baseplate/chassis fitted under the placed electronics using manifold-3d (holes for mounting frames, corner M3 holes, wire slots, rounded corners).',
+  parameters: {
+    type: 'object',
+    properties: {
+      thicknessMm: { type: 'number', description: 'Plate thickness in mm (min 2.5, default 3)' },
+      marginMm: { type: 'number', description: 'Margin around components in mm (default 8)' },
+      filletMm: { type: 'number', description: 'Corner fillet radius in mm (default 6)' },
+      slotCount: { type: 'number', description: 'Wire routing slots (default 2)' },
+      holeDiameterMm: { type: 'number', description: 'Corner mounting hole diameter in mm (default 3.2)' },
+    },
+    additionalProperties: false,
+  },
+  mutates: true,
+  handler: async (ctx, args) => {
+    const { generateCad } = await import('@breadbox/cad');
+    const options = { thicknessMm: 3, marginMm: 8, filletMm: 6, slotCount: 2, holeDiameterMm: 3.2, ...args };
+    const res = generateCad(ctx.doc, ctx.catalog, 'plate', options);
+    if (res.ok) recordCadPlan(ctx, 'plate', options);
+    return summarizeCad(res);
+  },
+};
+
+const generateEnclosureTool: ToolDefinition = {
+  name: 'generate_enclosure',
+  description: 'Generate a watertight 3D-printable snap/screw enclosure box + separate lid around the placed electronics with FDM wall thickness, clearance, screw bosses, ventilation slots and USB cutout.',
+  parameters: {
+    type: 'object',
+    properties: {
+      wallMm: { type: 'number', description: 'Wall thickness in mm (>= 2.0, default 2.4)' },
+      marginMm: { type: 'number', description: 'Margin around components in mm (default 8)' },
+      clearanceMm: { type: 'number', description: 'Fit clearance in mm (default 0.3)' },
+      ventCount: { type: 'number', description: 'Ventilation slots per wall (default 4)' },
+      filletMm: { type: 'number', description: 'Corner fillet radius in mm (default 5)' },
+    },
+    additionalProperties: false,
+  },
+  mutates: true,
+  handler: async (ctx, args) => {
+    const { generateCad } = await import('@breadbox/cad');
+    const options = { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3, ventCount: 4, filletMm: 5, ...args };
+    const res = generateCad(ctx.doc, ctx.catalog, 'enclosure', options);
+    if (res.ok) recordCadPlan(ctx, 'enclosure', options);
+    return summarizeCad(res);
+  },
+};
+
+const addMountForPartTool: ToolDefinition = {
+  name: 'add_mount_for_part',
+  description: 'Generate a 3D-printable mount matched to a placed part: PCB standoffs aligned to board mounting holes, or brackets for a TT motor, SG90 servo or HC-SR04 ultrasonic sensor.',
+  parameters: {
+    type: 'object',
+    properties: {
+      kind: { type: 'string', enum: ['standoffs', 'bracket-motor', 'bracket-servo', 'bracket-ultrasonic'], description: 'Mount type' },
+      targetComponentId: { type: 'string', description: 'Component instance id (defaults to first board or selected part)' },
+      pillarHeightMm: { type: 'number', description: 'Standoff pillar height in mm' },
+      holeDiameterMm: { type: 'number', description: 'Screw hole diameter in mm' },
+      thicknessMm: { type: 'number', description: 'Bracket wall thickness in mm' },
+    },
+    additionalProperties: false,
+  },
+  mutates: true,
+  handler: async (ctx, args) => {
+    const { generateCad } = await import('@breadbox/cad');
+    const kind = args.kind ?? 'standoffs';
+    const target = args.targetComponentId ?? Object.entries(ctx.doc.components).find(([, c]) => ctx.catalog.get(c.partId)?.electrical.boardRules)?.[0] ?? Object.keys(ctx.doc.components)[0];
+    const options: Record<string, number | string> = { ...args, ...(target ? { targetComponentId: target } : {}) };
+    const res = generateCad(ctx.doc, ctx.catalog, kind, options);
+    if (res.ok) recordCadPlan(ctx, kind, options);
+    return summarizeCad(res);
+  },
+};
+
+const addCadCutoutTool: ToolDefinition = {
+  name: 'add_cutout',
+  description: 'Record a printable cutout (USB port, ventilation grille, cable pass-through) for the CAD enclosure/chassis plan.',
+  parameters: {
+    type: 'object',
+    properties: {
+      name: { type: 'string' },
+      target: { type: 'string', enum: ['enclosure', 'plate'] },
+      widthMm: { type: 'number' },
+      heightMm: { type: 'number' },
+      depthMm: { type: 'number' },
+      xMm: { type: 'number' },
+      zMm: { type: 'number' },
+    },
+    required: ['name'],
+    additionalProperties: false,
+  },
+  mutates: true,
+  handler: (ctx, args) => {
+    const build = ((ctx.doc as any).build ??= {});
+    const cutouts = Array.isArray(build.cadCutouts) ? build.cadCutouts : [];
+    cutouts.push({ name: args.name, target: args.target ?? 'enclosure', widthMm: args.widthMm ?? 14, heightMm: args.heightMm ?? 6, depthMm: args.depthMm ?? 4, xMm: args.xMm, zMm: args.zMm });
+    build.cadCutouts = cutouts;
+    return { ok: true, data: { cutout: cutouts[cutouts.length - 1], totalCutouts: cutouts.length } };
+  },
+};
+
+const autoArrangeForChassisTool: ToolDefinition = {
+  name: 'auto_arrange_for_chassis',
+  description: 'Neatly arrange all placed components in a compact grid on the Y=0 build plane so they fit a 3D-printable chassis.',
+  parameters: {
+    type: 'object',
+    properties: {
+      spacingMm: { type: 'number', description: 'Gap between parts in mm (default 10)' },
+      columns: { type: 'number', description: 'Number of columns (default auto)' },
+    },
+    additionalProperties: false,
+  },
+  mutates: true,
+  handler: (ctx, args) => {
+    const spacing = Number(args.spacingMm ?? 10);
+    const entries = Object.entries(ctx.doc.components).map(([id, comp]) => {
+      const part = ctx.catalog.get(comp.partId);
+      const bbox = part?.mechanical.bbox ?? [40, 30, 12];
+      return { id, comp, w: bbox[0], d: bbox[1], h: bbox[2] };
+    });
+    if (entries.length === 0) return { ok: true, data: { arranged: 0 } };
+    const cols = Math.max(1, Math.round(Number(args.columns ?? Math.ceil(Math.sqrt(entries.length)))));
+    let rowY = 0;
+    let maxRowD = 0;
+    const placed: Array<{ id: string; x: number; y: number }> = [];
+    for (let i = 0; i < entries.length; i += cols) {
+      const row = entries.slice(i, i + cols);
+      const totalW = row.reduce((s, e) => s + e.w, 0) + spacing * (row.length - 1);
+      let x = -totalW / 2;
+      const rowD = Math.max(...row.map((e) => e.d));
+      for (const e of row) {
+        const cx = Math.round((x + e.w / 2) * 10) / 10;
+        const cy = Math.round((rowY + rowD / 2) * 10) / 10;
+        e.comp.transform.position = [cx, cy, 0];
+        placed.push({ id: e.id, x: cx, y: cy });
+        x += e.w + spacing;
+      }
+      rowY += rowD + spacing;
+      maxRowD = Math.max(maxRowD, rowD);
+    }
+    return { ok: true, data: { arranged: placed.length, positions: placed, footprintMm: [Math.round(rowY * 10) / 10, maxRowD] } };
+  },
+};
+
+const runPrintabilityCheckTool: ToolDefinition = {
+  name: 'run_printability_check',
+  description: 'Run the deterministic manifold-3d printability check (watertightness, min wall, fit tolerance, flat base, printer bed size) for a printable part.',
+  parameters: {
+    type: 'object',
+    properties: {
+      kind: { type: 'string', enum: ['plate', 'enclosure', 'standoffs', 'bracket-motor', 'bracket-servo', 'bracket-ultrasonic'] },
+      options: { type: 'object', additionalProperties: true },
+    },
+    additionalProperties: false,
+  },
+  mutates: false,
+  handler: async (ctx, args) => {
+    const { generateCad } = await import('@breadbox/cad');
+    const kind = args.kind ?? 'enclosure';
+    const defaults = kind === 'plate' ? { thicknessMm: 3, marginMm: 8 } : kind === 'enclosure' ? { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3 } : { thicknessMm: 3 };
+    const res = generateCad(ctx.doc, ctx.catalog, kind, { ...defaults, ...(args.options ?? {}) });
+    const result = summarizeCad(res) as any;
+    if (result.ok) {
+      const critical = (res.diagnostics ?? []).filter((d) => d.severity === 'error');
+      result.ok = critical.length === 0;
+      if (critical.length > 0) result.error = critical.map((d) => d.title).join('; ');
+    }
+    return result;
+  },
+};
+
 export const TOOLS: ToolDefinition[] = [
   getSceneSummary,
   listCatalog,
@@ -694,6 +892,12 @@ export const TOOLS: ToolDefinition[] = [
   writeFirmware,
   compileFirmwareTool,
   runSimulationTool,
+  generateChassisTool,
+  generateEnclosureTool,
+  addMountForPartTool,
+  addCadCutoutTool,
+  autoArrangeForChassisTool,
+  runPrintabilityCheckTool,
 ];
 
 export const TOOL_MAP: Record<string, ToolDefinition> = Object.fromEntries(TOOLS.map((t) => [t.name, t]));

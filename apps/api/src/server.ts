@@ -291,10 +291,11 @@ app.post('/artifacts/guide', async (req, reply) => {
   };
 });
 
+const CAD_KINDS = new Set(['plate', 'enclosure', 'standoffs', 'bracket-motor', 'bracket-servo', 'bracket-ultrasonic']);
 app.post('/cad/generate', async (req, reply) => {
-  const body = (req.body ?? {}) as { doc?: ProjectDoc; kind?: 'plate' | 'enclosure'; options?: Record<string, number> };
+  const body = (req.body ?? {}) as { doc?: ProjectDoc; kind?: string; options?: Record<string, number | string> };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
-  const kind = body.kind === 'plate' ? 'plate' : 'enclosure';
+  const kind = body.kind && CAD_KINDS.has(body.kind) ? (body.kind as any) : 'enclosure';
   return generateCad(body.doc, activeCatalog, kind, body.options ?? {});
 });
 

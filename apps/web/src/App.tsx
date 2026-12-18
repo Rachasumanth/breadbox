@@ -23,7 +23,7 @@ import {
   syncSourcing,
   verify,
 } from './api';
-import type { CadResponse } from './api';
+import type { CadKind, CadResponse } from './api';
 import { Scene3D } from './Scene3D';
 import { downloadBase64, downloadText, flashHexViaWebSerial } from './serial';
 import { CollabClient, type CollabStatus } from './collab';
@@ -44,11 +44,24 @@ import { TelemetryPanel } from './ui/sim/TelemetryPanel';
 import type { CameraMode } from './sim/render/SimRenderer';
 import { useRlStudio, rlBackendBadge } from './ui/sim/useRlStudio';
 import { fetchRlArtifact, fetchRlArtifactText, rlArtifactUrl } from './ui/sim/rlApi';
-import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, type Tool } from './ui/CanvasOverlays';
+import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, type Tool, type ViewCubeView } from './ui/CanvasOverlays';
 import { CodeView } from './ui/CodeView';
 import { Wire2D } from './wire2d/Wire2D';
 import { autoArrange2D, ensureLayouts, project3DTo2D } from './wire2d/layout2d';
 import { WIRE_COLORS } from './ui/helpers';
+import {
+  alignComponents,
+  collisionSummary,
+  computeCollisions,
+  dropToFloor,
+  duplicateComponents,
+  eulerDegToQuat,
+  mirrorComponents,
+  quatToEulerDeg,
+  resetOrientation,
+  snapToSurface,
+  type AlignMode,
+} from './design/utils';
 import { ExportKit, type CadItemState, type ExportTab } from './ui/ExportKit';
 import { Welcome, type RecentProject } from './ui/Welcome';
 import { MobileApp, type MobileTab } from './ui/Mobile';
@@ -72,6 +85,14 @@ type Guide = Awaited<ReturnType<typeof getGuide>>;
 
 function slug(name: string): string {
   return name.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'robot';
+}
+
+function defaultCadOptions(kind: string): Record<string, number | string> {
+  if (kind === 'plate') return { thicknessMm: 3, marginMm: 8, filletMm: 6, slotCount: 2, holeDiameterMm: 3.2 };
+  if (kind === 'enclosure') return { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3, ventCount: 4, filletMm: 5 };
+  if (kind === 'standoffs') return { holeDiameterMm: 3.2, pillarHeightMm: 8 };
+  if (kind === 'bracket-servo') return { thicknessMm: 3, holeDiameterMm: 2.2 };
+  return { thicknessMm: 3, holeDiameterMm: 3.2 };
 }
 
 export default function App() {
@@ -137,6 +158,12 @@ export default function App() {
   const [wireAutoRoute, setWireAutoRoute] = useState(false);
   const [focusPin, setFocusPin] = useState<{ componentId: string; pinId: string; nonce: number } | null>(null);
   const [wireFitRequest, setWireFitRequest] = useState(0);
+  const [extraSelectedIds, setExtraSelectedIds] = useState<Set<string>>(new Set());
+  const [selectedCadKind, setSelectedCadKind] = useState<string | null>(null);
+  const [cadHidden, setCadHidden] = useState<Set<string>>(new Set());
+  const [viewCommand, setViewCommand] = useState<{ view: ViewCubeView; nonce: number } | null>(null);
+  const [frameRequest, setFrameRequest] = useState(0);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [mobileTab, setMobileTab] = useState<MobileTab>('workspace');
   const [dragGhost, setDragGhost] = useState<{ part: Part; x: number; y: number; over: boolean } | null>(null);
 
@@ -179,12 +206,14 @@ export default function App() {
   const [guide, setGuide] = useState<Guide | null>(null);
   const [guideBusy, setGuideBusy] = useState(false);
   const [cadItems, setCadItems] = useState<CadItemState[]>([
-    { kind: 'enclosure', status: 'idle' },
-    { kind: 'plate', status: 'idle' },
+    { kind: 'enclosure', status: 'idle', options: defaultCadOptions('enclosure') },
+    { kind: 'plate', status: 'idle', options: defaultCadOptions('plate') },
   ]);
   const [cadBusy, setCadBusy] = useState(false);
   const [cadError, setCadError] = useState<string | null>(null);
   const cadSigRef = useRef<string>('');
+  const cadItemsRef = useRef<CadItemState[]>(cadItems);
+  cadItemsRef.current = cadItems;
 
   // ── Refs ───────────────────────────────────────────────────────────────────
   const lastSavedRef = useRef<string>('');
@@ -353,6 +382,20 @@ export default function App() {
   // ── Derived ────────────────────────────────────────────────────────────────
   const selectedComp = doc && selectedId ? doc.components[selectedId] : null;
   const selectedPart = selectedComp ? catalog.find((p) => p.id === selectedComp.partId) : null;
+  const selectionIds = useMemo(() => {
+    const ids = selectedId ? [selectedId, ...Array.from(extraSelectedIds)] : Array.from(extraSelectedIds);
+    return [...new Set(ids)].filter((id) => !!doc?.components[id]);
+  }, [selectedId, extraSelectedIds, doc]);
+  const collisions = useMemo(() => (doc ? computeCollisions(doc, catalog) : []), [doc, catalog]);
+  const collisionText = collisionSummary(collisions);
+  const selectedCadItem = cadItems.find((i) => i.kind === selectedCadKind) ?? null;
+  const cadPreviews = useMemo(
+    () =>
+      cadItems
+        .filter((i) => i.status === 'done' && i.res?.stlBase64 && !cadHidden.has(i.kind))
+        .map((i) => ({ id: i.kind, kind: i.kind, stlBase64: i.res!.stlBase64!, visible: true })),
+    [cadItems, cadHidden],
+  );
   const errorCount = verifyRes?.errors ?? 0;
   const warningCount = verifyRes?.warnings ?? 0;
   const faultComponents = useMemo(() => diagnosticComponentIds(verifyRes?.diagnostics ?? []), [verifyRes]);
@@ -622,6 +665,8 @@ export default function App() {
       return ensureLayouts(d, catalog).doc;
     });
     setSelectedId(id);
+    setSelectedCadKind(null);
+    setExtraSelectedIds(new Set());
     setRightOpen(true);
     setRightTab('inspector');
   };
@@ -652,6 +697,10 @@ export default function App() {
 
   const deleteSelected = () => {
     if (!doc || readOnly) return;
+    if (selectedCadKind && !selectedId) {
+      deleteCadPart(selectedCadKind);
+      return;
+    }
     if (modeRef.current === 'wire' && selectedNetId && !selectedId) {
       updateDoc((d) => {
         delete d.nets[selectedNetId];
@@ -661,15 +710,119 @@ export default function App() {
       setSelectedNetId(null);
       return;
     }
-    if (!selectedId) return;
-    const comp = doc.components[selectedId];
-    if (comp?.locked) {
-      toast('This component is locked — unlock it in the Outliner first.');
+    const ids = selectionIds;
+    if (ids.length === 0) return;
+    const lockedOne = ids.find((id) => doc.components[id]?.locked);
+    if (lockedOne) {
+      toast('A selected component is locked — unlock it in the Outliner first.');
       return;
     }
-    updateDoc((d) => removeComponent(d, selectedId));
+    updateDoc((d) => {
+      let next = d;
+      for (const id of ids) next = removeComponent(next, id);
+      return next;
+    });
     setSelectedId(null);
+    setExtraSelectedIds(new Set());
     setPendingPin(null);
+  };
+
+  const handleSceneSelect = (id: string | null, additive = false) => {
+    if (previewing) return;
+    if (!id) {
+      if (!additive) {
+        setSelectedId(null);
+        setExtraSelectedIds(new Set());
+        setSelectedCadKind(null);
+      }
+      return;
+    }
+    setSelectedCadKind(null);
+    if (additive) {
+      if (!selectedId) {
+        setSelectedId(id);
+        return;
+      }
+      if (id === selectedId) return;
+      setExtraSelectedIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
+        return next;
+      });
+      return;
+    }
+    setSelectedId(id);
+    setExtraSelectedIds(new Set());
+  };
+
+  const handleSceneTransform = (id: string, patch: { position?: Vec3; rotation?: [number, number, number, number] }) => {
+    if (readOnly) return;
+    updateDoc((d) => {
+      const c = d.components[id];
+      if (!c || c.locked) return d;
+      if (patch.position) c.transform.position = patch.position.map((n) => Math.round(n * 10) / 10) as Vec3;
+      if (patch.rotation) c.transform.rotation = patch.rotation;
+      return d;
+    });
+  };
+
+  const rotateSelectedEuler = (rx: number, ry: number, rz: number) => {
+    if (!selectedId || readOnly) return;
+    updateDoc((d) => {
+      const c = d.components[selectedId];
+      if (!c || c.locked) return d;
+      c.transform.rotation = eulerDegToQuat(rx, ry, rz);
+      return d;
+    });
+  };
+
+  const rotateSelectedAxis = (axis: 0 | 1 | 2, delta: number) => {
+    if (!selectedId || readOnly) return;
+    const c = doc?.components[selectedId];
+    if (!c) return;
+    const e = quatToEulerDeg(c.transform.rotation);
+    const next = [e.rx, e.ry, e.rz];
+    next[axis] += delta;
+    rotateSelectedEuler(next[0], next[1], next[2]);
+  };
+
+  const dropSelectedToFloor = () => {
+    if (selectionIds.length === 0 || readOnly) return;
+    updateDoc((d) => dropToFloor(d, selectionIds));
+    toast('Dropped to floor (Y = 0 mm).');
+  };
+
+  const snapSelectedToSurface = () => {
+    if (!selectedId || readOnly) return;
+    updateDoc((d) => snapToSurface(d, catalog, selectedId));
+    toast('Snapped to the surface below.');
+  };
+
+  const resetSelectedOrientation = () => {
+    if (selectionIds.length === 0 || readOnly) return;
+    updateDoc((d) => resetOrientation(d, selectionIds));
+  };
+
+  const alignSelected = (mode: AlignMode) => {
+    if (selectionIds.length < 2 || readOnly) return;
+    updateDoc((d) => alignComponents(d, catalog, selectionIds, mode));
+  };
+
+  const mirrorSelected = () => {
+    if (selectionIds.length === 0 || readOnly) return;
+    updateDoc((d) => mirrorComponents(d, catalog, selectionIds));
+    toast('Mirrored left ↔ right (3D + 2D layout).');
+  };
+
+  const duplicateSelected = () => {
+    if (!doc || selectionIds.length === 0 || readOnly) return;
+    const { doc: next, newIds } = duplicateComponents(doc, catalog, selectionIds);
+    pushHistory();
+    setDoc(next);
+    if (newIds[0]) setSelectedId(newIds[0]);
+    setExtraSelectedIds(new Set(newIds.slice(1)));
+    toast(`Duplicated ${newIds.length} component${newIds.length === 1 ? '' : 's'} (Ctrl+D).`);
   };
 
   const moveSelected = (axis: 0 | 1 | 2, value: number) => {
@@ -1041,37 +1194,112 @@ export default function App() {
   };
 
   // ── Export kit ─────────────────────────────────────────────────────────────
-  const cadSignature = (d: ProjectDoc) => `${d.id}:${Object.keys(d.components).length}:${Object.keys(d.wires).length}:${d.firmware.board}`;
+  const cadSignature = (d: ProjectDoc) =>
+    `${d.id}:${Object.keys(d.components).length}:${Object.keys(d.wires).length}:${d.firmware.board}:${cadItemsRef.current.map((c) => `${c.kind}:${JSON.stringify(c.options ?? {})}`).join(',')}`;
+
+  const runCadItem = async (docArg: ProjectDoc, kind: string, options: Record<string, number | string>) => {
+    setCadItems((prev) => prev.map((it) => (it.kind === kind ? { ...it, status: 'busy', options, error: undefined } : it)));
+    try {
+      const res = await generateCad(docArg, kind as CadKind, options);
+      setCadItems((prev) =>
+        prev.map((it) => (it.kind === kind ? { ...it, status: res.ok ? 'done' : 'error', res, error: res.ok ? undefined : res.error ?? 'CAD generation failed', options } : it)),
+      );
+      if (res.ok && kind === 'plate') {
+        const t = Number(options.thicknessMm ?? 3);
+        const cur = docRef.current;
+        if (cur && Object.values(cur.components).some((c) => !c.locked && c.transform.position[2] < t)) {
+          updateDoc((d) => {
+            for (const c of Object.values(d.components)) if (!c.locked) c.transform.position[2] = Math.max(c.transform.position[2], t);
+            return d;
+          });
+        }
+      }
+      return res;
+    } catch (e) {
+      const msg = (e as Error).message;
+      setCadItems((prev) => prev.map((it) => (it.kind === kind ? { ...it, status: 'error', error: msg, options } : it)));
+      return null;
+    }
+  };
 
   const generateCadFor = async (docArg: ProjectDoc) => {
     setCadBusy(true);
     setCadError(null);
-    setCadItems([
-      { kind: 'enclosure', status: 'busy' },
-      { kind: 'plate', status: 'busy' },
-    ]);
+    const list = cadItemsRef.current.length > 0 ? cadItemsRef.current : [{ kind: 'enclosure' as CadKind, status: 'idle' as const }, { kind: 'plate' as CadKind, status: 'idle' as const }];
+    // Raise components onto the baseplate so the generated chassis sits accurately underneath them.
+    let workDoc = docArg;
+    const plateItem = list.find((i) => i.kind === 'plate');
+    if (plateItem) {
+      const t = Number(plateItem.options?.thicknessMm ?? 3);
+      if (Object.values(workDoc.components).some((c) => !c.locked && c.transform.position[2] < t)) {
+        workDoc = structuredClone(workDoc);
+        for (const c of Object.values(workDoc.components)) if (!c.locked) c.transform.position[2] = Math.max(c.transform.position[2], t);
+        setDoc(workDoc);
+      }
+    }
     try {
-      const [enc, plate] = await Promise.all([
-        generateCad(docArg, 'enclosure', { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3 }),
-        generateCad(docArg, 'plate', { thicknessMm: 3, marginMm: 8 }),
-      ]);
-      const next: CadItemState[] = [
-        enc.ok ? { kind: 'enclosure', status: 'done', res: enc } : { kind: 'enclosure', status: 'error', res: enc, error: enc.error ?? 'Enclosure generation failed' },
-        plate.ok ? { kind: 'plate', status: 'done', res: plate } : { kind: 'plate', status: 'error', res: plate, error: plate.error ?? 'Plate generation failed' },
-      ];
-      setCadItems(next);
-      if (enc.ok || plate.ok) cadSigRef.current = cadSignature(docArg);
-      else setCadError(enc.error ?? plate.error ?? 'CAD generation failed');
-    } catch (e) {
-      const msg = (e as Error).message;
-      setCadError(msg);
-      setCadItems([
-        { kind: 'enclosure', status: 'error', error: msg },
-        { kind: 'plate', status: 'error', error: msg },
-      ]);
+      const results = await Promise.all(list.map((item) => runCadItem(workDoc, item.kind, item.options ?? defaultCadOptions(item.kind))));
+      if (results.some((r) => r?.ok)) cadSigRef.current = cadSignature(workDoc);
+      else setCadError('CAD generation failed');
     } finally {
       setCadBusy(false);
     }
+  };
+
+  const addCadPart = (kind: string) => {
+    if (readOnly || !doc) return;
+    const options = defaultCadOptions(kind);
+    if (kind === 'standoffs') {
+      const target = selectedId ?? Object.values(doc.components).find((c) => catalog.find((p) => p.id === c.partId)?.electrical.boardRules)?.id;
+      if (target) options.targetComponentId = target;
+    }
+    const exists = cadItemsRef.current.some((i) => i.kind === kind);
+    if (!exists) {
+      setCadItems((prev) => [...prev, { kind: kind as CadKind, status: 'idle', options }]);
+    } else {
+      setCadItems((prev) => prev.map((i) => (i.kind === kind ? { ...i, options } : i)));
+    }
+    setSelectedCadKind(kind);
+    setSelectedId(null);
+    setExtraSelectedIds(new Set());
+    setRightOpen(true);
+    setRightTab('inspector');
+    setLeftTab('outliner');
+    void runCadItem(doc, kind, options);
+  };
+
+  const updateCadOption = (kind: string, patch: Record<string, number | string>) => {
+    setCadItems((prev) => prev.map((it) => (it.kind === kind ? { ...it, options: { ...(it.options ?? defaultCadOptions(kind)), ...patch } } : it)));
+  };
+
+  const regenerateCad = (kind: string) => {
+    if (!doc || readOnly) return;
+    const item = cadItemsRef.current.find((i) => i.kind === kind);
+    const options = { ...defaultCadOptions(kind), ...(item?.options ?? {}) };
+    if (kind === 'standoffs' && !options.targetComponentId) {
+      const target = selectedId ?? Object.values(doc.components).find((c) => catalog.find((p) => p.id === c.partId)?.electrical.boardRules)?.id;
+      if (target) options.targetComponentId = target;
+    }
+    void runCadItem(doc, kind, options);
+  };
+
+  const deleteCadPart = (kind: string) => {
+    setCadItems((prev) => prev.filter((i) => i.kind !== kind));
+    if (selectedCadKind === kind) setSelectedCadKind(null);
+    setCadHidden((prev) => {
+      const next = new Set(prev);
+      next.delete(kind);
+      return next;
+    });
+  };
+
+  const toggleCadVisible = (kind: string) => {
+    setCadHidden((prev) => {
+      const next = new Set(prev);
+      if (next.has(kind)) next.delete(kind);
+      else next.add(kind);
+      return next;
+    });
   };
 
   const loadGuideFor = async (docArg: ProjectDoc) => {
@@ -1328,6 +1556,11 @@ export default function App() {
 
   const setTool = (t: Tool) => {
     setActiveTool(t);
+    if (t === 'wire' && modeRef.current === 'design') {
+      // 3D wire tool inside DESIGN: pins highlight on the 3D models and clicks mutate the canonical netlist.
+      setRightTab('inspector');
+      return;
+    }
     if (t === 'wire' && modeRef.current !== 'wire') {
       setMode('wire');
       setRightTab('inspector');
@@ -1408,6 +1641,8 @@ export default function App() {
         setModal(null);
         setShowClassroom(false);
         setShareLink(null);
+        setShowDiagnostics(false);
+        setExtraSelectedIds(new Set());
         return;
       }
       if (typing) return;
@@ -1425,6 +1660,11 @@ export default function App() {
       if (mod && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         goDashboard();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'd') {
+        e.preventDefault();
+        duplicateSelected();
         return;
       }
       if (mod) return;
@@ -1453,7 +1693,11 @@ export default function App() {
       else if (k === 'w') setTool('wire');
       else if (k === 'm') setTool('measure');
       else if (k === 'x' || e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
-      else if (k === 'f') toast('Orbit with drag · zoom with scroll · press Tab to maximise the canvas.');
+      else if (k === 'd') dropSelectedToFloor();
+      else if (k === 'f') {
+        setFrameRequest((n) => n + 1);
+        if (!selectedId) toast('Framed all components · orbit with drag · zoom with scroll · Tab maximises the canvas.');
+      }
       else if (activeTool === 'move' && selectedId && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
         e.preventDefault();
         const step = e.shiftKey ? 20 : 5;
@@ -1742,7 +1986,7 @@ export default function App() {
             onGenerateStl={() => openExportKit('stl')}
             readOnly={readOnly}
             selectedId={selectedId}
-            onSelect={setSelectedId}
+            onSelect={handleSceneSelect}
             hiddenIds={hiddenIds}
             onToggleHidden={toggleHidden}
             onToggleLock={toggleLock}
@@ -1753,6 +1997,13 @@ export default function App() {
             }}
             onCollapse={() => setLeftOpen(false)}
             onDelete={deleteSelected}
+            onRename={(id, label) => updateDoc((d) => { if (d.components[id]) d.components[id].label = label; return d; })}
+            cadItems={cadItems}
+            selectedCadKind={selectedCadKind}
+            onSelectCad={(kind) => { setSelectedCadKind(kind); setSelectedId(null); setRightOpen(true); setRightTab('inspector'); }}
+            onDeleteCad={deleteCadPart}
+            onToggleCadVisible={toggleCadVisible}
+            cadHidden={cadHidden}
           />
         )}
       </div>
@@ -1772,7 +2023,7 @@ export default function App() {
           onGenerateStl={() => openExportKit('stl')}
           readOnly={readOnly}
           selectedId={selectedId}
-          onSelect={setSelectedId}
+          onSelect={handleSceneSelect}
           hiddenIds={hiddenIds}
           onToggleHidden={toggleHidden}
           onToggleLock={toggleLock}
@@ -1785,6 +2036,14 @@ export default function App() {
           onCollapse={() => setLeftOpen(false)}
           onDelete={deleteSelected}
           searchRef={partsSearchRef}
+          onRename={(id, label) => updateDoc((d) => { if (d.components[id]) d.components[id].label = label; return d; })}
+          onAddCad={addCadPart}
+          cadItems={cadItems}
+          selectedCadKind={selectedCadKind}
+          onSelectCad={(kind) => { setSelectedCadKind(kind); setSelectedId(null); setRightOpen(true); setRightTab('inspector'); }}
+          onDeleteCad={deleteCadPart}
+          onToggleCadVisible={toggleCadVisible}
+          cadHidden={cadHidden}
         />
       </div>
     );
@@ -1832,6 +2091,19 @@ export default function App() {
         }}
         pendingPin={pendingPin}
         onCollapse={() => setRightOpen(false)}
+        onRotate={rotateSelectedEuler}
+        onDropToFloor={dropSelectedToFloor}
+        onSnapSurface={snapSelectedToSurface}
+        onResetOrientation={resetSelectedOrientation}
+        multiCount={selectionIds.length}
+        onAlign={alignSelected}
+        onMirror={mirrorSelected}
+        onDuplicate={duplicateSelected}
+        selectedCad={selectedCadItem}
+        cadOptions={selectedCadItem ? { ...defaultCadOptions(selectedCadItem.kind), ...(selectedCadItem.options ?? {}) } : undefined}
+        onCadOption={(patch) => selectedCadKind && updateCadOption(selectedCadKind, patch)}
+        onRegenerateCad={() => selectedCadKind && regenerateCad(selectedCadKind)}
+        onDeleteCad={() => selectedCadKind && deleteCadPart(selectedCadKind)}
       />
     );
 
@@ -1845,13 +2117,7 @@ export default function App() {
         saveState={saveState}
         errorCount={errorCount}
         warningCount={warningCount}
-        onFaultClick={() => {
-          if (mode !== 'simulate') changeMode('simulate');
-          else {
-            setRightOpen(true);
-            setRightTab('agent');
-          }
-        }}
+        onFaultClick={() => setShowDiagnostics(true)}
         engine={engine}
         readOnly={readOnly}
         collabStatus={collabStatus}
@@ -1961,14 +2227,22 @@ export default function App() {
                 doc={sceneDoc}
                 catalog={catalog}
                 selectedId={previewing ? null : selectedId}
-                onSelect={(id) => {
-                  if (!previewing) setSelectedId(id);
-                }}
+                onSelect={handleSceneSelect}
                 pendingPin={previewing || readOnly ? null : pendingPin}
                 onPinClick={(ref) => {
                   if (!previewing && !readOnly) handlePinAction(ref);
                 }}
                 ghost={previewing}
+                readOnly={readOnly || previewing}
+                activeTool={activeTool}
+                snapOn={snapOn}
+                layers={layers}
+                cadPreviews={previewing ? [] : cadPreviews}
+                collisions={previewing ? [] : collisions}
+                viewCommand={viewCommand}
+                frameRequest={frameRequest}
+                onTransform={handleSceneTransform}
+                onRequestFrame={() => setFrameRequest((n) => n + 1)}
               />
             )}
           </div>
@@ -2009,9 +2283,43 @@ export default function App() {
           {mode === 'design' && (
             <>
               <div className="canvas-topright">
-                <OrientationGizmo />
+                <OrientationGizmo onView={(view) => setViewCommand({ view, nonce: Date.now() })} />
                 <LayersCard layers={layers} onChange={(patch) => setLayers((l) => ({ ...l, ...patch }))} />
               </div>
+              <div className="design-toolbar">
+                <span className="tb-count">{selectionIds.length > 1 ? `${selectionIds.length} selected` : selectionIds.length === 1 ? '1 selected' : 'No selection'}</span>
+                <button type="button" onClick={dropSelectedToFloor} disabled={readOnly || selectionIds.length === 0} title="Drop to floor (D)">Drop to Floor</button>
+                <button type="button" onClick={() => setFrameRequest((n) => n + 1)} title="Frame selected or all (F)">{selectedId ? 'Frame' : 'Frame All'}</button>
+                {selectionIds.length > 1 && (
+                  <>
+                    <span className="tb-sep" />
+                    <button type="button" onClick={() => alignSelected('left')} disabled={readOnly}>Align Left</button>
+                    <button type="button" onClick={() => alignSelected('centerX')} disabled={readOnly}>Center</button>
+                    <button type="button" onClick={() => alignSelected('right')} disabled={readOnly}>Right</button>
+                    <button type="button" onClick={() => alignSelected('front')} disabled={readOnly}>Front</button>
+                    <button type="button" onClick={() => alignSelected('back')} disabled={readOnly}>Back</button>
+                  </>
+                )}
+                <span className="tb-sep" />
+                <button type="button" onClick={mirrorSelected} disabled={readOnly || selectionIds.length === 0} title="Mirror left ↔ right">Mirror</button>
+                <button type="button" onClick={duplicateSelected} disabled={readOnly || selectionIds.length === 0} title="Duplicate (Ctrl+D)">Duplicate</button>
+                <button type="button" onClick={resetSelectedOrientation} disabled={readOnly || selectionIds.length === 0}>Reset Rot</button>
+                <span className="tb-sep" />
+                <button type="button" onClick={() => selectedId && rotateSelectedAxis(1, 90)} disabled={readOnly || !selectedId}>Rotate 90°</button>
+                <button type="button" onClick={addCadPart.bind(null, 'plate')} disabled={readOnly} title="Add parametric baseplate">+ Baseplate</button>
+                <button type="button" onClick={addCadPart.bind(null, 'enclosure')} disabled={readOnly} title="Add parametric enclosure">+ Enclosure</button>
+              </div>
+              {collisionText && (
+                <div className="collision-banner" role="status">
+                  <Icon name="warning" size={14} /> {collisionText}
+                </div>
+              )}
+              {activeTool === 'wire' && !pendingPin && (
+                <div className="design-tool-hint">3D Wire Tool — click a pin on any component, then click its destination pin</div>
+              )}
+              {activeTool === 'measure' && !pendingPin && (
+                <div className="design-tool-hint">Measure tool — click two points or pins to read exact mm distance (Esc clears)</div>
+              )}
             </>
           )}
 
@@ -2240,6 +2548,49 @@ export default function App() {
   function renderAuxModals() {
     return (
       <>
+        {showDiagnostics && (
+          <div className="modal-backdrop" onClick={() => setShowDiagnostics(false)}>
+            <div className="modal" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <b>Fault Diagnostics · {errorCount} errors · {warningCount} warnings</b>
+                <button type="button" className="mini-icon" onClick={() => setShowDiagnostics(false)} aria-label="Close">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              <div className="diag-modal-list">
+                {(verifyRes?.diagnostics ?? []).filter((d) => d.severity !== 'info').map((d, i) => (
+                  <button
+                    key={`${d.code}-${i}`}
+                    type="button"
+                    className={`diag-modal-row is-${d.severity}`}
+                    onClick={() => {
+                      const anchor = d.anchors?.find((a) => a.componentId)?.componentId;
+                      if (anchor) {
+                        setSelectedId(anchor);
+                        setSelectedCadKind(null);
+                        setRightOpen(true);
+                        setRightTab('inspector');
+                        if (mode === 'wire') setFocusPin({ componentId: anchor, pinId: d.anchors?.find((a) => a.componentId === anchor)?.pinId ?? '', nonce: Date.now() });
+                        else setFrameRequest((n) => n + 1);
+                      }
+                      setShowDiagnostics(false);
+                    }}
+                  >
+                    <span className={`diag-sev is-${d.severity}`}>{d.severity.toUpperCase()}</span>
+                    <span className="diag-modal-text">
+                      <b>{d.title}</b>
+                      <span>{d.message}</span>
+                    </span>
+                    <span className="mono muted">{d.code}</span>
+                  </button>
+                ))}
+                {(verifyRes?.diagnostics ?? []).filter((d) => d.severity !== 'info').length === 0 && (
+                  <div className="empty-note">No faults detected — all deterministic checks pass.</div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
         {shareLink && (
           <div className="modal-backdrop" onClick={() => setShareLink(null)}>
             <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>

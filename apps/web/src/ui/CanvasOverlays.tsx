@@ -5,12 +5,25 @@ import { diagnosticCalloutBody, diagnosticHeadline, WIRE_COLORS } from './helper
 
 export type Tool = 'select' | 'move' | 'rotate' | 'wire' | 'measure';
 
-export function OrientationGizmo() {
+export type ViewCubeView = 'top' | 'front' | 'right' | 'back' | 'left' | 'iso';
+
+const VIEW_LABELS: Array<{ id: ViewCubeView; label: string }> = [
+  { id: 'top', label: 'Top' },
+  { id: 'front', label: 'Front' },
+  { id: 'right', label: 'Right' },
+  { id: 'back', label: 'Back' },
+  { id: 'left', label: 'Left' },
+  { id: 'iso', label: 'Iso' },
+];
+
+export function OrientationGizmo({ onView }: { onView?: (view: ViewCubeView) => void }) {
   return (
-    <div className="gizmo-card" title="Orientation — drag the 3D scene to orbit">
-      <svg width="66" height="66" viewBox="0 0 66 66" aria-hidden="true">
-        <path d="M33 13l15 8v17l-15 9-15-9V21l15-8z" fill="#fff" stroke="#1A1A1A" strokeWidth="1.3" />
+    <div className="gizmo-card viewcube" title="ViewCube — click a view to animate the camera, or drag the scene to orbit">
+      <svg width="66" height="66" viewBox="0 0 66 66" aria-label="3D ViewCube">
+        <path d="M33 13l15 8v17l-15 9-15-9V21l15-8z" fill="#fff" stroke="#1A1A1A" strokeWidth="1.3" onClick={() => onView?.('top')} style={{ cursor: 'pointer' }} />
         <path d="M18 21l15 9 15-9M33 30v17" fill="none" stroke="#1A1A1A" strokeWidth="1.3" />
+        <path d="M18 21l15 9v17l-15-9V21z" fill="#f4f4f2" stroke="#1A1A1A" strokeWidth="1.1" onClick={() => onView?.('left')} style={{ cursor: 'pointer' }} />
+        <path d="M48 21l-15 9v17l15-9V21z" fill="#ebebe6" stroke="#1A1A1A" strokeWidth="1.1" onClick={() => onView?.('right')} style={{ cursor: 'pointer' }} />
         <circle cx="33" cy="30" r="2.4" fill="#FF5500" />
         <path d="M33 30V11" stroke="#00B86B" strokeWidth="1.5" />
         <circle cx="33" cy="10" r="2.4" fill="#00B86B" />
@@ -19,6 +32,13 @@ export function OrientationGizmo() {
         <path d="M33 30l17-9" stroke="#2563EB" strokeWidth="1.5" />
         <circle cx="50.5" cy="20.5" r="2.4" fill="#2563EB" />
       </svg>
+      <div className="viewcube-btns">
+        {VIEW_LABELS.map((v) => (
+          <button key={v.id} type="button" onClick={() => onView?.(v.id)} title={`${v.label} view`}>
+            {v.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

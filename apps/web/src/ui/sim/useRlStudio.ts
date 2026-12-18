@@ -112,6 +112,11 @@ export function useRlStudio(): RlStudioController {
       try {
         const h = await getRlHealth();
         if (!alive) return;
+        if ((h as any)?.ok === false || (h as any)?.connected === false) {
+          setHealth(null);
+          setConnected(false);
+          return;
+        }
         setHealth(h);
         setConnected(true);
       } catch {

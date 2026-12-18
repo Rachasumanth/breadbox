@@ -11,6 +11,7 @@
     "@breadbox/schema": "*",
     "@breadbox/catalog": "*",
     "@breadbox/verifiers": "*",
-    "@breadbox/sim": "*"
+    "@breadbox/sim": "*",
+    "@breadbox/cad": "*"
   }
 }

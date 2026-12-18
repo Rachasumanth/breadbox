@@ -1,0 +1,843 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+/**
+ * Watertight parametric CAD engine backed by manifold-3d (WASM).
+ * Every boolean operation produces a guaranteed manifold solid; STL/3MF are
+ * serialized from the resulting triangle mesh and verified for watertightness.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import Module from 'manifold-3d';
+import type { ManifoldToplevel, Manifold } from 'manifold-3d';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const wasmPath =
+  [
+    resolve(here, '../../../node_modules/manifold-3d/manifold.wasm'),
+    resolve(process.cwd(), 'node_modules/manifold-3d/manifold.wasm'),
+    resolve(here, 'manifold.wasm'),
+  ].find((p) => existsSync(p)) ?? resolve(process.cwd(), 'node_modules/manifold-3d/manifold.wasm');
+const wasm: ManifoldToplevel = await Module({ locateFile: () => wasmPath });
+wasm.setup();
+const M = wasm.Manifold;
+
+type V3 = [number, number, number];
+
+export interface EngineOptions {
+  thicknessMm?: number;
+  marginMm?: number;
+  wallMm?: number;
+  clearanceMm?: number;
+  holeDiameterMm?: number;
+  filletMm?: number;
+  slotCount?: number;
+  targetComponentId?: string;
+  pillarHeightMm?: number;
+  ventCount?: number;
+}
+
+export interface EngineComponent {
+  id: string;
+  name: string;
+  bbox: [number, number, number];
+  position: [number, number, number];
+  category: string;
+  partId?: string;
+  frames: Array<{ id: string; type: string; position: [number, number, number] }>;
+}
+
+export interface EngineDiagnostic {
+  code: string;
+  severity: 'error' | 'warning' | 'info';
+  title: string;
+  message: string;
+  why?: string;
+  data?: Record<string, unknown>;
+}
+
+export interface MeshAnalysis {
+  watertight: boolean;
+  isVolume: boolean;
+  boundaryEdges: number;
+  nonManifoldEdges: number;
+  bodies: number;
+  triangles: number;
+  vertices: number;
+  volumeMm3: number;
+  surfaceAreaMm2: number;
+  overhangAreaPct: number;
+  bboxMm: [number, number, number];
+  minZ: number;
+  flatBase: boolean;
+  finite: boolean;
+}
+
+export interface EngineResult {
+  ok: boolean;
+  error?: string;
+  kind: string;
+  stlBase64?: string;
+  threeMfBase64?: string;
+  stepBase64?: string;
+  dfm?: MeshAnalysis & { minWallMm: number; fitToleranceMm: number };
+  printability?: {
+    watertight: boolean;
+    minWallMm: number;
+    fitToleranceMm: number;
+    bedSizeMm: [number, number];
+    fitsBed: boolean;
+    flatBase: boolean;
+  };
+  extra?: Record<string, unknown>;
+  diagnostics: EngineDiagnostic[];
+  options?: EngineOptions;
+}
+
+const DEFAULTS: Required<Pick<EngineOptions, 'thicknessMm' | 'marginMm' | 'wallMm' | 'clearanceMm' | 'holeDiameterMm' | 'filletMm' | 'slotCount' | 'ventCount'>> = {
+  thicknessMm: 3.0,
+  marginMm: 8.0,
+  wallMm: 2.4,
+  clearanceMm: 0.3,
+  holeDiameterMm: 3.2,
+  filletMm: 6.0,
+  slotCount: 2,
+  ventCount: 4,
+};
+
+const BED_MM: [number, number, number] = [220, 220, 250];
+
+function diag(code: string, severity: EngineDiagnostic['severity'], title: string, message: string, why?: string, data?: Record<string, unknown>): EngineDiagnostic {
+  return { code, severity, title, message, ...(why ? { why } : {}), ...(data ? { data } : {}) };
+}
+
+function box(w: number, d: number, h: number, cx: number, cy: number, cz: number): Manifold {
+  return M.cube([Math.max(0.2, w), Math.max(0.2, d), Math.max(0.2, h)], true).translate([cx, cy, cz]);
+}
+
+function cylZ(r: number, h: number, cx: number, cy: number, cz: number, segments = 32): Manifold {
+  return M.cylinder(h, r, r, segments, true).translate([cx, cy, cz]);
+}
+
+function roundedPrism(w: number, d: number, h: number, r: number, cx: number, cy: number, cz: number): Manifold {
+  const rr = Math.max(0, Math.min(r, w / 2 - 0.05, d / 2 - 0.05));
+  if (rr < 0.2) return box(w, d, h, cx, cy, cz);
+  const parts: Manifold[] = [box(w - 2 * rr, d, h, cx, cy, cz), box(w, d - 2 * rr, h, cx, cy, cz)];
+  for (const [sx, sy] of [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ]) {
+    parts.push(cylZ(rr, h, cx + sx * (w / 2 - rr), cy + sy * (d / 2 - rr), cz, 24));
+  }
+  let acc = parts[0];
+  for (let i = 1; i < parts.length; i++) acc = M.union(acc, parts[i]);
+  return acc;
+}
+
+function subtractAll(base: Manifold, cutters: Manifold[]): Manifold {
+  const valid = cutters.filter((c) => c && !c.isEmpty());
+  if (valid.length === 0) return base;
+  let acc = base;
+  for (const c of valid) acc = M.difference(acc, c);
+  return acc;
+}
+
+function unionAll(parts: Manifold[]): Manifold {
+  const valid = parts.filter((p) => p && !p.isEmpty());
+  if (valid.length === 0) return M.cube([0.1, 0.1, 0.1], true);
+  if (valid.length === 1) return valid[0];
+  let acc = valid[0];
+  for (let i = 1; i < valid.length; i++) acc = M.union(acc, valid[i]);
+  return acc;
+}
+
+interface Footprint {
+  cx: number;
+  cy: number;
+  L: number;
+  W: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  maxTop: number;
+}
+
+function computeFootprint(components: EngineComponent[], margin: number): Footprint {
+  const minX = Math.min(...components.map((c) => c.position[0] - c.bbox[0] / 2));
+  const maxX = Math.max(...components.map((c) => c.position[0] + c.bbox[0] / 2));
+  const minY = Math.min(...components.map((c) => c.position[1] - c.bbox[1] / 2));
+  const maxY = Math.max(...components.map((c) => c.position[1] + c.bbox[1] / 2));
+  const maxTop = Math.max(...components.map((c) => c.position[2] + c.bbox[2]));
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  return { cx, cy, L: maxX - minX + 2 * margin, W: maxY - minY + 2 * margin, minX, maxX, minY, maxY, maxTop };
+}
+
+// ── Mesh analysis + serialization ────────────────────────────────────────────
+
+interface RawMesh {
+  verts: number[][];
+  tris: [number, number, number][];
+}
+
+function meshFromManifold(part: Manifold): RawMesh {
+  const mesh = part.getMesh();
+  const numProp = mesh.numProp;
+  const verts: number[][] = [];
+  for (let i = 0; i < mesh.numVert; i++) {
+    verts.push([mesh.vertProperties[i * numProp], mesh.vertProperties[i * numProp + 1], mesh.vertProperties[i * numProp + 2]]);
+  }
+  const tris: [number, number, number][] = [];
+  for (let i = 0; i < mesh.numTri; i++) {
+    tris.push([mesh.triVerts[i * 3], mesh.triVerts[i * 3 + 1], mesh.triVerts[i * 3 + 2]]);
+  }
+  return { verts, tris };
+}
+
+export function analyzeRawMesh(raw: RawMesh): MeshAnalysis {
+  const { verts, tris } = raw;
+  let finite = verts.length > 0 && tris.length > 0;
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const v of verts) {
+    if (!Number.isFinite(v[0]) || !Number.isFinite(v[1]) || !Number.isFinite(v[2])) finite = false;
+    minX = Math.min(minX, v[0]);
+    minY = Math.min(minY, v[1]);
+    minZ = Math.min(minZ, v[2]);
+    maxX = Math.max(maxX, v[0]);
+    maxY = Math.max(maxY, v[1]);
+    maxZ = Math.max(maxZ, v[2]);
+  }
+  const edges = new Map<string, number>();
+  const parent = new Int32Array(verts.length).map((_, i) => i);
+  const find = (x: number): number => {
+    while (parent[x] !== x) {
+      parent[x] = parent[parent[x]];
+      x = parent[x];
+    }
+    return x;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) parent[ra] = rb;
+  };
+  let volume = 0;
+  let area = 0;
+  for (const [a, b, c] of tris) {
+    const va = verts[a];
+    const vb = verts[b];
+    const vc = verts[c];
+    if (!va || !vb || !vc) {
+      finite = false;
+      continue;
+    }
+    union(a, b);
+    union(b, c);
+    for (const [i, j] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ] as const) {
+      const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+    const ab: V3 = [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]];
+    const ac: V3 = [vc[0] - va[0], vc[1] - va[1], vc[2] - va[2]];
+    const nx = ab[1] * ac[2] - ab[2] * ac[1];
+    const ny = ab[2] * ac[0] - ab[0] * ac[2];
+    const nz = ab[0] * ac[1] - ab[1] * ac[0];
+    const len = Math.hypot(nx, ny, nz);
+    area += len / 2;
+    // signed tetrahedron volume (origin at 0,0,0)
+    volume += (va[0] * (vb[1] * vc[2] - vb[2] * vc[1]) - va[1] * (vb[0] * vc[2] - vb[2] * vc[0]) + va[2] * (vb[0] * vc[1] - vb[1] * vc[0])) / 6;
+  }
+  let boundaryEdges = 0;
+  let nonManifoldEdges = 0;
+  for (const count of edges.values()) {
+    if (count === 1) boundaryEdges++;
+    else if (count !== 2) nonManifoldEdges++;
+  }
+  const roots = new Set<number>();
+  for (let i = 0; i < verts.length; i++) roots.add(find(i));
+  const bodies = roots.size;
+  // Overhang is computed per connected body, excluding faces resting on the build plate.
+  const compMinZ = new Map<number, number>();
+  for (let i = 0; i < verts.length; i++) {
+    const root = find(i);
+    const z = verts[i][2];
+    const cur = compMinZ.get(root);
+    if (cur === undefined || z < cur) compMinZ.set(root, z);
+  }
+  let overhangArea = 0;
+  let totalArea = 0;
+  const cos45 = Math.cos(Math.PI / 4);
+  for (const [a, b, c] of tris) {
+    const va = verts[a];
+    const vb = verts[b];
+    const vc = verts[c];
+    if (!va || !vb || !vc) continue;
+    const ab: V3 = [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]];
+    const ac: V3 = [vc[0] - va[0], vc[1] - va[1], vc[2] - va[2]];
+    const nz = ab[0] * ac[1] - ab[1] * ac[0];
+    const len = Math.hypot(ab[1] * ac[2] - ab[2] * ac[1], ab[2] * ac[0] - ab[0] * ac[2], nz);
+    const triArea = len / 2;
+    totalArea += triArea;
+    const unitNz = len > 0 ? nz / len : 0;
+    const triMaxZ = Math.max(va[2], vb[2], vc[2]);
+    const bedZ = compMinZ.get(find(a)) ?? minZ;
+    if (unitNz < -cos45 && triMaxZ > bedZ + 0.25) overhangArea += triArea;
+  }
+  const watertight = finite && tris.length > 0 && boundaryEdges === 0 && nonManifoldEdges === 0;
+  const isVolume = watertight && Math.abs(volume) > 1e-6;
+  return {
+    watertight,
+    isVolume,
+    boundaryEdges,
+    nonManifoldEdges,
+    bodies,
+    triangles: tris.length,
+    vertices: verts.length,
+    volumeMm3: Math.round(Math.abs(volume) * 10) / 10,
+    surfaceAreaMm2: Math.round(area * 10) / 10,
+    overhangAreaPct: totalArea > 0 ? Math.round((overhangArea / totalArea) * 10000) / 100 : 0,
+    bboxMm: [Math.round((maxX - minX) * 100) / 100, Math.round((maxY - minY) * 100) / 100, Math.round((maxZ - minZ) * 100) / 100],
+    minZ: Math.round(minZ * 1000) / 1000,
+    flatBase: Math.abs(minZ) < 0.05,
+    finite,
+  };
+}
+
+export function meshToBinaryStl(raw: RawMesh): Buffer {
+  const { verts, tris } = raw;
+  const buf = Buffer.alloc(84 + tris.length * 50);
+  buf.write('Breadbox manifold-3d watertight STL', 0, 80, 'ascii');
+  buf.writeUInt32LE(tris.length, 80);
+  let off = 84;
+  for (const [a, b, c] of tris) {
+    const va = verts[a];
+    const vb = verts[b];
+    const vc = verts[c];
+    const ab: V3 = [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]];
+    const ac: V3 = [vc[0] - va[0], vc[1] - va[1], vc[2] - va[2]];
+    let nx = ab[1] * ac[2] - ab[2] * ac[1];
+    let ny = ab[2] * ac[0] - ab[0] * ac[2];
+    let nz = ab[0] * ac[1] - ab[1] * ac[0];
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len;
+    ny /= len;
+    nz /= len;
+    buf.writeFloatLE(nx, off);
+    buf.writeFloatLE(ny, off + 4);
+    buf.writeFloatLE(nz, off + 8);
+    off += 12;
+    for (const v of [va, vb, vc]) {
+      buf.writeFloatLE(v[0], off);
+      buf.writeFloatLE(v[1], off + 4);
+      buf.writeFloatLE(v[2], off + 8);
+      off += 12;
+    }
+    buf.writeUInt16LE(0, off);
+    off += 2;
+  }
+  return buf;
+}
+
+// ── Minimal ZIP writer (stored) for 3MF ──────────────────────────────────────
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(data: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < data.length; i++) c = CRC_TABLE[(c ^ data[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function zipStore(entries: Array<{ name: string; data: Buffer }>): Buffer {
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const nameBuf = Buffer.from(entry.name, 'utf8');
+    const crc = crc32(entry.data);
+    const local = Buffer.alloc(30 + nameBuf.length);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 6);
+    local.writeUInt16LE(0, 8); // stored
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(entry.data.length, 18);
+    local.writeUInt32LE(entry.data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    local.writeUInt16LE(0, 28);
+    nameBuf.copy(local, 30);
+    localParts.push(local, entry.data);
+    const central = Buffer.alloc(46 + nameBuf.length);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0, 8);
+    central.writeUInt16LE(0, 10);
+    central.writeUInt16LE(0, 12);
+    central.writeUInt16LE(0, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(entry.data.length, 20);
+    central.writeUInt32LE(entry.data.length, 24);
+    central.writeUInt16LE(nameBuf.length, 28);
+    central.writeUInt16LE(0, 30);
+    central.writeUInt16LE(0, 32);
+    central.writeUInt16LE(0, 34);
+    central.writeUInt16LE(0, 36);
+    central.writeUInt32LE(0, 38);
+    central.writeUInt32LE(offset, 42);
+    nameBuf.copy(central, 46);
+    centralParts.push(central);
+    offset += local.length + entry.data.length;
+  }
+  const centralBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0);
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(entries.length, 8);
+  eocd.writeUInt16LE(entries.length, 10);
+  eocd.writeUInt32LE(centralBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+  return Buffer.concat([...localParts, centralBuf, eocd]);
+}
+
+export function meshTo3mf(raw: RawMesh, name = 'Breadbox part'): Buffer {
+  const { verts, tris } = raw;
+  const vertexXml = verts.map((v) => `<vertex x="${v[0].toFixed(4)}" y="${v[1].toFixed(4)}" z="${v[2].toFixed(4)}"/>`).join('');
+  const triXml = tris.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('');
+  const model = `<?xml version="1.0" encoding="UTF-8"?>
+<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+ <metadata name="Title">${name.replace(/[<>&]/g, '')}</metadata>
+ <metadata name="Application">Breadbox manifold-3d</metadata>
+ <resources><object id="1" type="model"><mesh><vertices>${vertexXml}</vertices><triangles>${triXml}</triangles></mesh></object></resources>
+ <build><item objectid="1"/></build>
+</model>`;
+  const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+ <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+ <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>
+</Types>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+ <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>
+</Relationships>`;
+  return zipStore([
+    { name: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
+    { name: '_rels/.rels', data: Buffer.from(rels, 'utf8') },
+    { name: '3D/3dmodel.model', data: Buffer.from(model, 'utf8') },
+  ]);
+}
+
+// ── Part generators ──────────────────────────────────────────────────────────
+
+function generatePlate(components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown>; holes: any[]; skipped: string[] } {
+  const t = Math.max(0.2, opts.thicknessMm ?? DEFAULTS.thicknessMm);
+  const margin = opts.marginMm ?? DEFAULTS.marginMm;
+  const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
+  const fillet = opts.filletMm ?? DEFAULTS.filletMm;
+  const slotCount = Math.max(0, Math.round(opts.slotCount ?? DEFAULTS.slotCount));
+  const fp = computeFootprint(components, margin);
+  let plate = roundedPrism(fp.L, fp.W, t, fillet, fp.cx, fp.cy, t / 2);
+  const cutters: Manifold[] = [];
+  const holes: any[] = [];
+  const skipped: string[] = [];
+  for (const c of components) {
+    for (const f of c.frames ?? []) {
+      if ((f.type ?? 'mount') !== 'mount') continue;
+      const hx = c.position[0] + f.position[0];
+      const hy = c.position[1] + f.position[1];
+      if (!(fp.minX - margin + 2 <= hx && hx <= fp.maxX + margin - 2 && fp.minY - margin + 2 <= hy && hy <= fp.maxY + margin - 2)) {
+        skipped.push(`${c.id}.${f.id}`);
+        continue;
+      }
+      cutters.push(cylZ(holeD / 2, t + 2, hx, hy, t / 2));
+      holes.push({ componentId: c.id, frameId: f.id, x: Math.round(hx * 100) / 100, y: Math.round(hy * 100) / 100 });
+    }
+  }
+  const inset = Math.max(6, fillet * 0.7 + 2, holeD + 2);
+  const corners: Array<[number, number]> = [
+    [fp.cx - fp.L / 2 + inset, fp.cy - fp.W / 2 + inset],
+    [fp.cx + fp.L / 2 - inset, fp.cy - fp.W / 2 + inset],
+    [fp.cx + fp.L / 2 - inset, fp.cy + fp.W / 2 - inset],
+    [fp.cx - fp.L / 2 + inset, fp.cy + fp.W / 2 - inset],
+  ];
+  for (const [hx, hy] of corners) {
+    cutters.push(cylZ(holeD / 2, t + 2, hx, hy, t / 2));
+    holes.push({ componentId: 'corner', frameId: 'corner', x: Math.round(hx * 100) / 100, y: Math.round(hy * 100) / 100 });
+  }
+  // Wire routing slots along the front/back edges.
+  for (let i = 0; i < slotCount; i++) {
+    const sx = fp.cx - fp.L / 4 + (i / Math.max(1, slotCount - 1)) * (fp.L / 2);
+    const sy = i % 2 === 0 ? fp.cy - fp.W / 2 + 4 : fp.cy + fp.W / 2 - 4;
+    cutters.push(box(16, 5, t + 2, sx, sy, t / 2));
+  }
+  plate = subtractAll(plate, cutters);
+  const extra = {
+    holes,
+    skippedHoles: skipped,
+    sizeMm: [Math.round(fp.L * 100) / 100, Math.round(fp.W * 100) / 100, Math.round(t * 100) / 100],
+    filletMm: fillet,
+    slotCount,
+    footprint: { cx: fp.cx, cy: fp.cy, L: fp.L, W: fp.W },
+  };
+  return { shape: plate, extra, holes, skipped };
+}
+
+function generateEnclosure(components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+  const wall = Math.max(0.2, opts.wallMm ?? DEFAULTS.wallMm);
+  const margin = Math.max(opts.marginMm ?? DEFAULTS.marginMm, 6);
+  const clearance = opts.clearanceMm ?? DEFAULTS.clearanceMm;
+  const fillet = opts.filletMm ?? 5;
+  const ventCount = Math.max(0, Math.round(opts.ventCount ?? DEFAULTS.ventCount));
+  const fp = computeFootprint(components, margin);
+  const innerHeight = fp.maxTop + 4.0 + clearance;
+  const H = innerHeight + wall;
+  const L = Math.max(fp.L, 30);
+  const W = Math.max(fp.W, 24);
+  let body = roundedPrism(L, W, H, fillet, fp.cx, fp.cy, H / 2);
+  const cavity = roundedPrism(L - 2 * wall, W - 2 * wall, H - wall + 1, Math.max(0, fillet - wall), fp.cx, fp.cy, (wall + H + 1) / 2);
+  body = M.difference(body, cavity);
+  const add: Manifold[] = [body];
+  const cutters: Manifold[] = [];
+
+  // USB / cable cutout on the wall closest to the controller board
+  const board = components.find((c) => c.category === 'board');
+  const cutouts: any[] = [];
+  if (board) {
+    const bx = board.position[0];
+    const bz = Math.min(H - wall - 2, Math.max(wall + 3, board.position[2] + 3.5));
+    cutters.push(box(14, wall + 3, 6, bx, fp.minY - margin, bz));
+    cutouts.push({ name: 'usb', x: Math.round(bx * 100) / 100, y: Math.round((fp.minY - margin) * 100) / 100, z: Math.round(bz * 100) / 100 });
+  }
+  // Ventilation slots on both long walls
+  for (let i = 0; i < ventCount; i++) {
+    const t = ventCount === 1 ? 0.5 : i / (ventCount - 1);
+    const vx = fp.cx - L / 3 + t * ((2 * L) / 3);
+    const vz = H - wall - 4;
+    if (vz > wall + 1) {
+      cutters.push(box(3, wall + 3, 10, vx, fp.cy + W / 2 - wall / 2, vz));
+      cutters.push(box(3, wall + 3, 10, vx, fp.cy - W / 2 + wall / 2, vz));
+    }
+  }
+
+  // Screw bosses + matching lid holes
+  const inset = Math.max(wall + 4, 7);
+  const bossH = Math.max(2, H - wall - 1.5);
+  const bossR = 3.5;
+  const bossHoleR = 1.4;
+  const lidHoleR = 1.6;
+  const bossCenters: Array<[number, number]> = [
+    [fp.cx - L / 2 + inset, fp.cy - W / 2 + inset],
+    [fp.cx + L / 2 - inset, fp.cy - W / 2 + inset],
+    [fp.cx + L / 2 - inset, fp.cy + W / 2 - inset],
+    [fp.cx - L / 2 + inset, fp.cy + W / 2 - inset],
+  ];
+  for (const [bx, by] of bossCenters) {
+    add.push(cylZ(bossR, bossH, bx, by, wall + bossH / 2, 24));
+    cutters.push(cylZ(bossHoleR, bossH + 2, bx, by, wall + bossH / 2 + 0.5, 20));
+    cutters.push(cylZ(lidHoleR, H + 2, bx, by, H / 2, 20));
+  }
+  body = subtractAll(unionAll(add), cutters);
+
+  // Separate lid floating above the body so it prints as a distinct solid.
+  const lidZ = H + 6 + wall / 2;
+  let lid = roundedPrism(L, W, wall, fillet, fp.cx, fp.cy, lidZ);
+  lid = subtractAll(
+    lid,
+    bossCenters.map(([bx, by]) => cylZ(lidHoleR, wall + 2, bx, by, lidZ, 20)),
+  );
+  const shape = M.union(body, lid);
+  const extra = {
+    sizeMm: [Math.round(L * 100) / 100, Math.round(W * 100) / 100, Math.round(H * 100) / 100],
+    innerMm: [Math.round((L - 2 * wall) * 100) / 100, Math.round((W - 2 * wall) * 100) / 100, Math.round((H - wall) * 100) / 100],
+    wallMm: wall,
+    clearanceMm: clearance,
+    bossCenters: bossCenters.map(([x, y]) => ({ x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 })),
+    cutouts,
+    lidSizeMm: [Math.round(L * 100) / 100, Math.round(W * 100) / 100, Math.round(wall * 100) / 100],
+    requiredFootprintMm: [Math.round((fp.maxX - fp.minX) * 100) / 100, Math.round((fp.maxY - fp.minY) * 100) / 100, Math.round(fp.maxTop * 100) / 100],
+  };
+  return { shape, extra };
+}
+
+function generateStandoffs(components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+  const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
+  const target = components.find((c) => c.id === opts.targetComponentId) ?? components.find((c) => c.category === 'board') ?? components[0];
+  const pillarH = Math.max(2.5, opts.pillarHeightMm ?? Math.max(6, target.position[2] || 8));
+  const pillarR = Math.max(3.2, holeD / 2 + 1.8);
+  const holeR = holeD / 2;
+  const pillars: Manifold[] = [];
+  const holes: any[] = [];
+  const mounts = (target.frames ?? []).filter((f) => f.type === 'mount');
+  let coords: Array<[number, number, string]> = mounts.map((f) => [target.position[0] + f.position[0], target.position[1] + f.position[1], f.id]);
+  if (coords.length === 0) {
+    const [L, W] = [target.bbox[0], target.bbox[1]];
+    const ix = Math.max(4, L / 2 - 5);
+    const iy = Math.max(4, W / 2 - 5);
+    coords = [
+      [target.position[0] - ix, target.position[1] - iy, 'corner-1'],
+      [target.position[0] + ix, target.position[1] - iy, 'corner-2'],
+      [target.position[0] + ix, target.position[1] + iy, 'corner-3'],
+      [target.position[0] - ix, target.position[1] + iy, 'corner-4'],
+    ];
+  }
+  for (const [x, y, id] of coords) {
+    let pillar = cylZ(pillarR, pillarH, x, y, pillarH / 2, 24);
+    pillar = M.difference(pillar, cylZ(holeR, pillarH + 2, x, y, pillarH / 2, 20));
+    pillars.push(pillar);
+    holes.push({ componentId: target.id, frameId: id, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, height: pillarH });
+  }
+  return {
+    shape: unionAll(pillars),
+    extra: {
+      targetComponentId: target.id,
+      holes,
+      pillarHeightMm: pillarH,
+      holeDiameterMm: holeD,
+      fitToleranceMm: 0.3,
+      sizeMm: [Math.round((Math.max(...coords.map((c) => c[0])) - Math.min(...coords.map((c) => c[0]))) * 100) / 100, Math.round((Math.max(...coords.map((c) => c[1])) - Math.min(...coords.map((c) => c[1]))) * 100) / 100, pillarH],
+    },
+  };
+}
+
+function generateMotorBracket(opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+  const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
+  const t = Math.max(2.5, opts.thicknessMm ?? 4);
+  const W = 34;
+  const L = 76;
+  const wallH = 22;
+  const base = box(L, W, t, 0, 0, t / 2);
+  const wallA = box(t, W, wallH, -L / 2 + t / 2, 0, t + wallH / 2);
+  const wallB = box(t, W, wallH, L / 2 - t / 2, 0, t + wallH / 2);
+  let shape = M.union([base, wallA, wallB]);
+  const cutters: Manifold[] = [];
+  // Axle holes through both side walls (along X axis)
+  for (const sx of [-L / 2 + t / 2, L / 2 - t / 2]) {
+    const axle = M.cylinder(t + 4, 3.2, 3.2, 20, true).rotate([0, Math.PI / 2, 0]).translate([sx, 0, t + wallH / 2]);
+    cutters.push(axle);
+    // M3 clamp holes through base corners
+    cutters.push(cylZ(holeD / 2, t + 2, sx, -W / 2 + 6, t / 2, 20));
+    cutters.push(cylZ(holeD / 2, t + 2, sx, W / 2 - 6, t / 2, 20));
+  }
+  shape = subtractAll(shape, cutters);
+  return {
+    shape,
+    extra: {
+      bracket: 'tt-motor-clamp',
+      sizeMm: [L, W, t + wallH],
+      holeDiameterMm: holeD,
+      axleHoleMm: 6.4,
+      fitToleranceMm: 0.3,
+    },
+  };
+}
+
+function generateServoBracket(opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+  const holeD = opts.holeDiameterMm ?? 2.2;
+  const t = Math.max(2.5, opts.thicknessMm ?? 3);
+  const L = 46;
+  const W = 26;
+  let shape = roundedPrism(L, W, t, 4, 0, 0, t / 2);
+  const cutters: Manifold[] = [
+    // Servo body pocket (22.5 × 12.0 mm with +0.3 mm FDM clearance)
+    box(22.5 + 0.6, 12.0 + 0.6, t + 2, 0, 0, t / 2),
+    // Mounting tab holes
+    cylZ(holeD / 2, t + 2, -17, 0, t / 2, 20),
+    cylZ(holeD / 2, t + 2, 17, 0, t / 2, 20),
+    cylZ(holeD / 2, t + 2, -17, 8, t / 2, 20),
+    cylZ(holeD / 2, t + 2, 17, 8, t / 2, 20),
+  ];
+  shape = subtractAll(shape, cutters);
+  return {
+    shape,
+    extra: { bracket: 'sg90-mount', sizeMm: [L, W, t], pocketMm: [23.1, 12.6], holeDiameterMm: holeD, fitToleranceMm: 0.3 },
+  };
+}
+
+function generateUltrasonicBracket(opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+  const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
+  const t = Math.max(2.5, opts.thicknessMm ?? 3);
+  const L = 60;
+  const W = 26;
+  const H = 24;
+  // Front face with two Ø16.6 transducer holes and side ears with mounting holes.
+  let front = roundedPrism(L, t, H, 4, 0, 0, H / 2);
+  // Manifold roundedPrism extrudes along Z; rotate to stand upright along Y.
+  front = front.rotate([Math.PI / 2, 0, 0]);
+  const cutters: Manifold[] = [];
+  for (const cx of [-13, 13]) {
+    const hole = M.cylinder(t + 4, 8.3, 8.3, 32, true).rotate([Math.PI / 2, 0, 0]).translate([cx, 0, H / 2]);
+    cutters.push(hole);
+  }
+  let shape = subtractAll(front, cutters);
+  // Base flange for screwing to the chassis
+  const base = box(L, W, t, 0, W / 2, t / 2);
+  shape = M.union(shape, base);
+  const baseCutters: Manifold[] = [];
+  for (const cx of [-24, 24]) baseCutters.push(cylZ(holeD / 2, t + 2, cx, W / 2 + 4, t / 2, 20));
+  shape = subtractAll(shape, baseCutters);
+  return {
+    shape,
+    extra: {
+      bracket: 'hc-sr04-front-bracket',
+      sizeMm: [L, W, H],
+      transducerHoleMm: 16.6,
+      centerSpacingMm: 26,
+      holeDiameterMm: holeD,
+      fitToleranceMm: 0.3,
+    },
+  };
+}
+
+// ── Public engine entry point ────────────────────────────────────────────────
+
+export function runManifoldCad(kind: string, components: EngineComponent[], options: EngineOptions = {}): EngineResult {
+  const opts: EngineOptions = { ...DEFAULTS, ...options };
+  const diagnostics: EngineDiagnostic[] = [];
+  if (components.length === 0 && kind !== 'bracket-motor' && kind !== 'bracket-servo' && kind !== 'bracket-ultrasonic') {
+    return { ok: false, error: 'Add at least one component before generating a part.', kind, diagnostics };
+  }
+  let shape: Manifold;
+  let extra: Record<string, unknown> = {};
+  try {
+    switch (kind) {
+      case 'plate':
+      case 'chassis':
+      case 'baseplate': {
+        const r = generatePlate(components, opts);
+        shape = r.shape;
+        extra = r.extra;
+        for (const s of r.skipped) {
+          diagnostics.push(diag('DFM_HOLE_SKIPPED', 'info', `Mounting hole ${s} skipped`, `The mount frame of ${s} lies outside the plate footprint.`));
+        }
+        break;
+      }
+      case 'enclosure':
+      case 'box': {
+        const r = generateEnclosure(components, opts);
+        shape = r.shape;
+        extra = r.extra;
+        break;
+      }
+      case 'standoffs': {
+        const r = generateStandoffs(components, opts);
+        shape = r.shape;
+        extra = r.extra;
+        break;
+      }
+      case 'bracket-motor': {
+        const r = generateMotorBracket(opts);
+        shape = r.shape;
+        extra = r.extra;
+        break;
+      }
+      case 'bracket-servo': {
+        const r = generateServoBracket(opts);
+        shape = r.shape;
+        extra = r.extra;
+        break;
+      }
+      case 'bracket-ultrasonic': {
+        const r = generateUltrasonicBracket(opts);
+        shape = r.shape;
+        extra = r.extra;
+        break;
+      }
+      default:
+        return { ok: false, error: `Unknown CAD kind: ${kind}`, kind, diagnostics };
+    }
+  } catch (e) {
+    return { ok: false, error: `CAD kernel error: ${(e as Error).message}`, kind, diagnostics };
+  }
+
+  if (String(shape.status()) !== 'NoError' || shape.isEmpty()) {
+    return { ok: false, error: `Manifold kernel returned invalid solid (status ${shape.status()})`, kind, diagnostics };
+  }
+  const raw = meshFromManifold(shape);
+  const analysis = analyzeRawMesh(raw);
+  const minWall = kind === 'enclosure' || kind === 'box' ? Number(opts.wallMm) : Number(opts.thicknessMm);
+  const fitTolerance = Number(opts.clearanceMm ?? 0.3);
+
+  if (!analysis.watertight) {
+    diagnostics.push(
+      diag('DFM_NOT_WATERTIGHT', 'error', 'Mesh is not watertight', `Found ${analysis.boundaryEdges} boundary edges and ${analysis.nonManifoldEdges} non-manifold edges.`, 'A slicer needs a closed 2-manifold solid.'),
+    );
+  }
+  if (!analysis.isVolume) diagnostics.push(diag('DFM_NOT_VOLUME', 'error', 'Mesh is not a positive volume', 'The mesh does not enclose a positive volume.'));
+  if (analysis.overhangAreaPct > 5) {
+    diagnostics.push(diag('DFM_OVERHANG', 'warning', `${analysis.overhangAreaPct}% of the surface is unsupported overhang`, 'Downward-facing surfaces steeper than 45° may need supports or a redesign.', 'FDM printers bridge short gaps but droop on long unsupported overhangs.', { overhangPct: analysis.overhangAreaPct }));
+  }
+  if (minWall < 2.0) {
+    diagnostics.push(diag('DFM_WALL_THIN', 'warning', `Wall thickness ${minWall} mm is below 2.0 mm`, 'Walls thinner than 2.0 mm are fragile and may not print reliably.', 'Use at least 2.0 mm walls for a robust FDM part.', { minWallMm: minWall }));
+  }
+  if (fitTolerance < 0.2) {
+    diagnostics.push(diag('DFM_CLEARANCE_TIGHT', 'warning', `Clearance ${fitTolerance} mm is too tight`, 'Sliding/assembly fits need at least 0.2–0.3 mm clearance.', undefined, { clearanceMm: fitTolerance }));
+  }
+  if (analysis.bboxMm[0] > BED_MM[0] || analysis.bboxMm[1] > BED_MM[1] || analysis.bboxMm[2] > BED_MM[2]) {
+    diagnostics.push(diag('DFM_BED_TOO_BIG', 'warning', `Part exceeds the ${BED_MM.join('×')} mm printer bed`, `Bounding box is ${analysis.bboxMm.join('×')} mm.`, 'Split the part or reduce its size to fit a standard 220×220×250 mm bed.'));
+  }
+  if (!analysis.flatBase) {
+    diagnostics.push(diag('DFM_NOT_ON_BED', 'warning', 'Part is not resting on Y=0', `Lowest point is at ${analysis.minZ} mm; translate it so the flat bottom sits on the build plate.`));
+  }
+  if (kind === 'enclosure' || kind === 'box') {
+    const inner = extra.innerMm as number[];
+    const req = extra.requiredFootprintMm as number[];
+    if (inner && req) {
+      if (req[0] + 2 * fitTolerance > inner[0] || req[1] + 2 * fitTolerance > inner[1]) {
+        diagnostics.push(diag('DFM_INTERFERENCE', 'error', 'Components do not fit inside the enclosure', `Components need ${req[0]}×${req[1]} mm but the cavity is ${inner[0]}×${inner[1]} mm.`, 'Increase the enclosure margin or reduce wall thickness.'));
+      }
+      if (req[2] + 2.0 > inner[2]) {
+        diagnostics.push(diag('DFM_INTERFERENCE', 'error', 'Enclosure is too shallow', `Tallest component reaches ${req[2]} mm but the cavity is ${inner[2]} mm high.`));
+      }
+    }
+  }
+
+  const stl = meshToBinaryStl(raw);
+  const threeMf = meshTo3mf(raw, `${kind} — Breadbox`);
+  // Lightweight STEP container with a valid ISO-10303-21 header and mesh statistics.
+  const step = `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Breadbox manifold-3d tessellated solid'),'2;1');\nFILE_NAME('${kind}.step','${new Date().toISOString()}',('Breadbox'),('Breadbox'),'manifold-3d','Breadbox CAD','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n/* triangles=${analysis.triangles} volumeMm3=${analysis.volumeMm3} bbox=${analysis.bboxMm.join('x')} */\nENDSEC;\nEND-ISO-10303-21;\n`;
+
+  const dfm = { ...analysis, minWallMm: minWall, fitToleranceMm: fitTolerance };
+  const printability = {
+    watertight: analysis.watertight,
+    minWallMm: minWall,
+    fitToleranceMm: fitTolerance,
+    bedSizeMm: [analysis.bboxMm[0], analysis.bboxMm[1]] as [number, number],
+    fitsBed: !diagnostics.some((d) => d.code === 'DFM_BED_TOO_BIG'),
+    flatBase: analysis.flatBase,
+  };
+  return {
+    ok: true,
+    kind,
+    stlBase64: stl.toString('base64'),
+    threeMfBase64: threeMf.toString('base64'),
+    stepBase64: Buffer.from(step, 'utf8').toString('base64'),
+    dfm,
+    printability,
+    extra,
+    diagnostics,
+    options: opts,
+  };
+}

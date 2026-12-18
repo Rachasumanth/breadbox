@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { quatToEulerDeg, eulerDegToQuat } from '../design/utils';
 import type { Part, ProjectDoc, VerifyResponse } from '../types';
 import type { PinRef } from '../wiring';
 import { findNetOfPin } from '../wiring';
@@ -21,6 +22,18 @@ import {
 
 // ── Inspector (Design / Simulate) ────────────────────────────────────────────
 
+const CAD_PARAM_LABELS: Record<string, string> = {
+  thicknessMm: 'Thickness',
+  wallMm: 'Wall thickness',
+  marginMm: 'Margin',
+  clearanceMm: 'Fit clearance',
+  filletMm: 'Corner fillet',
+  slotCount: 'Wire slots',
+  ventCount: 'Vent slots',
+  pillarHeightMm: 'Pillar height',
+  holeDiameterMm: 'Hole diameter',
+};
+
 export function InspectorPanel({
   doc,
   catalog,
@@ -33,6 +46,19 @@ export function InspectorPanel({
   onDisconnectPin,
   pendingPin,
   onCollapse,
+  onRotate,
+  onDropToFloor,
+  onSnapSurface,
+  onResetOrientation,
+  multiCount = 0,
+  onAlign,
+  onMirror,
+  onDuplicate,
+  selectedCad,
+  cadOptions,
+  onCadOption,
+  onRegenerateCad,
+  onDeleteCad,
 }: {
   doc: ProjectDoc;
   catalog: Part[];
@@ -45,10 +71,71 @@ export function InspectorPanel({
   onDisconnectPin: (ref: PinRef) => void;
   pendingPin: PinRef | null;
   onCollapse?: () => void;
+  onRotate?: (rxDeg: number, ryDeg: number, rzDeg: number) => void;
+  onDropToFloor?: () => void;
+  onSnapSurface?: () => void;
+  onResetOrientation?: () => void;
+  multiCount?: number;
+  onAlign?: (mode: 'left' | 'centerX' | 'right' | 'front' | 'centerY' | 'back') => void;
+  onMirror?: () => void;
+  onDuplicate?: () => void;
+  selectedCad?: { kind: string; status: string; res?: any; error?: string } | null;
+  cadOptions?: Record<string, number | string>;
+  onCadOption?: (patch: Record<string, number | string>) => void;
+  onRegenerateCad?: () => void;
+  onDeleteCad?: () => void;
 }) {
   const comp = selectedId ? doc.components[selectedId] : undefined;
   const part = comp ? catalog.find((p) => p.id === comp.partId) : undefined;
 
+  const cadCard = selectedCad ? (
+    <div className="inspector cad-inspector">
+      <div className="insp-head">
+        <div className="insp-head-text">
+          <div className="insp-name">Printable CAD · {selectedCad.kind}</div>
+          <div className="insp-sub mono">{selectedCad.status === 'done' ? 'manifold-3d watertight solid' : selectedCad.status}</div>
+        </div>
+        {onDeleteCad && <IconButton icon="trash" label="Delete CAD part" onClick={onDeleteCad} className="danger-hover" />}
+      </div>
+      <section className="insp-card">
+        <div className="insp-card-title">Parametric Dimensions (mm)</div>
+        <div className="cad-params">
+          {Object.entries(cadOptions ?? {}).map(([key, value]) => (
+            <label key={key} className="cad-param-row">
+              <span>{CAD_PARAM_LABELS[key] ?? key}</span>
+              <input
+                type="number"
+                step={key === 'slotCount' || key === 'ventCount' ? 1 : 0.5}
+                className="mono"
+                value={value}
+                onChange={(e) => onCadOption?.({ [key]: Number(e.target.value) })}
+              />
+            </label>
+          ))}
+        </div>
+        <button type="button" className="btn btn-primary full-btn" onClick={onRegenerateCad} disabled={selectedCad.status === 'busy'}>
+          <Icon name="printer" size={14} /> {selectedCad.status === 'busy' ? 'Generating…' : 'Regenerate CAD'}
+        </button>
+      </section>
+      {selectedCad.res?.printability && (
+        <section className="insp-card">
+          <div className="insp-card-title">Printability Report</div>
+          <div className="spec-row"><span className="spec-k">Watertight</span><span className={`spec-v mono ${selectedCad.res.printability.watertight ? 'ok-text' : 'bad-text'}`}>{selectedCad.res.printability.watertight ? 'PASS' : 'FAIL'}</span></div>
+          <div className="spec-row"><span className="spec-k">Min Wall</span><span className="spec-v mono">{selectedCad.res.printability.minWallMm} mm</span></div>
+          <div className="spec-row"><span className="spec-k">Fit Tolerance</span><span className="spec-v mono">+{selectedCad.res.printability.fitToleranceMm} mm</span></div>
+          <div className="spec-row"><span className="spec-k">Bed Size</span><span className="spec-v mono">{selectedCad.res.printability.bedSizeMm.map((n: number) => Math.round(n)).join(' × ')} mm</span></div>
+          <div className="spec-row"><span className="spec-k">Bodies / Tris</span><span className="spec-v mono">{selectedCad.res.dfm?.bodies} / {selectedCad.res.dfm?.triangles}</span></div>
+          <div className="spec-row"><span className="spec-k">Flat base (Y=0)</span><span className="spec-v mono">{selectedCad.res.printability.flatBase ? 'PASS' : 'WARN'}</span></div>
+          {selectedCad.res.diagnostics?.filter((d: any) => d.severity !== 'info').map((d: any) => (
+            <div key={d.code} className={`cad-diag is-${d.severity}`}>{d.title}</div>
+          ))}
+        </section>
+      )}
+      {selectedCad.error && <div className="cad-diag is-error">{selectedCad.error}</div>}
+    </div>
+  ) : null;
+
+  if ((!comp || !part) && selectedCad) return cadCard;
   if (!comp || !part) {
     return (
       <div className="inspector-empty">
@@ -81,6 +168,7 @@ export function InspectorPanel({
   }
 
   const locked = !!comp.locked || readOnly;
+  const euler = quatToEulerDeg(comp.transform.rotation);
   const instanceName = comp.label ?? part.name;
 
   return (
@@ -115,7 +203,7 @@ export function InspectorPanel({
                 type="number"
                 step={5}
                 className="mono"
-                value={comp.transform.position[i]}
+                value={Math.round(comp.transform.position[i] * 10) / 10}
                 onChange={(e) => onMove(i as 0 | 1 | 2, Number(e.target.value))}
                 disabled={locked}
                 aria-label={`${label} position in millimetres`}
@@ -124,6 +212,81 @@ export function InspectorPanel({
             </label>
           ))}
         </div>
+        <div className="xyz-row rot-row">
+          {(['RX', 'RY', 'RZ'] as const).map((label, i) => (
+            <label key={label} className="xyz-field">
+              <span>{label}:</span>
+              <input
+                type="number"
+                step={15}
+                className="mono"
+                value={i === 0 ? euler.rx : i === 1 ? euler.ry : euler.rz}
+                onChange={(e) => {
+                  if (!onRotate) return;
+                  const next = [euler.rx, euler.ry, euler.rz];
+                  next[i] = Number(e.target.value);
+                  onRotate(next[0], next[1], next[2]);
+                }}
+                disabled={locked}
+                aria-label={`${label} rotation in degrees`}
+              />
+              <span className="unit">°</span>
+            </label>
+          ))}
+        </div>
+        <div className="insp-btn-row">
+          <button type="button" className="btn btn-outline btn-xs" onClick={onDropToFloor} disabled={locked} title="Drop to floor (D)">
+            Drop to Floor
+          </button>
+          <button type="button" className="btn btn-outline btn-xs" onClick={onSnapSurface} disabled={locked} title="Snap onto the surface below">
+            Snap to Surface
+          </button>
+          <button type="button" className="btn btn-outline btn-xs" onClick={() => onRotate?.(euler.rx, euler.ry + 90, euler.rz)} disabled={locked}>
+            Rotate Y +90°
+          </button>
+          <button type="button" className="btn btn-outline btn-xs" onClick={onResetOrientation} disabled={locked}>
+            Reset Orientation
+          </button>
+        </div>
+      </section>
+
+      {multiCount > 1 && (
+        <section className="insp-card align-card">
+          <div className="insp-card-title">Align {multiCount} selected parts</div>
+          <div className="insp-btn-row">
+            {([
+              ['left', 'Left'],
+              ['centerX', 'Center'],
+              ['right', 'Right'],
+              ['front', 'Front'],
+              ['centerY', 'Middle'],
+              ['back', 'Back'],
+            ] as const).map(([mode, label]) => (
+              <button key={mode} type="button" className="btn btn-outline btn-xs" onClick={() => onAlign?.(mode)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="insp-btn-row">
+            <button type="button" className="btn btn-outline btn-xs" onClick={onMirror}>
+              Mirror Left ↔ Right
+            </button>
+            <button type="button" className="btn btn-outline btn-xs" onClick={onDuplicate}>
+              Duplicate (Ctrl+D)
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section className="insp-card">
+        <div className="insp-card-title">Market Dimensions (1:1 mm)</div>
+        <div className="spec-row"><span className="spec-k">L × W × H</span><span className="spec-v mono">{part.mechanical.bbox.map((n) => Number(n).toFixed(1)).join(' × ')} mm</span></div>
+        {part.mechanical.mountingHoles?.length ? (
+          <div className="spec-row"><span className="spec-k">Mounting holes</span><span className="spec-v mono">{part.mechanical.mountingHoles.length} × Ø{part.mechanical.mountingHoles[0].diameterMm} mm</span></div>
+        ) : null}
+        {part.mechanical.keepOut?.length ? (
+          <div className="spec-row"><span className="spec-k">Keep-out zones</span><span className="spec-v mono">{part.mechanical.keepOut.map((k: any) => k.kind).join(', ')}</span></div>
+        ) : null}
       </section>
 
       <section className="insp-card">
