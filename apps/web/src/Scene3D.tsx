@@ -1,0 +1,356 @@
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import type { Part, ProjectDoc } from './types';
+
+const S = 0.1; // 1 three.js unit = 10 mm
+
+const SIGNAL_PALETTE = [0x4cc9f0, 0xf9c74f, 0xb388ff, 0x52b788, 0xff8fab, 0x90be6d, 0xf9844a, 0x64dfdf];
+
+function hashString(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function netColor(doc: ProjectDoc, netId: string): number {
+  const net = doc.nets[netId];
+  if (!net) return 0x8899aa;
+  if (net.kind === 'ground') return 0x59636e;
+  if (net.kind === 'power') return 0xe5484d;
+  return SIGNAL_PALETTE[hashString(netId) % SIGNAL_PALETTE.length];
+}
+
+function toThree(x: number, y: number, z: number): THREE.Vector3 {
+  return new THREE.Vector3(x * S, z * S, -y * S);
+}
+
+function makeLabelSprite(text: string): THREE.Sprite {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = 'rgba(8, 13, 20, 0.82)';
+  const r = 26;
+  ctx.beginPath();
+  ctx.moveTo(r, 8);
+  ctx.arcTo(504, 8, 504, 120, r);
+  ctx.arcTo(504, 120, 8, 120, r);
+  ctx.arcTo(8, 120, 8, 8, r);
+  ctx.arcTo(8, 8, 504, 8, r);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(120, 170, 220, 0.35)';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  ctx.fillStyle = '#dbeafe';
+  ctx.font = '600 44px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const label = text.length > 24 ? text.slice(0, 23) + '…' : text;
+  ctx.fillText(label, 256, 66);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+  const sprite = new THREE.Sprite(mat);
+  sprite.scale.set(6.2, 1.55, 1);
+  return sprite;
+}
+
+interface Props {
+  doc: ProjectDoc;
+  catalog: Part[];
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+  pendingPin: { componentId: string; pinId: string } | null;
+}
+
+interface SceneHandles {
+  scene: THREE.Scene;
+  camera: THREE.PerspectiveCamera;
+  renderer: THREE.WebGLRenderer;
+  controls: OrbitControls;
+  dynamic: THREE.Group;
+  selection: THREE.Group;
+  materials: Map<string, THREE.MeshStandardMaterial>;
+  pinDots: Map<string, THREE.Mesh>;
+}
+
+export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin }: Props) {
+  const mountRef = useRef<HTMLDivElement>(null);
+  const handlesRef = useRef<SceneHandles | null>(null);
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+
+  // ── Init once ─────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const mount = mountRef.current!;
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0f16);
+    scene.fog = new THREE.Fog(0x0a0f16, 55, 110);
+
+    const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / Math.max(1, mount.clientHeight), 0.1, 400);
+    camera.position.set(0, 34, 36);
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(mount.clientWidth, mount.clientHeight);
+    renderer.shadowMap.enabled = false;
+    mount.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0, 0);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.48;
+    controls.minDistance = 8;
+    controls.maxDistance = 90;
+
+    // Workbench plane + grid
+    const plane = new THREE.Mesh(
+      new THREE.PlaneGeometry(46, 46),
+      new THREE.MeshStandardMaterial({ color: 0x0e1720, roughness: 0.95, metalness: 0.0 }),
+    );
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.y = -0.02;
+    scene.add(plane);
+
+    const grid = new THREE.GridHelper(44, 44, 0x2c4358, 0x182836);
+    (grid.material as THREE.Material).transparent = true;
+    (grid.material as THREE.Material).opacity = 0.7;
+    scene.add(grid);
+
+    scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x1b2836, 1.15));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.9);
+    dir.position.set(14, 30, 12);
+    scene.add(dir);
+    const rim = new THREE.DirectionalLight(0x4f8dff, 0.6);
+    rim.position.set(-18, 12, -16);
+    scene.add(rim);
+
+    const dynamic = new THREE.Group();
+    const selection = new THREE.Group();
+    scene.add(dynamic);
+    scene.add(selection);
+
+    const handles: SceneHandles = {
+      scene,
+      camera,
+      renderer,
+      controls,
+      dynamic,
+      selection,
+      materials: new Map(),
+      pinDots: new Map(),
+    };
+    handlesRef.current = handles;
+
+    // Click-to-select
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(dynamic.children, true);
+      for (const hit of hits) {
+        let obj: THREE.Object3D | null = hit.object;
+        while (obj && !obj.userData.componentId) obj = obj.parent;
+        if (obj?.userData.componentId) {
+          onSelectRef.current(obj.userData.componentId as string);
+          return;
+        }
+      }
+      onSelectRef.current(null);
+    };
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+
+    const resize = () => {
+      const w = mount.clientWidth;
+      const h = Math.max(1, mount.clientHeight);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(mount);
+
+    let raf = 0;
+    const loop = () => {
+      controls.update();
+      renderer.render(scene, camera);
+      raf = requestAnimationFrame(loop);
+    };
+    loop();
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      controls.dispose();
+      renderer.dispose();
+      if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
+      handlesRef.current = null;
+    };
+  }, []);
+
+  // ── Rebuild scene when the project changes ────────────────────────────────
+  useEffect(() => {
+    const h = handlesRef.current;
+    if (!h) return;
+    // Clear previous dynamic content
+    const disposeGroup = (g: THREE.Group) => {
+      g.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        const mat = (mesh as any).material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else if (mat) mat.dispose();
+      });
+      g.clear();
+    };
+    disposeGroup(h.dynamic);
+    disposeGroup(h.selection);
+    h.materials.clear();
+    h.pinDots.clear();
+
+    const partMap = new Map(catalog.map((p) => [p.id, p]));
+
+    // Components
+    for (const [cid, comp] of Object.entries(doc.components)) {
+      const part = partMap.get(comp.partId);
+      if (!part) continue;
+      const size = part.shape?.size ?? part.mechanical.bbox;
+      const w = Math.max(0.6, size[0] * S);
+      const d = Math.max(0.6, size[1] * S);
+      const ht = Math.max(0.4, size[2] * S);
+      const group = new THREE.Group();
+      group.position.copy(toThree(comp.transform.position[0], comp.transform.position[1], comp.transform.position[2]));
+      group.userData.componentId = cid;
+
+      let geometry: THREE.BufferGeometry;
+      if (part.shape?.kind === 'cylinder') {
+        geometry = new THREE.CylinderGeometry(Math.max(w, d) / 2, Math.max(w, d) / 2, ht, 28);
+      } else {
+        geometry = new THREE.BoxGeometry(w, ht, d);
+      }
+      const baseColor = new THREE.Color(part.shape?.color ?? '#7d8fa3');
+      const material = new THREE.MeshStandardMaterial({
+        color: baseColor,
+        roughness: 0.5,
+        metalness: 0.25,
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0,
+      });
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.y = ht / 2;
+      mesh.userData.componentId = cid;
+      group.add(mesh);
+      h.materials.set(cid, material);
+
+      const edges = new THREE.LineSegments(
+        new THREE.EdgesGeometry(geometry),
+        new THREE.LineBasicMaterial({ color: 0xa9c6e0, transparent: true, opacity: 0.35 }),
+      );
+      edges.position.y = ht / 2;
+      edges.userData.componentId = cid;
+      group.add(edges);
+
+      const label = makeLabelSprite(comp.label ?? part.name);
+      label.position.set(0, ht + 1.25, 0);
+      group.add(label);
+
+      h.dynamic.add(group);
+    }
+
+    // Wires (tubes between pin positions)
+    const pinWorld = (componentId: string, pinId: string): THREE.Vector3 | null => {
+      const comp = doc.components[componentId];
+      if (!comp) return null;
+      const part = partMap.get(comp.partId);
+      const pin = part?.electrical.pins.find((p) => p.id === pinId);
+      if (!pin) return null;
+      const pos = pin.position;
+      return toThree(comp.transform.position[0] + pos[0], comp.transform.position[1] + pos[1], comp.transform.position[2] + pos[2] + 1);
+    };
+
+    for (const wire of Object.values(doc.wires)) {
+      const p1 = pinWorld(wire.from.componentId, wire.from.pinId);
+      const p2 = pinWorld(wire.to.componentId, wire.to.pinId);
+      if (!p1 || !p2) continue;
+      const mid = p1.clone().add(p2).multiplyScalar(0.5);
+      mid.y += 0.9 + p1.distanceTo(p2) * 0.12;
+      const curve = new THREE.CatmullRomCurve3([p1, mid, p2], false, 'centripetal', 0.5);
+      const tube = new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 20, 0.055, 5, false),
+        new THREE.MeshBasicMaterial({ color: netColor(doc, wire.netId) }),
+      );
+      tube.userData.componentId = wire.from.componentId;
+      h.dynamic.add(tube);
+    }
+
+    // Pin markers for all components (clickable small spheres)
+    for (const [cid, comp] of Object.entries(doc.components)) {
+      const part = partMap.get(comp.partId);
+      if (!part) continue;
+      for (const pin of part.electrical.pins) {
+        const pos = pinWorld(cid, pin.id);
+        if (!pos) continue;
+        const dot = new THREE.Mesh(
+          new THREE.SphereGeometry(0.16, 10, 10),
+          new THREE.MeshBasicMaterial({ color: pin.role === 'power' ? 0xff6b6b : pin.role === 'ground' ? 0x8b98a5 : 0x63b3ff }),
+        );
+        dot.position.copy(pos);
+        dot.userData.componentId = cid;
+        dot.userData.pinId = pin.id;
+        dot.visible = false; // shown for selected component / pending connection
+        h.pinDots.set(`${cid}.${pin.id}`, dot);
+        h.dynamic.add(dot);
+      }
+    }
+
+    // Highlight selected component
+    if (selectedId) {
+      const mat = h.materials.get(selectedId);
+      if (mat) {
+        mat.emissive.setHex(0x2563eb);
+        mat.emissiveIntensity = 0.55;
+      }
+      const comp = doc.components[selectedId];
+      if (comp) {
+        const box = new THREE.BoxHelper(h.dynamic.children.find((o) => o.userData.componentId === selectedId) as THREE.Object3D, 0x60a5fa);
+        h.selection.add(box);
+      }
+      // Show this component's pin dots
+      const part = partMap.get(comp?.partId ?? '');
+      for (const pin of part?.electrical.pins ?? []) {
+        const dot = h.pinDots.get(`${selectedId}.${pin.id}`);
+        if (dot) dot.visible = true;
+      }
+    }
+    if (pendingPin) {
+      const dot = h.pinDots.get(`${pendingPin.componentId}.${pendingPin.pinId}`);
+      if (dot) {
+        dot.visible = true;
+        dot.scale.setScalar(1.9);
+        (dot.material as THREE.MeshBasicMaterial).color.setHex(0xfacc15);
+      }
+    }
+  }, [doc, catalog, selectedId, pendingPin]);
+
+  return <div className="scene" ref={mountRef} />;
+}

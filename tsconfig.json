@@ -1,0 +1,42 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@breadbox/schema": [
+        "./packages/schema/src/index.ts"
+      ],
+      "@breadbox/catalog": [
+        "./packages/catalog/src/index.ts"
+      ],
+      "@breadbox/verifiers": [
+        "./packages/verifiers/src/index.ts"
+      ],
+      "@breadbox/sim": [
+        "./packages/sim/src/index.ts"
+      ],
+      "@breadbox/tool-registry": [
+        "./packages/tool-registry/src/index.ts"
+      ],
+      "@breadbox/agent-service": [
+        "./cloud/agent-service/src/index.ts"
+      ],
+      "@breadbox/projects": [
+        "./packages/projects/src/index.ts"
+      ]
+    }
+  },
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/scripts/**/*.ts",
+    "apps/api/src/**/*.ts",
+    "apps/worker/src/**/*.ts",
+    "cloud/*/src/**/*.ts",
+    "bench/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/dist",
+    "apps/web"
+  ]
+}

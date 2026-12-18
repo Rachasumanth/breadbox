@@ -1,0 +1,22 @@
+{
+  "name": "@breadbox/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@breadbox/agent-service": "*",
+    "@breadbox/catalog": "*",
+    "@breadbox/schema": "*",
+    "@breadbox/sim": "*",
+    "@breadbox/tool-registry": "*",
+    "@breadbox/verifiers": "*",
+    "@fastify/cors": "^10.0.0",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.0.0",
+    "@breadbox/projects": "*"
+  }
+}

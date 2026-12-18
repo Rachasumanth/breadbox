@@ -1,0 +1,15 @@
+{
+  "name": "@breadbox/agent-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "LicenseRef-Breadbox-Proprietary",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@breadbox/schema": "*",
+    "@breadbox/catalog": "*",
+    "@breadbox/verifiers": "*",
+    "@breadbox/tool-registry": "*",
+    "@breadbox/projects": "*"
+  }
+}

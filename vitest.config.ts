@@ -1,0 +1,17 @@
+import { defineConfig } from 'vitest/config';
+import { fileURLToPath } from 'node:url';
+const r = (p: string) => fileURLToPath(new URL(p, import.meta.url));
+export default defineConfig({
+  resolve: {
+    alias: {
+      '@breadbox/schema': r('./packages/schema/src/index.ts'),
+      '@breadbox/catalog': r('./packages/catalog/src/index.ts'),
+      '@breadbox/verifiers': r('./packages/verifiers/src/index.ts'),
+      '@breadbox/sim': r('./packages/sim/src/index.ts'),
+      '@breadbox/tool-registry': r('./packages/tool-registry/src/index.ts'),
+      '@breadbox/projects': r('./packages/projects/src/index.ts'),
+      '@breadbox/agent-service': r('./cloud/agent-service/src/index.ts'),
+    },
+  },
+  test: { include: ['packages/**/*.test.ts', 'bench/**/*.test.ts', 'cloud/**/*.test.ts', 'apps/api/**/*.test.ts'] },
+});

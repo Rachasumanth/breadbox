@@ -1,0 +1,36 @@
+{
+  "name": "breadbox",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Breadbox \u2014 verification-gated compiler and collaborative workspace for student IoT robots",
+  "license": "AGPL-3.0-only",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "cloud/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -b --pretty false",
+    "test": "vitest run",
+    "bench": "tsx bench/run.ts",
+    "catalog:validate": "tsx packages/catalog/scripts/validate.ts",
+    "catalog:new": "tsx packages/catalog/scripts/new.ts",
+    "dev:api": "tsx watch apps/api/src/server.ts",
+    "dev:web": "npm run dev --workspace @breadbox/web",
+    "start:api": "tsx apps/api/src/server.ts",
+    "agent:smoke": "tsx cloud/agent-service/src/smoke.ts",
+    "build:web": "npm run build --workspace @breadbox/web",
+    "typecheck:web": "tsc --noEmit -p apps/web/tsconfig.json",
+    "smoke": "tsx cloud/agent-service/src/smoke.ts",
+    "smoke:from-scratch": "tsx cloud/agent-service/src/smoke.ts --scenario from-scratch --accept",
+    "smoke:fix-9v": "tsx cloud/agent-service/src/smoke.ts --scenario fix-9v --accept",
+    "start": "tsx apps/api/src/server.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.2.0"
+  }
+}
