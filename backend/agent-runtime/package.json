@@ -1,0 +1,13 @@
+{
+  "name": "@breadbox/agent-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@breadbox/agent-sdk": "*",
+    "@breadbox/catalog": "*",
+    "fastify": "^5.0.0"
+  }
+}

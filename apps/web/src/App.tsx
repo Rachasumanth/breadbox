@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  acceptProposal,
   addComment,
   applyFix,
   compile,
@@ -16,8 +15,6 @@ import {
   getProjects,
   getShare,
   getTemplates,
-  rejectProposal,
-  runAgent,
   saveProject,
   shareProject,
   syncSourcing,
@@ -35,7 +32,11 @@ import { connectPins, disconnectPin, findNetOfPin, nextComponentId, nextFreePosi
 import { TopBar, type FileMenuActions, type Mode } from './ui/TopBar';
 import { PartsPanel, OutlinerContent } from './ui/PartsPanel';
 import { InspectorPanel, NetInspector, NetlistPanel } from './ui/Inspector';
-import { AIPanel, buildExplanation, fixStepsFor, type AgentDial, type ChatMessage } from './ui/AIPanel';
+import { buildExplanation, fixStepsFor, type ChatMessage } from './ui/AIPanel';
+import { AgentPanel } from './ui/AgentPanel';
+import { streamAgentRun, steerAgent, stopAgent } from './agentApi';
+import type { AgentEvent, AgentMode, AgentSessionRecord, PlanStep, StagedProposal } from './agentTypes';
+import './agent-panel.css';
 import { TelemetryDrawer } from './ui/Telemetry';
 import { useSimEngine } from './sim/useSimEngine';
 import { SimArena } from './sim/render/SimArena';
@@ -211,16 +212,36 @@ export default function App() {
   // Real-time WebGPU physics sandbox engine (worker + MuJoCo WASM + coupled solver)
   const simEngine = useSimEngine({ active: view === 'workspace' && (mode === 'simulate' || (mode === 'code' && debugSession)), doc, catalog });
 
-  // ── AI co-pilot state ──────────────────────────────────────────────────────
+  // ── Breadbox Agent SDK state (unified across DESIGN / WIRE / CODE / SIMULATE) ──
   const [agentPrompt, setAgentPrompt] = useState('');
-  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [proposal, setProposal] = useState<StagedProposal | null>(null);
+  const [agentEvents, setAgentEvents] = useState<AgentEvent[]>([]);
+  const [agentPlan, setAgentPlan] = useState<PlanStep[]>([]);
+  const [agentSkills, setAgentSkills] = useState<string[]>([]);
+  const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
+  const [agentSessions, setAgentSessions] = useState<AgentSessionRecord[]>(() => {
+    try {
+      const raw = localStorage.getItem('breadbox-agent-sessions');
+      return raw ? (JSON.parse(raw) as AgentSessionRecord[]) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [agentProvider, setAgentProvider] = useState('auto');
   const [agentLog, setAgentLog] = useState<string | null>(null);
   const [previewProposal, setPreviewProposal] = useState(true);
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentError, setAgentError] = useState<string | null>(null);
-  const [dial, setDial] = useState<AgentDial>('cobuild');
+  const [dial, setDial] = useState<AgentMode>('cobuild');
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const msgIdRef = useRef(0);
+  const agentAbortRef = useRef<AbortController | null>(null);
+  const agentEventsRef = useRef<AgentEvent[]>([]);
+  const agentSessionIdRef = useRef<string | null>(null);
+  const agentUndoDocRef = useRef<string | null>(null);
+  const agentBaseDocRef = useRef<string | null>(null);
+  const userRef = useRef<AuthUser | null>(null);
+  userRef.current = user;
 
   // ── Export kit state ───────────────────────────────────────────────────────
   const [exportOpen, setExportOpen] = useState(false);
@@ -471,7 +492,7 @@ export default function App() {
   const errorCount = verifyRes?.errors ?? 0;
   const warningCount = verifyRes?.warnings ?? 0;
   const faultComponents = useMemo(() => diagnosticComponentIds(verifyRes?.diagnostics ?? []), [verifyRes]);
-  const previewing = !!(proposal && previewProposal);
+  const previewing = !!(proposal && previewProposal && !proposal.autoApplied && proposal.diff.hasChanges);
   const viewerReadOnly = myRole === 'viewer' && !!user?.verifiedEmail && !readOnly;
   const visibleDoc = useMemo(() => {
     if (!doc || hiddenIds.size === 0) return doc;
@@ -486,7 +507,7 @@ export default function App() {
     }
     return d;
   }, [doc, hiddenIds]);
-  const sceneDocMaybe = previewing && proposal ? proposal.stagedDoc : visibleDoc;
+  const sceneDocMaybe = previewing && proposal ? proposal.shadow.doc : visibleDoc;
   const canUndo = historyRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
 
@@ -555,7 +576,17 @@ export default function App() {
     setDoc(d);
     setSelectedId(null);
     setPendingPin(null);
+    agentAbortRef.current?.abort();
+    agentAbortRef.current = null;
     setProposal(null);
+    setAgentEvents([]);
+    agentEventsRef.current = [];
+    setAgentPlan([]);
+    setAgentSkills([]);
+    setAgentSessionId(null);
+    agentSessionIdRef.current = null;
+    agentUndoDocRef.current = null;
+    agentBaseDocRef.current = null;
     setAgentError(null);
     setAgentLog(null);
     setCompileRes(null);
@@ -1149,14 +1180,138 @@ export default function App() {
     }
   };
 
-  // ── AI co-pilot ────────────────────────────────────────────────────────────
+  // ── Breadbox Agent SDK (unified cross-mode agent) ─────────────────────────
+  const pushAgentEvent = (ev: AgentEvent) => {
+    const next = [...agentEventsRef.current, ev];
+    agentEventsRef.current = next;
+    setAgentEvents(next);
+  };
+
   const pushMessage = (role: 'user' | 'agent', text: string, tone?: ChatMessage['tone']) => {
     msgIdRef.current += 1;
     setMessages((m) => [...m, { id: `m${msgIdRef.current}`, role, text, tone }]);
   };
 
-  const runAgentWith = async (docArg: ProjectDoc, promptArg: string) => {
+  const persistAgentSessions = (updater: (prev: AgentSessionRecord[]) => AgentSessionRecord[]) => {
+    setAgentSessions((prev) => {
+      const next = updater(prev).slice(0, 30);
+      try {
+        localStorage.setItem('breadbox-agent-sessions', JSON.stringify(next));
+      } catch {
+        /* quota exceeded — keep in memory only */
+      }
+      return next;
+    });
+  };
+
+  const finishAgentSession = (p: StagedProposal, evs: AgentEvent[]) => {
+    const record: AgentSessionRecord = {
+      id: p.sessionId,
+      title: p.prompt.slice(0, 46),
+      prompt: p.prompt,
+      createdAt: p.createdAt,
+      mode: p.mode,
+      events: evs.slice(-120),
+      proposal: p,
+      provider: p.provider,
+    };
+    persistAgentSessions((prev) => [record, ...prev.filter((x) => x.id !== record.id)]);
+  };
+
+  const rebaseProposalOnto = (baseDoc: ProjectDoc, shadowDoc: ProjectDoc, currentDoc: ProjectDoc): ProjectDoc => {
+    const merged = structuredClone(currentDoc);
+    const syncMap = <T,>(key: 'components' | 'nets' | 'wires') => {
+      const base = (baseDoc as any)[key] as Record<string, T>;
+      const shadow = (shadowDoc as any)[key] as Record<string, T>;
+      const cur = (merged as any)[key] as Record<string, T>;
+      for (const id of Object.keys(shadow)) {
+        if (!(id in base)) cur[id] = structuredClone(shadow[id]);
+        else if (JSON.stringify(base[id]) !== JSON.stringify(shadow[id])) cur[id] = structuredClone(shadow[id]);
+      }
+      for (const id of Object.keys(base)) if (!(id in shadow)) delete cur[id];
+    };
+    syncMap('components');
+    syncMap('nets');
+    syncMap('wires');
+    const bf = baseDoc.firmware.files ?? {};
+    const sf = shadowDoc.firmware.files ?? {};
+    const cf = (merged.firmware.files ??= {});
+    for (const path of Object.keys(sf)) {
+      if (!(path in bf)) cf[path] = sf[path];
+      else if (bf[path] !== sf[path]) cf[path] = sf[path];
+    }
+    for (const path of Object.keys(bf)) if (!(path in sf)) delete cf[path];
+    if (JSON.stringify((baseDoc as any).build ?? null) !== JSON.stringify((shadowDoc as any).build ?? null)) {
+      (merged as any).build = structuredClone((shadowDoc as any).build);
+    }
+    return merged;
+  };
+
+  const applyProposalSnapshot = (p: StagedProposal) => {
+    const cur = docRef.current;
+    if (!cur) return;
+    agentUndoDocRef.current = JSON.stringify(cur);
+    let nextDoc = structuredClone(p.shadow.doc);
+    // Multiplayer lock safety: if a teammate edited the project while the proposal was staged,
+    // rebase only the agent's changed fields onto the latest live document.
+    const baseRaw = agentBaseDocRef.current;
+    if (baseRaw && JSON.stringify(cur) !== baseRaw && collabStatus === 'online') {
+      try {
+        const baseDoc = JSON.parse(baseRaw) as ProjectDoc;
+        nextDoc = rebaseProposalOnto(baseDoc, p.shadow.doc, cur);
+        toast('Teammate edits detected — AI proposal rebased onto the latest project.');
+      } catch {
+        /* fall back to proposal snapshot */
+      }
+    }
+    agentBaseDocRef.current = null;
+    const cadPlan = ((nextDoc as any).build?.cad ?? []) as Array<{ kind: string; options?: Record<string, unknown> }>;
+    if (cadPlan.length > 0) {
+      setCadItems((prev) => {
+        const next = [...prev];
+        for (const item of cadPlan) {
+          const idx = next.findIndex((i) => i.kind === item.kind);
+          if (idx >= 0) next[idx] = { ...next[idx], options: { ...(next[idx].options ?? {}), ...(item.options ?? {}) } as Record<string, string | number> };
+          else next.push({ kind: item.kind as CadKind, status: 'idle', options: item.options as any });
+        }
+        return next;
+      });
+    }
+    replaceDocWithHistory(nextDoc);
+  };
+
+  const undoAgentRun = () => {
+    const prev = agentUndoDocRef.current;
+    if (!prev) {
+      undo();
+      setProposal(null);
+      return;
+    }
+    try {
+      replaceDocWithHistory(JSON.parse(prev));
+    } catch {
+      undo();
+    }
+    agentUndoDocRef.current = null;
+    setProposal(null);
+    setAgentError(null);
+    toast('Auto-Pilot run undone.');
+  };
+
+  const runAgentWith = async (docArg: ProjectDoc, promptArg: string, opts?: { mode?: AgentMode }) => {
     if (readOnly) return;
+    if (agentAbortRef.current) agentAbortRef.current.abort();
+    const controller = new AbortController();
+    agentAbortRef.current = controller;
+    const sid = `sess_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4)}`;
+    agentBaseDocRef.current = JSON.stringify(docArg);
+    const initialEvents: AgentEvent[] = [{ type: 'user', content: promptArg }];
+    agentEventsRef.current = initialEvents;
+    setAgentEvents(initialEvents);
+    setAgentPlan([]);
+    setAgentSkills([]);
+    setAgentSessionId(sid);
+    agentSessionIdRef.current = sid;
     setAgentBusy(true);
     setBusy('AI agent is working…');
     setAgentError(null);
@@ -1164,19 +1319,143 @@ export default function App() {
     setProposal(null);
     setRightOpen(true);
     setRightTab('agent');
+    if (isMobile) setMobileTab('agent');
+
+    const runMode = opts?.mode ?? dial;
+    const handleEvent = (ev: AgentEvent) => {
+      const next = [...agentEventsRef.current, ev];
+      agentEventsRef.current = next;
+      setAgentEvents(next);
+      if (ev.type === 'session') {
+        setAgentSessionId(ev.sessionId);
+        agentSessionIdRef.current = ev.sessionId;
+      } else if (ev.type === 'plan') {
+        setAgentPlan(ev.plan);
+      } else if (ev.type === 'skill') {
+        setAgentSkills(ev.skills);
+      } else if (ev.type === 'error') {
+        setAgentError(ev.message);
+      } else if (ev.type === 'proposal') {
+        const p = ev.proposal;
+        setProposal(p);
+        setAgentPlan(p.plan);
+        setAgentSkills(p.skills);
+        if (p.error) setAgentError(p.error);
+        setAgentLog(
+          `${p.turns} turns · ${p.toolCalls.length} tool calls · ${p.usage.totalTokens.toLocaleString()} tokens · $${p.usage.costUsd.toFixed(4)} · ${String(p.model).split('/').pop()}`,
+        );
+        if (p.autoApplied) {
+          applyProposalSnapshot(p);
+          toast(`Auto-Pilot applied: ${p.diff.shortSummary}`);
+        }
+        finishAgentSession(p, next);
+      }
+    };
+
     try {
-      const res = await runAgent({ doc: docArg, projectId: docArg.id, prompt: promptArg, maxTurns: 24 });
-      setProposal(res.proposal);
-      if (res.proposal.error) setAgentError(res.proposal.error);
-      setAgentLog(
-        `${res.proposal.turns} turns · ${res.proposal.toolCalls.length} tool calls · ${res.proposal.usage.totalTokens} tokens · $${res.proposal.usage.costUsd.toFixed(4)} · ${String(res.proposal.model).split('/').pop()}`,
+      await streamAgentRun(
+        {
+          prompt: promptArg,
+          snapshot: { doc: docArg, simConfig: { arena: (docArg as any).build?.arena ?? {} }, rlJobs: [] },
+          mode: runMode,
+          activeTab: modeRef.current.toUpperCase(),
+          selection: selectedId ?? null,
+          provider: agentProvider === 'auto' ? undefined : agentProvider,
+          maxTurns: runMode === 'autopilot' ? 24 : 16,
+          sessionId: sid,
+          user: userRef.current
+            ? { id: userRef.current.id, email: userRef.current.email ?? null, verifiedEmail: !!userRef.current.verifiedEmail }
+            : null,
+        },
+        {
+          signal: controller.signal,
+          onSession: (id) => {
+            setAgentSessionId(id);
+            agentSessionIdRef.current = id;
+          },
+          onEvent: handleEvent,
+        },
       );
     } catch (e) {
-      setAgentError((e as Error).message);
+      const err = e as Error;
+      if (err.name === 'AbortError' || controller.signal.aborted) {
+        pushAgentEvent({ type: 'guard', kind: 'steer', message: 'Run stopped by user.' });
+      } else {
+        setAgentError(err.message);
+        pushAgentEvent({ type: 'error', message: err.message });
+      }
     } finally {
+      if (agentAbortRef.current === controller) agentAbortRef.current = null;
       setAgentBusy(false);
       setBusy(null);
     }
+  };
+
+  const stopAgentRun = () => {
+    const sid = agentSessionIdRef.current;
+    agentAbortRef.current?.abort();
+    if (sid) void stopAgent(sid).catch(() => {});
+    setAgentBusy(false);
+    setBusy(null);
+  };
+
+  const steerAgentRun = async (text: string) => {
+    const p = text.trim();
+    if (!p) return;
+    setAgentPrompt('');
+    const sid = agentSessionIdRef.current;
+    if (!sid || !agentBusy) {
+      if (doc) void runAgentWith(doc, p);
+      return;
+    }
+    const res = await steerAgent(sid, p);
+    if (res.ok) pushAgentEvent({ type: 'user', content: `Steer: ${p}` });
+    else toast(res.error ?? 'Steer failed.');
+  };
+
+  const newAgentTask = () => {
+    if (agentAbortRef.current) agentAbortRef.current.abort();
+    agentAbortRef.current = null;
+    agentEventsRef.current = [];
+    setAgentEvents([]);
+    setAgentPlan([]);
+    setAgentSkills([]);
+    setProposal(null);
+    setAgentError(null);
+    setAgentLog(null);
+    setAgentSessionId(null);
+    agentSessionIdRef.current = null;
+    agentUndoDocRef.current = null;
+    agentBaseDocRef.current = null;
+    setAgentBusy(false);
+    setBusy(null);
+    setAgentPrompt('');
+  };
+
+  const resumeAgentSession = (id: string) => {
+    const rec = agentSessions.find((s) => s.id === id);
+    if (!rec) return;
+    if (agentAbortRef.current) agentAbortRef.current.abort();
+    agentAbortRef.current = null;
+    agentEventsRef.current = rec.events;
+    setAgentEvents(rec.events);
+    setProposal(rec.proposal ?? null);
+    const lastPlan = [...rec.events].reverse().find((e) => e.type === 'plan') as Extract<AgentEvent, { type: 'plan' }> | undefined;
+    const lastSkill = [...rec.events].reverse().find((e) => e.type === 'skill') as Extract<AgentEvent, { type: 'skill' }> | undefined;
+    setAgentPlan(rec.proposal?.plan ?? lastPlan?.plan ?? []);
+    setAgentSkills(rec.proposal?.skills ?? lastSkill?.skills ?? []);
+    setAgentSessionId(rec.id);
+    agentSessionIdRef.current = rec.id;
+    setAgentError(null);
+    setAgentLog(
+      rec.proposal
+        ? `${rec.proposal.turns} turns · ${rec.proposal.toolCalls.length} tool calls · ${rec.proposal.usage.totalTokens.toLocaleString()} tokens · $${rec.proposal.usage.costUsd.toFixed(4)} · ${String(rec.proposal.model).split('/').pop()}`
+        : null,
+    );
+    setAgentBusy(false);
+    setRightOpen(true);
+    setRightTab('agent');
+    if (isMobile) setMobileTab('agent');
   };
 
   const sendAgentPrompt = (text?: string) => {
@@ -1184,12 +1463,6 @@ export default function App() {
     const p = (text ?? agentPrompt).trim();
     if (!p) return;
     if (!text) setAgentPrompt('');
-    pushMessage('user', p);
-    if (dial === 'guide') {
-      const exp = buildExplanation(verifyRes);
-      pushMessage('agent', `${exp} I can also stage a concrete change for you — switch the dial to Co-Build and press Auto-Fix, or ask me to build it.`);
-      return;
-    }
     void runAgentWith(doc, p);
   };
 
@@ -1199,10 +1472,10 @@ export default function App() {
     const steps = fixStepsFor(verifyRes);
     const detail = diags.map((d) => `${d.code}: ${d.message}`).join(' ');
     const prompt = `Fix the detected design faults while keeping all existing parts and firmware. ${detail} Steps to apply: ${steps.join(' ')} Make sure the design passes ERC and power checks with zero errors and warnings.`;
-    pushMessage('user', 'Auto-fix the detected faults.');
-    void runAgentWith(doc, prompt).then(() => {
-      pushMessage('agent', 'I staged a fix in a copy of your project. Review the diff below, preview it in 3D, then Accept & Apply if it looks right.');
-    });
+    setRightOpen(true);
+    setRightTab('agent');
+    if (isMobile) setMobileTab('agent');
+    void runAgentWith(doc, prompt);
   };
 
   const explainPhysics = () => {
@@ -1213,9 +1486,9 @@ export default function App() {
     setRightTab('agent');
     setRightOpen(true);
     if (isMobile) setMobileTab('agent');
+    const reply = (text: string) => pushAgentEvent({ type: 'assistant', content: text });
     if (errors.length === 0 && warnings.length === 0) {
-      pushMessage(
-        'agent',
+      reply(
         'Physics check: the verifier builds a netlist from your wiring, checks every pin for electrical-rule violations, then solves the power network for idle, motor start, motor stall and Wi-Fi burst scenarios. Your supply holds its voltage under every scenario, so no brownout is predicted.',
       );
       return;
@@ -1237,39 +1510,33 @@ export default function App() {
       }
     }
     if (parts.length === 0) parts.push(buildExplanation(verifyRes));
-    pushMessage('agent', parts.join(' '));
+    reply(parts.join(' '));
   };
 
   const acceptProposalAction = async () => {
     if (!doc || !proposal) return;
+    if (!proposal.verifiers.pass) {
+      setAgentError('Resolve verifier errors before applying this proposal.');
+      toast('Verifier gate: resolve critical errors before applying.');
+      return;
+    }
     setBusy('Applying proposal…');
     try {
-      const res = await acceptProposal(proposal.id, doc);
-      if (res.doc) replaceDocWithHistory(res.doc);
+      applyProposalSnapshot(proposal);
       setProposal(null);
       setSelectedId(null);
       setPendingPin(null);
       setAgentError(null);
-      setMessages([]);
-      toast('AI proposal applied.');
-    } catch (e) {
-      setAgentError((e as Error).message);
-      setError((e as Error).message);
+      toast('Agent proposal applied.');
     } finally {
       setBusy(null);
     }
   };
 
   const rejectProposalAction = async () => {
-    if (!proposal) return;
-    try {
-      await rejectProposal(proposal.id);
-    } catch {
-      /* ignore */
-    }
     setProposal(null);
     setAgentError(null);
-    toast('Proposal rejected.');
+    toast('Agent proposal rejected.');
   };
 
   const autoCompleteNetlist = () => {
@@ -1279,7 +1546,6 @@ export default function App() {
     setRightTab('agent');
     setRightOpen(true);
     if (isMobile) setMobileTab('agent');
-    pushMessage('user', 'Auto-complete the netlist.');
     void runAgentWith(doc, prompt);
   };
 
@@ -1689,7 +1955,7 @@ export default function App() {
       if (isMobile) setMobileTab('workspace');
     } else {
       if (isMobile) setMobileTab('workspace');
-      if (m === 'design' || m === 'wire') {
+      if ((m === 'design' || m === 'wire') && rightTab !== 'agent') {
         setRightTab('inspector');
       }
       if (m === 'wire') setActiveTool('wire');
@@ -2082,30 +2348,63 @@ export default function App() {
     },
   };
 
-  const aiPanelProps = {
+  const legacyProposal: Proposal | null = proposal
+    ? {
+        id: proposal.id,
+        prompt: proposal.prompt,
+        stagedDoc: proposal.shadow.doc,
+        diff: { summaryLines: proposal.diff.summaryLines },
+        verifier: { errors: proposal.verifiers.errors.length, warnings: proposal.verifiers.warnings.length, info: 0, diagnostics: [] },
+        summary: proposal.summary,
+        turns: proposal.turns,
+        stopReason: proposal.stopReason,
+        error: proposal.error,
+        usage: proposal.usage,
+        toolCalls: proposal.toolCalls.map((t) => ({ name: t.name, ok: t.ok, error: t.error })),
+        model: proposal.model,
+        status: proposal.autoApplied ? 'accepted' : 'pending',
+      }
+    : null;
+
+  const agentPanelProps = {
     doc,
     catalog,
     verifyRes,
     proposal,
-    agentLog,
-    busy,
+    events: agentEvents,
+    plan: agentPlan,
+    skills: agentSkills,
     agentBusy,
     agentError,
-    readOnly,
+    agentLog,
+    sessionId: agentSessionId,
+    sessions: agentSessions,
     dial,
     onDial: setDial,
-    messages,
+    provider: agentProvider,
+    onProvider: setAgentProvider,
     prompt: agentPrompt,
     onPrompt: setAgentPrompt,
     onSend: (text?: string) => sendAgentPrompt(text),
+    onStop: () => stopAgentRun(),
+    onSteer: (text: string) => void steerAgentRun(text),
+    onNewTask: newAgentTask,
+    onResumeSession: resumeAgentSession,
+    onAcceptProposal: () => void acceptProposalAction(),
+    onRejectProposal: () => void rejectProposalAction(),
+    onUndoRun: undoAgentRun,
+    previewProposal,
+    onPreviewProposal: setPreviewProposal,
+    onRequestAuth: (reason: string, resume: () => void) => {
+      requireVerified(reason, resume);
+    },
+    readOnly,
+    selectedId,
+    proposalActiveBy: proposal && collabStatus === 'online' && peers.length > 0 ? user?.email?.split('@')[0] ?? user?.name ?? 'You' : null,
     onExplain: explainPhysics,
     onFix: runAutoFix,
     onDeterministicFix: () => void deterministicRepair(),
-    onAcceptProposal: () => void acceptProposalAction(),
-    onRejectProposal: () => void rejectProposalAction(),
-    previewProposal,
-    onPreviewProposal: setPreviewProposal,
-    onQuick: (q: string) => sendAgentPrompt(q),
+    busy,
     onToast: toast,
   };
 
@@ -2222,7 +2521,7 @@ export default function App() {
 
   const rightPanel =
     rightTab === 'agent' ? (
-      <AIPanel {...aiPanelProps} onCollapse={() => setRightOpen(false)} />
+      <AgentPanel {...agentPanelProps} onCollapse={() => setRightOpen(false)} />
     ) : mode === 'wire' ? (
       <NetInspector
         doc={doc}
@@ -2332,7 +2631,7 @@ export default function App() {
           compileRes={compileRes}
           busy={busy}
           flashStatus={flashStatus}
-          proposal={proposal}
+          proposal={legacyProposal}
           agentLog={agentLog}
           agentBusy={agentBusy}
           agentError={agentError}
@@ -2341,13 +2640,13 @@ export default function App() {
           sceneDoc={sceneDoc}
           simEngine={simEngine}
           debugSession={debugSession}
+          agentPanel={<AgentPanel {...agentPanelProps} showHeader={false} className="is-ide-agent" />}
           onSetDebugSession={setDebugSession}
           onCompile={() => runCompile()}
           onFlash={() => void flashFirmware()}
           onDownload={() => void downloadCompiled()}
           onOpenExport={() => openExportKit()}
           onAskAi={(prompt) => {
-            pushMessage('user', prompt);
             void runAgentWith(doc, prompt);
           }}
           onAcceptProposal={() => void acceptProposalAction()}
@@ -2680,7 +2979,8 @@ export default function App() {
         setPendingPin(null);
       }}
       onAutoCompleteNetlist={autoCompleteNetlist}
-      proposal={proposal}
+      proposal={legacyProposal}
+      agentPanelProps={agentPanelProps}
       agentLog={agentLog}
       busy={busy}
       agentBusy={agentBusy}
@@ -2712,7 +3012,6 @@ export default function App() {
       onDownloadBinary={() => void downloadCompiled()}
       onEditFile={(name, content) => updateDocSilent((d) => ((d.firmware.files[name] = content), d))}
       onAskAi={(prompt) => {
-        pushMessage('user', prompt);
         void runAgentWith(doc, prompt);
       }}
       menu={fileMenu}

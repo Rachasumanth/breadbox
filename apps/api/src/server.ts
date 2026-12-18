@@ -19,6 +19,7 @@ import { attachCollab } from './collab.js';
 import { attachRlProxy, checkRlBackend } from './rlProxy.js';
 import { registerAuthRoutes, authUserFromRequest, isVerified, parseCookies, SESSION_COOKIE, requireVerified } from './auth.js';
 import { registerSocialRoutes } from './social.js';
+import { registerAgentRuntime } from '../../../backend/agent-runtime/src/index.js';
 import { addProjectMember, deleteProjectRow, ensureProjectRow, getMemberRole, getProjectMeta, getUserBySession, listProjectsForUser, updateProjectYState } from './db.js';
 import { compileVfsProject } from '../../../backend/compiler/compiler_service.js';
 
@@ -123,6 +124,7 @@ registerSocialRoutes(app, {
   },
   hub,
 });
+registerAgentRuntime(app, { getUser: (req) => authUserFromRequest(req) ?? null });
 
 
 app.get('/sourcing/status', async () => ({

@@ -57,6 +57,7 @@ interface Props {
   agentError: string | null;
   previewProposal: boolean;
   previewing: boolean;
+  agentPanel?: ReactNode;
   sceneDoc: ProjectDoc;
   simEngine: SimEngineClient | null;
   debugSession: boolean;
@@ -1096,11 +1097,11 @@ export function CodeIDE(props: Props) {
         {rightOpen && (
           <aside className="ide-right" style={{ width: rightWidth }}>
             <div className="ide-side-tabs">
-              <button type="button" className={`ide-side-tab ${rightTab === 'ai' ? 'is-active' : ''}`} onClick={() => setRightTab('ai')}>AI Vibecoder</button>
+              <button type="button" className={`ide-side-tab ${rightTab === 'ai' ? 'is-active' : ''}`} onClick={() => setRightTab('ai')}>AI Agent</button>
               <button type="button" className={`ide-side-tab ${rightTab === 'pinref' ? 'is-active' : ''}`} onClick={() => setRightTab('pinref')}>Live 3D Pin Ref</button>
               <button type="button" className={`ide-side-tab ${rightTab === 'usb' ? 'is-active' : ''}`} onClick={() => setRightTab('usb')}>Hardware USB</button>
             </div>
-            {rightTab === 'ai' && renderRightAi()}
+            {rightTab === 'ai' && (props.agentPanel ?? renderRightAi())}
             {rightTab === 'pinref' && renderRightPinRef()}
             {rightTab === 'usb' && (
               <HardwareUsbPanel

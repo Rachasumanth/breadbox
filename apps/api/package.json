@@ -23,7 +23,9 @@
     "@fastify/static": "^11.0.0",
     "fastify": "^5.0.0",
     "ws": "^8.18.0",
-    "@breadbox/physics": "*"
+    "@breadbox/physics": "*",
+    "@breadbox/agent-sdk": "*",
+    "@breadbox/agent-runtime": "*"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2"

@@ -50,6 +50,12 @@
       ],
       "@breadbox/digital-twin": [
         "./packages/digital-twin/src/index.ts"
+      ],
+      "@breadbox/agent-sdk": [
+        "./packages/breadbox-agent-sdk/src/index.ts"
+      ],
+      "@breadbox/agent-runtime": [
+        "./backend/agent-runtime/src/index.ts"
       ]
     }
   },
@@ -61,7 +67,8 @@
     "backend/compiler/**/*.ts",
     "cloud/*/src/**/*.ts",
     "bench/**/*.ts",
-    "scripts/**/*.ts"
+    "scripts/**/*.ts",
+    "backend/agent-runtime/**/*.ts"
   ],
   "exclude": [
     "node_modules",

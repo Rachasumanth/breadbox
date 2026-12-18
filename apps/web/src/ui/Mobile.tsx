@@ -7,7 +7,8 @@ import { Spinner, StatusDot } from './controls';
 import { FaultCallouts, type Tool } from './CanvasOverlays';
 import { PartsLibraryContent, OutlinerContent, type PartsPanelProps } from './PartsPanel';
 import { InspectorPanel, NetInspector, NetlistPanel } from './Inspector';
-import { AIPanel, type AgentDial, type ChatMessage } from './AIPanel';
+import { type AgentDial, type ChatMessage } from './AIPanel';
+import { AgentPanel } from './AgentPanel';
 import type { SimEngineClient } from '../sim/SimEngineClient';
 import { SimArena } from '../sim/render/SimArena';
 import { useSimState, useSimTick } from '../sim/useSimEngine';
@@ -80,6 +81,7 @@ export interface MobileAppProps {
   onAutoCompleteNetlist: () => void;
   // agent
   proposal: Proposal | null;
+  agentPanelProps: any;
   agentLog: string | null;
   busy: string | null;
   agentBusy: boolean;
@@ -465,34 +467,7 @@ export function MobileApp(p: MobileAppProps) {
                 </div>
               </div>
               {agentSheetTab === 'ai' ? (
-                <AIPanel
-                  doc={p.doc}
-                  catalog={p.catalog}
-                  verifyRes={p.verifyRes}
-                  proposal={p.proposal}
-                  agentLog={p.agentLog}
-                  busy={p.busy}
-                  agentBusy={p.agentBusy}
-                  agentError={p.agentError}
-                  readOnly={p.readOnly}
-                  dial={p.dial}
-                  onDial={p.onDial}
-                  messages={p.messages}
-                  prompt={p.prompt}
-                  onPrompt={p.onPrompt}
-                  onSend={p.onSend}
-                  onExplain={p.onExplain}
-                  onFix={p.onFix}
-                  onDeterministicFix={p.onDeterministicFix}
-                  onAcceptProposal={p.onAcceptProposal}
-                  onRejectProposal={p.onRejectProposal}
-                  previewProposal={p.previewProposal}
-                  onPreviewProposal={p.onPreviewProposal}
-                  onQuick={p.onQuick}
-                  onToast={p.onToast}
-                  showHeader={false}
-                  className="is-mobile"
-                />
+                <AgentPanel {...p.agentPanelProps} showHeader={false} className="is-mobile" />
               ) : (
                 <InspectorPanel
                   doc={p.doc}

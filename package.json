@@ -8,7 +8,8 @@
   "workspaces": [
     "packages/*",
     "apps/*",
-    "cloud/*"
+    "cloud/*",
+    "backend/agent-runtime"
   ],
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
