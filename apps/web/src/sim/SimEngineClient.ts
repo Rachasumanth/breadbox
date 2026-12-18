@@ -34,6 +34,8 @@ export interface SimUiState {
   controllerMode: ControllerMode;
   arena: ArenaSpec | null;
   manifest: DigitalTwinManifest | null;
+  /** Base compiled manifest (never randomized) — used when submitting RL jobs. */
+  baseManifest: DigitalTwinManifest | null;
   firmware: FirmwareUiState;
   policy: PolicyUiState;
   physics: 'mujoco-wasm' | null;
@@ -84,6 +86,7 @@ export class SimEngineClient {
     controllerMode: 'firmware',
     arena: null,
     manifest: null,
+    baseManifest: null,
     firmware: { loaded: false, running: false },
     policy: { loaded: false },
     physics: null,
@@ -159,6 +162,7 @@ export class SimEngineClient {
       randomization: rand,
       arena: manifest.arena,
       manifest,
+      baseManifest: manifest,
       firmware: { loaded: false, running: false },
       policy: { loaded: false },
       controllerMode: 'firmware',
@@ -174,7 +178,7 @@ export class SimEngineClient {
   }
 
   loadTwin(manifest: DigitalTwinManifest, doc: any, catalogParts: any[], keepArena: boolean): void {
-    this.setState({ status: 'loading', manifest, ...(keepArena ? {} : { arena: manifest.arena }) });
+    this.setState({ status: 'loading', manifest, baseManifest: manifest, ...(keepArena ? {} : { arena: manifest.arena }) });
     this.post({ type: 'loadTwin', manifest, doc, catalogParts, keepArena });
   }
 

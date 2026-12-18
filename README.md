@@ -14,8 +14,12 @@ Requirements: Node 24+; `arduino-cli` with the `arduino:avr` core and libraries 
 ```bash
 cp .env.example .env        # then set FIREWORKS_API_KEY (and FIREWORKS_PROJECT_ID)
 npm install
-npm run build:web           # builds apps/web/dist (served by the API)
+npm run build:web           # builds apps/web/dist (served by the API; also syncs MuJoCo/ORT wasm assets)
 npm run start:api           # http://localhost:4311  (API + web UI)
+
+# Optional: detached RL training engine (FastAPI + MuJoCo + Stable-Baselines3) on :8000
+cd backend/rl_engine && python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m uvicorn rl_engine.main:app --host 0.0.0.0 --port 8000   # or: npm run rl:dev
 ```
 
 For frontend development with hot reload:
@@ -35,6 +39,7 @@ npm run dev:web             # Vite on :5173 (proxies API routes to :4311)
 | `FIREWORKS_MODEL` | Default model, e.g. `accounts/fireworks/models/deepseek-v4p1-flash-1214` |
 | `FIREWORKS_MODEL_FRONTIER` | Escalation model (`auto`) |
 | `API_PORT` | API port (default `4311`) |
+| `RL_ENGINE_URL` | Detached RL engine URL proxied by the API at `/api/rl/*` (default `http://127.0.0.1:8000`) |
 
 The AI backend uses Fireworks' OpenAI-compatible `/chat/completions` endpoint with tool calling. See `cloud/agent-service/src/fireworks.ts`.
 
@@ -113,6 +118,15 @@ Breadbox now carries a **100-part global top-100 IoT catalog** with **100 workin
 - **App:** `apps/web/src/modelAnim.ts` + `Scene3D.tsx`; `App.tsx`/`Mobile.tsx` pass `simState`, `simInputs`, `simRunning`; `npm run models:sync` copies all 100 GLBs into `apps/web/public/models`.
 - **Evidence:** [`docs/3d-models/QA-REPORT-WAVE2.md`](docs/3d-models/QA-REPORT-WAVE2.md) · in-app working showcase screenshot [`docs/3d-models/screenshots/app-working-showcase-sim.png`](docs/3d-models/screenshots/app-working-showcase-sim.png).
 
+### Real-time WebGPU physics sandbox + RL engine (M1–M4)
+
+`SIMULATE` is a live 3D physics sandbox, not a slider-driven signal viewer:
+
+- **Unified Digital Twin Compiler** (`packages/digital-twin`): `ProjectDoc + catalog → DigitalTwinManifest` embedding canonical **MJCF + URDF** strings, mechanical graph (bodies, inertia, wheel/servo joints), sensor mounts (HC-SR04 cone on the scan-servo child joint, IR line sensors, IMU, encoders), electrical netlist (2S 18650 OCV curve, regulator foldback, L298N drop, wiring faults), arena spec, real-time electrical solver and analytic raycast. TS ↔ Python parity is locked by fixtures.
+- **Client WebGPU sandbox** (`apps/web/src/sim/`): Three.js `WebGPURenderer` (automatic WebGL2 fallback) + Web Worker running **MuJoCo WASM** at 240 Hz substeps / 60 Hz frames, closed-loop with AVR firmware (`avr8js`), ONNX Runtime Web policies (WebGPU → WASM), real electromechanical coupling (battery sag, back-EMF, stall current, 5V rail foldback → real MCU brownout reset), 9-ray ultrasonic raycast, TSL compute batched raycast (WebGPU) with CPU fallback, arena builder (walls/boxes/cylinders/ramps/friction patches, drag/scale/rotate/delete), poke tool, battery SoC, domain randomization preview, 4 camera modes, passive real telemetry.
+- **Detached RL engine** (`backend/rl_engine/`): FastAPI + SQLite (WAL) + detached OS-process workers, Gymnasium env built from the same manifest/MJCF, Stable-Baselines3 PPO with domain randomization, 4 task presets + Fireworks prompt-to-reward, WebSocket stream of real metrics + eval rollout keyframes, artifacts `policy.onnx`, `policy.json`, int8 `policy_weights.h` + zero-dependency `breadbox_policy.h`, policy-driven `.ino` + `firmware_bundle.zip`. Jobs keep training if the browser closes or the API restarts; the browser reconnects and can load the checkpoint into the 3D arena.
+- **Sim-to-real export**: `Export Kit → RL Policy` compiles the generated policy sketch with `arduino-cli`, exposes the `.hex`, and “Download Complete Kit” bundles BOM, wiring guide, STLs/STEP, policy ONNX/headers/sketch/zip under `rl-policy/`.
+
 ### Live agent runs (Fireworks, project key `fw_…`)
 
 1. **`led-button`** — on the weather station: agent resolved a D2 conflict by moving DHT22 to D4, placed LED + 220Ω resistor + push button, wired them, rewrote firmware, ran ERC (0/0), compile (18,486 bytes), power (0 diagnostics) and simulation (`pressed` printed on injected presses). **10 turns, 75,154 tokens, $0.0070, 30 s.**
@@ -179,10 +193,13 @@ breadbox/
 | `npm run pilot:validate` | Run all projects through checks/compile/sim and write `docs/pilot/hardware-validation-report.md` |
 | `npm run pilot:score -- <results.json>` | Score pilot observations and print the go/no-go decision |
 | `npm run hil:replay -- --file <log> [--expect ...]` | Replay a recorded HIL serial log and check telemetry pins |
+| `npm run twin:parity` | Regenerate shared TS ↔ Python parity fixtures from the Digital Twin compiler |
+| `npm run rl:dev` | Run the detached RL engine API on `:8000` |
+| `npm run rl:test` | Run the RL engine pytest suite |
 
 ### API endpoints
 
-`GET /health` · `GET /catalog` · `GET /templates` · `GET/POST /projects` · `GET/PUT/DELETE /projects/:id` · `POST /verify` · `POST /power` · `POST /compile` · `POST /simulate` (inputs + stalls) · `POST /bom` · `POST /fix` · `POST /cosim` · `POST /agent` · `GET /proposals/:id` · `POST /proposals/:id/accept|reject` · `POST /artifacts/guide` · `POST /cad/generate` · `GET /sourcing/status` · `POST /sourcing/sync` · `POST /projects/:id/share` · `GET /share/:token` · `GET/POST /projects/:id/comments` · `GET /classroom/overview` · `WS /collab/:projectId`
+`GET /health` · `GET /catalog` · `GET /templates` · `GET/POST /projects` · `GET/PUT/DELETE /projects/:id` · `POST /verify` · `POST /power` · `POST /compile` · `POST /simulate` (inputs + stalls) · `POST /bom` · `POST /fix` · `POST /cosim` · `POST /agent` · `GET /proposals/:id` · `POST /proposals/:id/accept|reject` · `POST /artifacts/guide` · `POST /cad/generate` · `GET /sourcing/status` · `POST /sourcing/sync` · `POST /projects/:id/share` · `GET /share/:token` · `GET/POST /projects/:id/comments` · `GET /classroom/overview` · `WS /collab/:projectId` · `/api/rl/*` (proxied to the RL engine: jobs, stop/resume, WebSocket stream, rollout, artifacts, reward-prompt)
 
 ---
 

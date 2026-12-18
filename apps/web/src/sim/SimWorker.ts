@@ -126,6 +126,7 @@ let goal = { x: 1.5, y: 0 };
 let prevAction: [number, number] = [0, 0];
 let policyActions: [number, number] = [0, 0];
 let policyAccum = 0;
+let policyInFlight = false;
 
 let pendingSerial: string[] = [];
 let serialPartial = '';
@@ -235,6 +236,7 @@ function resetSim(): void {
   prevAction = [0, 0];
   policyActions = [0, 0];
   policyAccum = 0;
+  policyInFlight = false;
   if (mcu) {
     mcu.reset();
     mcu.drainSerial();
@@ -527,15 +529,29 @@ function runControllerFull(rootPose: { pos: Vec3; quat: Quat }, omega: Record<st
   if (controllerMode === 'policy' && policy) {
     policyAccum += STEP_DT;
     const interval = 1 / Math.max(1, policy.spec.controlHz || 20);
-    if (policyAccum >= interval) {
+    if (policyAccum >= interval && !policyInFlight) {
       policyAccum = policyAccum % interval;
       try {
-        const obs = buildObservation(policy.spec, (name) => featureValue(name, rootPose, omega, e));
-        const act = policy.run(obs);
-        const sc = policy.spec.action?.scale ?? 1;
-        policyActions = [clamp((act[0] ?? 0) * sc, -1, 1), clamp((act[1] ?? 0) * sc, -1, 1)];
-        prevAction = [policyActions[0], policyActions[1]];
+        const p = policy;
+        const obs = buildObservation(p.spec, (name) => featureValue(name, rootPose, omega, e));
+        policyInFlight = true;
+        // ONNX Runtime Web inference is async; keep the latest action while the next one runs.
+        p.run(obs)
+          .then((act) => {
+            if (policy !== p) return;
+            const sc = p.spec.action?.scale ?? 1;
+            policyActions = [clamp((act[0] ?? 0) * sc, -1, 1), clamp((act[1] ?? 0) * sc, -1, 1)];
+            prevAction = [policyActions[0], policyActions[1]];
+          })
+          .catch((err) => {
+            pushSerialLine(`[policy] inference error: ${(err as Error)?.message ?? String(err)}`);
+            policyActions = [0, 0];
+          })
+          .finally(() => {
+            policyInFlight = false;
+          });
       } catch (err) {
+        policyInFlight = false;
         pushSerialLine(`[policy] inference error: ${(err as Error).message}`);
         policyActions = [0, 0];
       }
@@ -1012,6 +1028,7 @@ async function handleMessage(msg: ToWorker): Promise<void> {
           prevAction = [0, 0];
           policyActions = [0, 0];
           policyAccum = 0;
+          policyInFlight = false;
           post({
             type: 'policyLoaded',
             name: msg.spec.name,
@@ -1029,6 +1046,8 @@ async function handleMessage(msg: ToWorker): Promise<void> {
       case 'clearPolicy': {
         await policy?.dispose();
         policy = null;
+        policyInFlight = false;
+        policyActions = [0, 0];
         if (controllerMode === 'policy') controllerMode = mcu ? 'firmware' : 'idle';
         post({ type: 'policyCleared' });
         emitFrame(performance.now(), 0, 0, true);

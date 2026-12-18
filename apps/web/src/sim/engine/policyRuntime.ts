@@ -57,17 +57,12 @@ export class PolicyRuntime {
     return { runtime: new PolicyRuntime(ort, session, spec, provider, inputName, outputName), warning };
   }
 
-  /** Run one inference. Returns the raw output vector (already squashed if the graph includes tanh). */
-  run(obs: Float32Array): Float32Array {
+  /** Run one inference (ONNX Runtime Web's session.run is asynchronous). */
+  async run(obs: Float32Array): Promise<Float32Array> {
     const input = new this.ort.Tensor('float32', obs, [1, obs.length]);
     const feeds: Record<string, any> = { [this.inputName]: input };
-    const out = this.session.run(feeds);
-    if (out && typeof out.then === 'function') {
-      // Should not happen: run() is synchronous in ORT Web for non-async sessions. Guard anyway.
-      throw new Error('ONNX session.run returned a Promise; expected synchronous execution');
-    }
-    const first = out[this.outputName] ?? out[Object.keys ? Object.keys(out)[0] : ''];
-    const tensor = first ?? out[Object.getOwnPropertyNames(out)[0]];
+    const out = await this.session.run(feeds);
+    const tensor = out[this.outputName] ?? out[Object.getOwnPropertyNames(out)[0]];
     return new Float32Array(tensor.data as Float32Array);
   }
 

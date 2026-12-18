@@ -15,6 +15,7 @@ import {
 import { defaultArena, type ArenaSpec } from '@breadbox/digital-twin';
 import { Icon } from '../icons';
 import { RLStudio, type RlBackendBadge } from './RLStudio';
+import type { RlStudioController } from './useRlStudio';
 
 const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
   { id: 'orbit', label: 'Orbit' },
@@ -267,15 +268,19 @@ export function SimulateLayer({
   subMode,
   onSubMode,
   rlBackend,
+  rl,
   cameraMode,
   onCameraMode,
+  onToast,
 }: {
   engine: SimEngineClient;
   subMode: 'sandbox' | 'rl';
   onSubMode: (m: 'sandbox' | 'rl') => void;
   rlBackend: RlBackendBadge;
+  rl: RlStudioController;
   cameraMode: CameraMode;
   onCameraMode: (m: CameraMode) => void;
+  onToast: (msg: string) => void;
 }) {
   const state = useSimState(engine);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -303,7 +308,7 @@ export function SimulateLayer({
         </>
       ) : (
         <div className="rl-studio-wrap">
-          <RLStudio engine={engine} backend={rlBackend} />
+          <RLStudio engine={engine} backend={rlBackend} rl={rl} onOpenSandbox={() => onSubMode('sandbox')} onToast={onToast} />
         </div>
       )}
     </div>

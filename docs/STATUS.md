@@ -21,6 +21,34 @@
 
 ---
 
+## Real-time WebGPU physics + RL engine — Milestone 3: Backend VM Detached RL Service ✅
+
+New Python service **`backend/rl_engine/`** (FastAPI + SQLite WAL + detached OS-process workers + headless MuJoCo 4.2 + Gymnasium + Stable-Baselines3 PPO). Fastify proxies `/api/rl/*` (HTTP + WebSocket) to `RL_ENGINE_URL` (default `http://127.0.0.1:8000`) and reports `rlBackend` in `/health`.
+
+| Deliverable | Evidence |
+|---|---|
+| API + queue | `rl_engine/main.py` (create/list/get/stop/resume jobs, artifacts download, rollout, reward-prompt, WebSocket stream, `/health` + `/api/rl/health`), `store.py` (SQLite WAL jobs/metrics/checkpoints/logs), `stream.py` (live metrics/logs/status/rollout, reconnect-safe) |
+| Detached workers | `worker.py` + `subprocess.Popen(..., start_new_session=True)`; verified in pytest that a running job survives API process restart and finishes with artifacts; stop → graceful checkpoint (`paused`) → resume from checkpoint |
+| Headless env | `env.py`: loads `manifest.mjcf` verbatim, 240 Hz physics / 20 Hz control, raycast ultrasonic cone + side rays + IMU + encoders, Python mirror of the electrical solver (`electrical.py`), brownout reset hold, domain randomization (mass ±10%, friction ±25%, torque ±15%, noise, SoC), 4 task presets + reward shaping (`tasks.py`) + Fireworks prompt-to-reward |
+| Parity | `tests/test_parity.py` passes against shared TS fixtures (`packages/digital-twin/fixtures/parity`), including electrical solver, raycast, ultrasonic, IR and surfaces |
+| Trainer + exports | `trainer.py` (SB3 PPO, SubprocVecEnv, metrics → SQLite, eval rollouts → `rollout.json`, checkpoints, stop flag), `export.py` (deterministic actor → `policy.onnx` dynamic batch, `policy.json`, int8 `policy_weights.h` + `breadbox_policy.h`, firmware `.ino`, `firmware_bundle.zip`), `firmware_template.py` (manifest pin map, HC-SR04 read, L298N drive, PWM cap for power-safe) |
+| Verified | `pytest` → **17 tests passed** (`test_parity`, `test_env`, `test_train_export`, `test_detached_jobs`, `test_api_ws`); C inference matches ONNX within 1e-4; generated firmware compiles with `arduino-cli` for Uno (10,048 B flash / 730 B RAM) |
+
+## Real-time WebGPU physics + RL engine — Milestone 4: RL Studio UI & Closed-Loop Verification ✅
+
+| Deliverable | Evidence |
+|---|---|
+| RL Studio UI | `apps/web/src/ui/sim/RLStudio.tsx` + `useRlStudio.ts` + `rlApi.ts`: task presets, prompt-to-reward, hyperparameters, launch, persisted active job (localStorage), live WS metrics charts (reward / success / brownout / collision / throughput), 3D rollout playback (`RolloutViewer.tsx`, qpos keyframes), checkpoints, artifact downloads, job history/reconnect |
+| Hardware badges | Top bar + Sim sub-bar: `Client: WebGL2 Fallback` (or `Client: WebGPU`), `RL Backend: Connected (VM)` / `Offline`, `Training: X% (Detached)` while a detached job runs |
+| Checkpoint in 3D | `Load Checkpoint in 3D Sim` fetches `policy.onnx` + `policy.json`, lazy-loads ONNX Runtime Web in the worker (WebGPU → WASM fallback), resets the arena and runs the policy; verified robot drives under the trained policy (duties 0.71/0.47 → 0.76/0.79, speed ~0.95 m/s) |
+| Browser-close persistence | Playwright: submit 30k-step job (8 envs), close the tab while `Training: 7% (Detached)`, reopen → same job reconnected live (`live stream`), completed with charts/rollout/artifacts |
+| Export Kit policy tab | `Export Kit → 5. RL Policy Firmware`: artifact list, `Verify & Compile Policy Firmware` (arduino-cli → 10,048 B `.hex`), `Download firmware_bundle.zip`, and “Download Complete Kit” ZIP now includes `rl-policy/*` (onnx, json, headers, sketch, bundle, compiled hex, README) alongside BOM/wiring/STLs/STEP |
+| Verification | Playwright E2E: submit → live charts → close/reopen reconnect → completion → load checkpoint in 3D sandbox → compile policy firmware → download kit, **0 console errors**; TS `npx vitest run` 20 files / 101 tests; `pytest` 17 tests; typechecks clean; `npm run bench` PASS |
+
+Screenshots: `docs/sim/screenshots/rl-studio-job.png`, `rl-studio-rollout.png`, `rl-policy-sandbox.png`, `rl-export-policy.png`, `rl-training-live.png`.
+
+**Honest notes:** short UI demo runs (30k steps ≈ 1–2 min on 8 CPU envs) learn partial behaviour (obstacle-avoidance policy avoids collisions but may leave the arena bounds; success rate still low) — convergence needs 100k+ steps. The generated firmware uses a single forward HC-SR04 reading and assumes 8 V battery / 5 V rail without IMU/encoders, so waypoint/maze policies rely on features not present on the minimal sketch. WebGPU EP for ONNX/browser cannot be exercised in this GPU-less headless Chrome (WASM fallback used and reported in the UI).
+
 ## Real-time WebGPU physics + RL engine — Milestone 2: Client WebGPU Arena & Coupled Physics Engine ✅
 
 The `SIMULATE` tab is now a live 3D physics sandbox (Three.js `WebGPURenderer` with automatic WebGL2 fallback) backed by a dedicated Web Worker running **MuJoCo WASM** at 240 Hz physics substeps / 60 Hz frames, coupled to AVR firmware and the electromechanical solver from Milestone 1.

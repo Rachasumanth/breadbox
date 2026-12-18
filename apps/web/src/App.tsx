@@ -42,7 +42,8 @@ import { SimArena } from './sim/render/SimArena';
 import { SimulateLayer } from './ui/sim/SimulateLayer';
 import { TelemetryPanel } from './ui/sim/TelemetryPanel';
 import type { CameraMode } from './sim/render/SimRenderer';
-import type { RlBackendBadge } from './ui/sim/RLStudio';
+import { useRlStudio, rlBackendBadge } from './ui/sim/useRlStudio';
+import { fetchRlArtifact, fetchRlArtifactText, rlArtifactUrl } from './ui/sim/rlApi';
 import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, type Tool } from './ui/CanvasOverlays';
 import { CodeView } from './ui/CodeView';
 import { ExportKit, type CadItemState, type ExportTab } from './ui/ExportKit';
@@ -142,6 +143,7 @@ export default function App() {
   // ── Simulation / telemetry state ──────────────────────────────────────────
   const [compileRes, setCompileRes] = useState<any>(null);
   const [simSubMode, setSimSubMode] = useState<'sandbox' | 'rl'>('sandbox');
+  const [policyCompile, setPolicyCompile] = useState<{ status: 'idle' | 'busy' | 'ok' | 'error'; message?: string; sizeBytes?: number; hexBase64?: string }>({ status: 'idle' });
   const [cameraMode, setCameraMode] = useState<CameraMode>('orbit');
   const [telemetryOpen, setTelemetryOpen] = useState(true);
   const [flashStatus, setFlashStatus] = useState<string | null>(null);
@@ -199,8 +201,9 @@ export default function App() {
 
   const roverTemplate = useMemo(() => templates.find((t) => t.id === 'tpl-obstacle-rover')?.doc ?? null, [templates]);
   const engine: 'local' | 'cloud' = mode === 'simulate' || agentBusy || !!busy ? 'cloud' : 'local';
-  // RL backend badge (Milestone 3/4 wires this to the live FastAPI RL service)
-  const rlBackend: RlBackendBadge = { connected: false, label: 'RL Backend: Offline', training: null };
+  // RL Studio controller: backend health, active job stream, reconnect + submit actions
+  const rl = useRlStudio();
+  const rlBackend = rlBackendBadge(rl);
 
   // ── Recent projects (with fault counts) ────────────────────────────────────
   const refreshRecent = async () => {
@@ -1154,6 +1157,26 @@ export default function App() {
           if (item.res.stepBase64) entries.push({ name: `stl/${base}_${item.kind}.step`, data: base64ToBytes(item.res.stepBase64) });
         }
       }
+      // Trained RL policy + quantized firmware (when a checkpoint job is active)
+      const rlJob = rl.activeJob;
+      const rlArts = rl.detail?.artifacts ?? [];
+      if (rlJob && rlArts.length > 0) {
+        for (const a of rlArts) {
+          try {
+            const buf = await fetchRlArtifact(rlJob.id, a.name);
+            entries.push({ name: `rl-policy/${a.name}`, data: new Uint8Array(buf) });
+          } catch {
+            /* skip unavailable artifact */
+          }
+        }
+        if (policyCompile.hexBase64) {
+          entries.push({ name: 'rl-policy/policy_firmware.hex', data: atob(policyCompile.hexBase64) });
+        }
+        entries.push({
+          name: 'rl-policy/README.txt',
+          data: `RL policy bundle — job ${rlJob.id} (${rlJob.name})\nTask: ${rlJob.task} · status: ${rlJob.status} · step: ${rlJob.step}\n\nFiles:\n- policy.onnx (browser preview via ONNX Runtime Web)\n- policy.json (observation/action spec)\n- policy_weights.h + breadbox_policy.h (int8 C++ inference for Arduino/ESP32)\n- policy_*.ino (flash-ready sketch reading HC-SR04 + driving the L298N)\n- firmware_bundle.zip (sketch + headers + policy + wiring/BOM)\n`,
+        });
+      }
       downloadZip(`${base}_export_kit.zip`, entries);
       toast('Complete kit downloaded (.zip).');
     } catch (e) {
@@ -1508,6 +1531,47 @@ export default function App() {
 
   const sceneDoc: ProjectDoc = sceneDocMaybe ?? doc;
 
+  const compilePolicyFirmware = async () => {
+    if (!doc) return;
+    const job = rl.activeJob;
+    const arts = rl.detail?.artifacts ?? [];
+    const ino = arts.find((a) => a.name.endsWith('.ino'));
+    if (!job || !ino) {
+      toast('No trained policy firmware sketch available yet.');
+      return;
+    }
+    setPolicyCompile({ status: 'busy', message: 'Compiling policy firmware with arduino-cli…' });
+    try {
+      const [weights, runner, sketch] = await Promise.all([
+        fetchRlArtifactText(job.id, 'policy_weights.h'),
+        fetchRlArtifactText(job.id, 'breadbox_policy.h'),
+        fetchRlArtifactText(job.id, ino.name),
+      ]);
+      const temp: ProjectDoc = {
+        ...doc,
+        firmware: { ...doc.firmware, entry: ino.name, files: { [ino.name]: sketch, 'policy_weights.h': weights, 'breadbox_policy.h': runner }, libraries: [] },
+      };
+      const res = await compile(temp);
+      if (res.success) {
+        setPolicyCompile({ status: 'ok', sizeBytes: res.sizeBytes, hexBase64: res.hexBase64, message: `Compiled ${ino.name} · ${res.sizeBytes ?? '?'} bytes` });
+        toast(`Policy firmware compiled (${res.sizeBytes ?? '?'} bytes).`);
+      } else {
+        const msg = res.diagnostics?.find((d: any) => d.severity === 'error')?.message ?? 'Compile failed';
+        setPolicyCompile({ status: 'error', message: msg });
+        toast('Policy firmware compile failed: ' + msg);
+      }
+    } catch (e) {
+      setPolicyCompile({ status: 'error', message: (e as Error).message });
+      toast('Policy firmware compile failed: ' + (e as Error).message);
+    }
+  };
+
+  const downloadPolicyCompiledHex = () => {
+    if (!doc || !policyCompile.hexBase64) return;
+    downloadText(`${slug(doc.meta.name)}_policy.hex`, atob(policyCompile.hexBase64), 'text/plain');
+    toast('Compiled policy firmware downloaded (.hex).');
+  };
+
   const exportProps = {
     doc,
     catalog,
@@ -1551,6 +1615,17 @@ export default function App() {
       setRightTab('agent');
       if (isMobile) setMobileTab('agent');
       runAutoFix();
+    },
+    policyKit: {
+      jobId: rl.activeJobId,
+      jobName: rl.activeJob?.name ?? null,
+      task: rl.activeJob?.task ?? null,
+      status: rl.activeJob?.status ?? null,
+      step: rl.activeJob?.step ?? null,
+      artifacts: (rl.detail?.artifacts ?? []).map((a) => ({ name: a.name, size: a.size, url: rlArtifactUrl(rl.activeJobId!, a.name) })),
+      compile: policyCompile,
+      onCompile: () => void compilePolicyFirmware(),
+      onDownloadCompiledHex: downloadPolicyCompiledHex,
     },
   };
 
@@ -1911,8 +1986,10 @@ export default function App() {
                 subMode={simSubMode}
                 onSubMode={setSimSubMode}
                 rlBackend={rlBackend}
+                rl={rl}
                 cameraMode={cameraMode}
                 onCameraMode={setCameraMode}
+                onToast={toast}
               />
               <TelemetryDrawer
                 open={telemetryOpen}

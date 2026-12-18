@@ -17,7 +17,19 @@ import {
   type AssemblyStep,
 } from './helpers';
 
-export type ExportTab = 'bom' | 'stl' | 'wiring' | 'flash';
+export type ExportTab = 'bom' | 'stl' | 'wiring' | 'flash' | 'policy';
+
+export interface PolicyKitInfo {
+  jobId: string | null;
+  jobName: string | null;
+  task: string | null;
+  status: string | null;
+  step: number | null;
+  artifacts: Array<{ name: string; size: number; url: string }>;
+  compile: { status: 'idle' | 'busy' | 'ok' | 'error'; message?: string; sizeBytes?: number; hexBase64?: string };
+  onCompile: () => void;
+  onDownloadCompiledHex: () => void;
+}
 
 export interface CadItemState {
   kind: 'enclosure' | 'plate';
@@ -31,6 +43,7 @@ const TABS: Array<{ id: ExportTab; label: string; short: string; icon: IconName 
   { id: 'stl', label: '2. 3D Print Files (STL)', short: 'STLs', icon: 'printer' },
   { id: 'wiring', label: '3. Step-by-Step Wiring', short: 'Wiring', icon: 'gitBranch' },
   { id: 'flash', label: '4. Flash Firmware', short: 'Flash', icon: 'zap' },
+  { id: 'policy', label: '5. RL Policy Firmware', short: 'Policy', icon: 'cpu' },
 ];
 
 function slug(name: string): string {
@@ -86,6 +99,7 @@ export function ExportKit({
   onCompleteStep,
   onToast,
   onOpenAiFix,
+  policyKit,
 }: {
   doc: ProjectDoc;
   catalog: Part[];
@@ -119,6 +133,7 @@ export function ExportKit({
   onCompleteStep: (i: number) => void;
   onToast: (msg: string) => void;
   onOpenAiFix: () => void;
+  policyKit?: PolicyKitInfo;
 }) {
   const isMobile = useIsMobile();
   const errors = verifyRes?.errors ?? 0;
@@ -746,6 +761,101 @@ export function ExportKit({
     </div>
   );
 
+  const renderPolicyPanel = () => {
+    const pk = policyKit;
+    const artifacts = pk?.artifacts ?? [];
+    const has = artifacts.length > 0;
+    return (
+      <div className="flash-grid">
+        <div className="flash-card">
+          <div className="export-section-head">
+            <div>
+              <h3>RL Policy Firmware</h3>
+              <p>Bundle the trained policy as a zero-dependency quantized int8 C++ header integrated into a flash-ready Arduino sketch, alongside the verified BOM, wiring guide and STLs.</p>
+            </div>
+          </div>
+          {!pk?.jobId || !has ? (
+            <div className="safety-banner is-soft">
+              <Icon name="info" size={15} />
+              No trained policy yet. Open SIMULATE → RL Studio, launch a detached training run, then return here to compile and bundle the policy firmware.
+            </div>
+          ) : (
+            <>
+              <div className="flash-board-badge">
+                <Icon name="cpu" size={15} /> {pk.jobName} <span className="mono">· {pk.task} · {pk.status} · step {pk.step ?? 0}</span>
+              </div>
+              <div className="policy-artifact-list">
+                {artifacts.map((a) => (
+                  <a key={a.name} className="policy-artifact" href={a.url} download={a.name}>
+                    <Icon name="download" size={13} />
+                    <span>{a.name}</span>
+                    <em className="mono">{a.size < 1024 ? `${a.size} B` : `${(a.size / 1024).toFixed(1)} KB`}</em>
+                  </a>
+                ))}
+              </div>
+              <div className="flash-actions">
+                <button type="button" className="btn btn-primary full-btn" onClick={pk.onCompile} disabled={pk.compile.status === 'busy'}>
+                  {pk.compile.status === 'busy' ? <Spinner small /> : <Icon name="check" size={15} />}
+                  {pk.compile.status === 'busy' ? 'Compiling policy firmware…' : 'Verify & Compile Policy Firmware (arduino-cli)'}
+                </button>
+                <div className="flash-secondary">
+                  <button type="button" className="btn btn-outline" onClick={pk.onDownloadCompiledHex} disabled={!pk.compile.hexBase64}>
+                    <Icon name="download" size={14} /> Download Compiled .hex
+                  </button>
+                  <a className="btn btn-outline" href={artifacts.find((a) => a.name === 'firmware_bundle.zip')?.url ?? '#'} download="firmware_bundle.zip">
+                    <Icon name="download" size={14} /> Download firmware_bundle.zip
+                  </a>
+                </div>
+              </div>
+              <div className="safety-banner is-soft">
+                <Icon name="info" size={15} />
+                The bundle contains the policy-driven .ino, <code>policy_weights.h</code> (int8 weights), <code>breadbox_policy.h</code> (inference runner), <code>policy.onnx</code>, <code>policy.json</code> and wiring/BOM notes. “Download Complete Kit” also includes these files under <code>rl-policy/</code>.
+              </div>
+            </>
+          )}
+        </div>
+        <div className="flash-status-card">
+          <div className="flash-status-head">
+            <b>Policy Firmware Build Log</b>
+            <span className={`pill ${pk?.compile.status === 'ok' ? 'is-ok' : pk?.compile.status === 'error' ? 'is-bad' : ''}`}>
+              {pk?.compile.status === 'ok' ? 'compiled' : pk?.compile.status === 'error' ? 'failed' : pk?.compile.status === 'busy' ? 'compiling' : 'not compiled'}
+            </span>
+          </div>
+          <div className="flash-log mono">
+            {pk?.compile.status === 'idle' && <div className="dim">$ Click “Verify &amp; Compile Policy Firmware” to build the generated sketch with arduino-cli</div>}
+            {pk?.compile.status === 'busy' && <div className="dim">[arduino-cli] compiling policy sketch + policy headers…</div>}
+            {pk?.compile.status === 'ok' && <div className="ok">[Success] {pk.compile.message}</div>}
+            {pk?.compile.status === 'error' && <div className="err">[Error] {pk.compile.message}</div>}
+            {pk?.compile.hexBase64 && <div className="dim">[Ready] {pk.compile.message} — flashable .hex available above.</div>}
+            {pk?.compile.status === 'idle' && pk?.jobId && (
+              <div className="dim">
+                Policy: {pk.jobName} · step {pk.step ?? 0} · {artifacts.length} artifacts ready
+              </div>
+            )}
+          </div>
+          <div className="flash-artifact-list">
+            <div>
+              <span>Policy format</span>
+              <b className="mono">int8 quantized MLP · float32 activations</b>
+            </div>
+            <div>
+              <span>Browser runtime</span>
+              <b className="mono">ONNX Runtime Web (WebGPU → WASM)</b>
+            </div>
+            <div>
+              <span>MCU runtime</span>
+              <b className="mono">zero-dependency C header (Arduino Uno / ESP32)</b>
+            </div>
+            <div>
+              <span>RL backend</span>
+              <b className="mono">FastAPI + MuJoCo + Stable-Baselines3 PPO</b>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className={`modal-backdrop export-backdrop ${isMobile ? 'is-mobile' : ''}`} onClick={onClose}>
       <div className={`export-modal ${isMobile ? 'is-mobile' : ''}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Export kit">
@@ -845,6 +955,7 @@ export function ExportKit({
           {tab === 'stl' && renderStlGallery()}
           {tab === 'wiring' && (isMobile ? renderWiringMobile() : renderWiringDesktop())}
           {tab === 'flash' && renderFlashPanel()}
+          {tab === 'policy' && renderPolicyPanel()}
         </div>
 
         {!isMobile && tab !== 'wiring' && (
