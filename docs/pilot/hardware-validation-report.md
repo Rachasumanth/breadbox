@@ -1,8 +1,8 @@
 # Breadbox — Hardware Validation & Pilot Bench Report
 
-Generated: 2026-12-18T08:43:35.453Z by `npm run pilot:validate`
+Generated: 2026-12-18T08:56:27.488Z by `npm run pilot:validate`
 
-Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 QEMU worker: ✖ not installed in this environment
+Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 (QEMU qemu-system-xtensa): ✔ available
 
 ## Summary
 
@@ -15,11 +15,12 @@ Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 QEMU worker: ✖ no
 | Smart Dustbin | arduino-uno-r3 | 0 err / 0 warn | 16968 B (hex) | 2/2 | PASS |
 | Pico Blink + Button + Buzzer | raspberry-pi-pico | 0 err / 0 warn | 54520 B (bin) | 2/2 | PASS |
 | ESP32 Wi-Fi Weather Station | esp32-devkit-v1 | 0 err / 0 warn | 751785 B (bin) | 2/2 | PASS |
+| ESP32 Blink + Button + Buzzer | esp32-devkit-v1 | 0 err / 0 warn | 263801 B (bin) | 2/2 | PASS |
 
 ## Line-Following Robot (`line-follower`)
 
 - Board: `arduino-uno-r3` · deterministic checks: 0 errors / 0 warnings
-- Compile: success, 2578 bytes, hex, 611 ms
+- Compile: success, 2578 bytes, hex, 633 ms
 
 | Observable | Simulated prediction | Check on the physical kit | Pass |
 |---|---|---|---|
@@ -33,7 +34,7 @@ Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 QEMU worker: ✖ no
 ## Obstacle-Avoiding Rover (`obstacle-rover`)
 
 - Board: `arduino-uno-r3` · deterministic checks: 0 errors / 0 warnings
-- Compile: success, 5080 bytes, hex, 718 ms
+- Compile: success, 5080 bytes, hex, 720 ms
 
 | Observable | Simulated prediction | Check on the physical kit | Pass |
 |---|---|---|---|
@@ -44,7 +45,7 @@ Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 QEMU worker: ✖ no
 ## Weather Station (`weather-station`)
 
 - Board: `arduino-uno-r3` · deterministic checks: 0 errors / 0 warnings
-- Compile: success, 18184 bytes, hex, 1471 ms
+- Compile: success, 18184 bytes, hex, 1384 ms
 
 | Observable | Simulated prediction | Check on the physical kit | Pass |
 |---|---|---|---|
@@ -56,7 +57,7 @@ Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 QEMU worker: ✖ no
 ## Smart Plant Waterer (`plant-waterer`)
 
 - Board: `arduino-uno-r3` · deterministic checks: 0 errors / 0 warnings
-- Compile: success, 4534 bytes, hex, 810 ms
+- Compile: success, 4534 bytes, hex, 776 ms
 
 | Observable | Simulated prediction | Check on the physical kit | Pass |
 |---|---|---|---|
@@ -67,7 +68,7 @@ Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 QEMU worker: ✖ no
 ## Smart Dustbin (`smart-dustbin`)
 
 - Board: `arduino-uno-r3` · deterministic checks: 0 errors / 0 warnings
-- Compile: success, 16968 bytes, hex, 1305 ms
+- Compile: success, 16968 bytes, hex, 1404 ms
 
 | Observable | Simulated prediction | Check on the physical kit | Pass |
 |---|---|---|---|
@@ -77,7 +78,7 @@ Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 QEMU worker: ✖ no
 ## Pico Blink + Button + Buzzer (`pico-blink-button`)
 
 - Board: `raspberry-pi-pico` · deterministic checks: 0 errors / 0 warnings
-- Compile: success, 54520 bytes, bin, 1679 ms
+- Compile: success, 54520 bytes, bin, 1643 ms
 
 | Observable | Simulated prediction | Check on the physical kit | Pass |
 |---|---|---|---|
@@ -88,14 +89,26 @@ pressed"; LED 1; buzzer on=true | Hold button: LED stays on, buzzer sounds, seri
 ## ESP32 Wi-Fi Weather Station (`esp32-weather-station`)
 
 - Board: `esp32-devkit-v1` · deterministic checks: 0 errors / 0 warnings
-- Compile: success, 751785 bytes, bin, 12707 ms
+- Compile: success, 751785 bytes, bin, 12904 ms
 
 | Observable | Simulated prediction | Check on the physical kit | Pass |
 |---|---|---|---|
 | ESP32 firmware compile (.bin) | ok, 751785 bytes | Flash with esptool / Arduino IDE; serial monitor at 115200 baud shows "ESP32 weather station ready" (or "WiFi offline - continuing" without the AP). | ✅ |
-| Wi-Fi + DHT22 + OLED behaviour | not simulated — qemu-system-xtensa not installed in this environment | Join "Breadbox-Lab" AP (password breadbox123); OLED shows Temp/Hum; serial prints WiFi connected + readings. | ✅ |
+| Wi-Fi + DHT22 + OLED behaviour | not simulated — the emulated ESP32 has no Wi-Fi/BT radio (use esp32-blink-button for QEMU simulation) | Join "Breadbox-Lab" AP (password breadbox123); OLED shows Temp/Hum; serial prints WiFi connected + readings. | ✅ |
 
-> ESP32 ERC + power (422 mA Wi-Fi burst on the 3.3 V rail) pass; runtime emulation requires the QEMU worker.
+> ESP32 ERC + power (422 mA Wi-Fi burst on the 3.3 V rail) pass. Firmware compiles to a .bin; Wi-Fi radio behaviour must be verified on a physical ESP32.
+
+## ESP32 Blink + Button + Buzzer (`esp32-blink-button`)
+
+- Board: `esp32-devkit-v1` · deterministic checks: 0 errors / 0 warnings
+- Compile: success, 263801 bytes, bin, 3315 ms
+
+| Observable | Simulated prediction | Check on the physical kit | Pass |
+|---|---|---|---|
+| ESP32 boot banner over UART0 (QEMU) | ESP32 ready | Open Serial Monitor at 115200 baud after reset — "ESP32 ready" appears. | ✅ |
+| ESP32 main loop executes (LED/buzzer loop) | 13 loop lines captured (no crash) | LED blinks every 500 ms; pressing the button (GPIO16) lights LED, sounds buzzer and prints "pressed". | ✅ |
+
+> ESP32 QEMU runs the real compiled binary over UART0; GPIO peripherals are not bridged, so external LED/buzzer/button behavior is checked on the physical kit.
 
 ## Pilot #2 sim-vs-real recording sheet
 

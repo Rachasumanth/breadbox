@@ -7,6 +7,7 @@ import {
   SMART_DUSTBIN_SKETCH,
   ESP32_WEATHER_STATION_SKETCH,
   PICO_BLINK_BUTTON_SKETCH,
+  ESP32_BLINK_BUTTON_SKETCH,
 } from './firmware.js';
 
 export * from './build.js';
@@ -231,6 +232,31 @@ export const TEMPLATE_SPECS: TemplateSpec[] = [
     firmware: {
       entry: 'pico_blink_button.ino',
       files: { 'pico_blink_button.ino': PICO_BLINK_BUTTON_SKETCH },
+      libraries: [],
+    },
+  },
+  {
+    id: 'esp32-blink-button',
+    name: 'ESP32 Blink + Button + Buzzer',
+    description: 'ESP32 DevKit V1 (3.3 V logic): status LED with resistor on GPIO18, push button on GPIO16 and buzzer on GPIO19. No Wi-Fi — runs in the ESP32 QEMU runtime.',
+    boardPartId: 'esp32-devkit-v1',
+    components: [
+      { id: 'esp32', partId: 'esp32-devkit-v1', label: 'ESP32 DevKit', position: [0, 0, 0] },
+      { id: 'led', partId: 'led-5mm', label: 'Status LED', position: [-50, -35, 0] },
+      { id: 'resistor', partId: 'resistor-220', label: 'LED Resistor', position: [-50, -20, 0] },
+      { id: 'button', partId: 'push-button', label: 'Push Button', position: [50, -35, 0] },
+      { id: 'buzzer', partId: 'piezo-buzzer', label: 'Buzzer', position: [50, -10, 0] },
+    ],
+    nets: [
+      { id: 'gnd', kind: 'ground', pins: ['esp32.GND1', 'esp32.GND2', 'led.K', 'button.B', 'buzzer.MINUS'] },
+      { id: 'led-sig', kind: 'signal', pins: ['esp32.GPIO18', 'resistor.1'] },
+      { id: 'led-a', kind: 'signal', pins: ['resistor.2', 'led.A'] },
+      { id: 'button-sig', kind: 'signal', pins: ['esp32.GPIO16', 'button.A'] },
+      { id: 'buzzer-sig', kind: 'signal', pins: ['esp32.GPIO19', 'buzzer.PLUS'] },
+    ],
+    firmware: {
+      entry: 'esp32_blink_button.ino',
+      files: { 'esp32_blink_button.ino': ESP32_BLINK_BUTTON_SKETCH },
       libraries: [],
     },
   },

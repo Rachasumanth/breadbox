@@ -50,14 +50,11 @@ describe('ESP32 support (M2)', () => {
     expect(args.join(' ')).toContain('/tmp/esp32.bin');
     const status = detectQemu('definitely-not-a-real-qemu-binary');
     expect(status.available).toBe(false);
-    expect(() => new Esp32QemuRuntime({ firmwareBin: '/tmp/x.bin' })).toThrow();
-    // When QEMU is not installed, constructing the runtime throws a typed error with guidance.
-    if (!detectQemu().available) {
-      try {
-        new Esp32QemuRuntime({ firmwareBin: '/tmp/x.bin' });
-      } catch (e) {
-        expect(e).toBeInstanceOf(Esp32QemuUnavailableError);
-      }
+    // A missing QEMU binary produces a typed, actionable error
+    expect(() => new Esp32QemuRuntime({ firmwareBin: '/tmp/x.bin', qemuBin: 'definitely-not-a-real-qemu-binary' })).toThrow(Esp32QemuUnavailableError);
+    // With a real QEMU binary installed the runtime can be constructed (the full boot test lives in esp32-qemu.test.ts)
+    if (detectQemu().available) {
+      expect(() => new Esp32QemuRuntime({ firmwareBin: '/tmp/x.bin' })).not.toThrow();
     }
   });
 });

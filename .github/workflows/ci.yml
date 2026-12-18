@@ -60,7 +60,26 @@ jobs:
       - run: arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
       - run: arduino-cli core install esp32:esp32 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
       - run: arduino-cli lib install "Adafruit GFX Library" "Adafruit SSD1306" "DHT sensor library"
-      - run: npx vitest run packages/sim/src/esp32.test.ts
+      - name: Install Espressif QEMU (qemu-system-xtensa)
+        run: |
+          mkdir -p "$HOME/.local/opt/esp-qemu"
+          curl -sSL -o /tmp/qemu-xtensa.tar.xz "https://github.com/espressif/qemu/releases/download/esp-develop-9.2.2-20261109/qemu-xtensa-softmmu-esp_develop_9.2.2_20261109-x86_64-linux-gnu.tar.xz"
+          tar -xJf /tmp/qemu-xtensa.tar.xz -C "$HOME/.local/opt/esp-qemu"
+      - run: npx vitest run packages/sim/src/esp32.test.ts packages/sim/src/esp32-qemu.test.ts
+
+  cosim:
+    name: T3 co-simulation (ngspice + MuJoCo)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: npm ci
+      - run: sudo apt-get update && sudo apt-get install -y ngspice
+      - run: pip install mujoco
+      - run: npx vitest run packages/physics
 
   cad:
     name: Parametric CAD + DFM (build123d)

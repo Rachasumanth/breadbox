@@ -341,3 +341,34 @@ void loop() {
   }
 }
 `;
+
+export const ESP32_BLINK_BUTTON_SKETCH = `// Breadbox template: ESP32 blink + button + buzzer (no Wi-Fi, QEMU-simulatable)
+const uint8_t LED_PIN = 18;
+const uint8_t BUTTON_PIN = 16;
+const uint8_t BUZZER_PIN = 19;
+
+void setup() {
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  Serial.begin(115200);
+  Serial.println("ESP32 ready");
+}
+
+void loop() {
+  bool pressed = digitalRead(BUTTON_PIN) == LOW;
+  if (pressed) {
+    digitalWrite(LED_PIN, HIGH);
+    digitalWrite(BUZZER_PIN, HIGH);
+    Serial.println("pressed");
+    delay(100);
+  } else {
+    digitalWrite(BUZZER_PIN, LOW);
+    digitalWrite(LED_PIN, HIGH);
+    delay(250);
+    digitalWrite(LED_PIN, LOW);
+    delay(250);
+    Serial.println("tick");
+  }
+}
+`;

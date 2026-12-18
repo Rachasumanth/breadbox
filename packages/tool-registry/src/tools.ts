@@ -1,6 +1,6 @@
 import type { Diagnostic, Net, PinRef, ProjectDoc } from '@breadbox/schema';
 import { verifyProject, simulatePowerBudget, buildNetlist, pinKey } from '@breadbox/verifiers';
-import { compileFirmware, detectQemu } from '@breadbox/sim';
+import { compileFirmware, detectQemu, mergeEsp32FlashImage, Esp32QemuRuntime } from '@breadbox/sim';
 import { AvrSimulator } from '@breadbox/sim/runtime';
 import { Rp2040Simulator } from '@breadbox/sim';
 import { compactDiagnostic, type ToolContext, type ToolDefinition, type ToolResult } from './types.js';
@@ -568,19 +568,67 @@ const runSimulationTool: ToolDefinition = {
       };
     }
     if (!compiled.hexBase64) {
-      // ESP32 (binary) firmware compiles, but emulation needs the QEMU worker.
+      // ESP32 (binary) firmware: run real firmware under Espressif QEMU (qemu-system-xtensa).
       const qemu = detectQemu();
+      if (!qemu.available) {
+        return {
+          ok: false,
+          error: `Firmware compiled (${compiled.sizeBytes ?? '?'} bytes, ${compiled.artifactFormat ?? 'bin'}) but ESP32 emulation requires the QEMU worker (qemu-system-xtensa not installed).`,
+          data: { compiled: true, sizeBytes: compiled.sizeBytes, artifactFormat: compiled.artifactFormat, qemu },
+        };
+      }
+      if (compiled.binBase64 && compiled.esp32BootloaderBase64 && compiled.esp32PartitionsBase64) {
+        const flashImage = mergeEsp32FlashImage({
+          bootloader: new Uint8Array(Buffer.from(compiled.esp32BootloaderBase64, 'base64')),
+          partitions: new Uint8Array(Buffer.from(compiled.esp32PartitionsBase64, 'base64')),
+          ...(compiled.esp32BootApp0Base64 ? { bootApp0: new Uint8Array(Buffer.from(compiled.esp32BootApp0Base64, 'base64')) } : {}),
+          app: new Uint8Array(Buffer.from(compiled.binBase64, 'base64')),
+        });
+        const rt = new Esp32QemuRuntime({ flashImage, qemuBin: qemu.binary });
+        try {
+          rt.start();
+          const booted = await rt.waitForSerial(/ESP32 ready|ESP32 weather station ready|WiFi offline/, 12000);
+          const early = rt.readSerial();
+          if (early.includes('Guru Meditation Error')) {
+            return {
+              ok: false,
+              error:
+                'ESP32 firmware crashed under QEMU (the emulated ESP32 has no Wi-Fi/BT radio; use a no-Wi-Fi sketch such as esp32-blink-button for simulation).',
+              data: { runtime: 'esp32-qemu', crashed: true, serial: early.slice(-900) },
+            };
+          }
+          const waitMs = Math.min(1800, Math.max(500, Number(args?.durationMs ?? 900)));
+          await rt.runFor(waitMs);
+          const serial = rt.readSerial();
+          if (!booted) {
+            return {
+              ok: false,
+              error: 'ESP32 firmware did not reach its boot banner within 12 s under QEMU.',
+              data: { runtime: 'esp32-qemu', serial: serial.slice(-1200), qemu },
+            };
+          }
+          return {
+            ok: true,
+            data: {
+              runtime: 'esp32-qemu',
+              timeMs: Math.round(rt.elapsedMs()),
+              serial: serial.slice(-1600),
+              leds: {},
+              buzzers: {},
+              servos: {},
+              motors: {},
+              displays: {},
+              note: 'ESP32 QEMU runs the real firmware binary and captures UART0 serial; external GPIO peripherals are not bridged to virtual devices.',
+            },
+          };
+        } finally {
+          rt.close();
+        }
+      }
       return {
         ok: false,
-        error: qemu.available
-          ? 'ESP32 QEMU worker is present but the peripheral bridge is not wired in this build.'
-          : `Firmware compiled (${compiled.sizeBytes ?? '?'} bytes, ${compiled.artifactFormat ?? 'bin'}) but ESP32 emulation requires the QEMU worker (qemu-system-xtensa not installed).`,
-        data: {
-          compiled: true,
-          sizeBytes: compiled.sizeBytes,
-          artifactFormat: compiled.artifactFormat,
-          qemu,
-        },
+        error: 'ESP32 firmware compiled but the bootloader/partition images needed for QEMU are missing.',
+        data: { compiled: true, sizeBytes: compiled.sizeBytes, artifactFormat: compiled.artifactFormat, qemu },
       };
     }
     const hex = Buffer.from(compiled.hexBase64, 'base64').toString('utf8');

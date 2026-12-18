@@ -9,7 +9,7 @@ Drag Arduino modules onto a 3D workbench, wire pins, catch electrical/power/mech
 
 ## Quick start
 
-Requirements: Node 24+; `arduino-cli` with the `arduino:avr` core and libraries (`Servo`, `Adafruit GFX Library`, `Adafruit SSD1306`, `DHT sensor library`, `LiquidCrystal I2C`); optional `esp32:esp32` core for ESP32 builds and `rp2040:rp2040` (arduino-pico) for Pico builds; Python 3 with `build123d`, `trimesh`, `numpy` for the CAD/DFM worker.
+Requirements: Node 24+; `arduino-cli` with the `arduino:avr` core and libraries (`Servo`, `Adafruit GFX Library`, `Adafruit SSD1306`, `DHT sensor library`, `LiquidCrystal I2C`); `esp32:esp32` core for ESP32 builds; `rp2040:rp2040` (arduino-pico) for Pico builds; Python 3 with `build123d`, `trimesh`, `numpy` (CAD/DFM) and `mujoco` (T3 co-simulation); `ngspice` binary (`BREADBOX_NGSPICE_BIN` or `~/.local/opt/ngspice/bin/ngspice` or PATH); Espressif QEMU `qemu-system-xtensa` (`BREADBOX_QEMU_BIN` or `~/.local/opt/esp-qemu/qemu/bin/qemu-system-xtensa` or PATH) for ESP32 simulation.
 
 ```bash
 cp .env.example .env        # then set FIREWORKS_API_KEY (and FIREWORKS_PROJECT_ID)
@@ -45,12 +45,13 @@ The AI backend uses Fireworks' OpenAI-compatible `/chat/completions` endpoint wi
 | Area | Status | Evidence |
 |---|---|---|
 | Component catalog ("digital DNA") | **29 parts** including ESP32 DevKit V1 and Raspberry Pi Pico (RP2040) with board rules | `npm run catalog:validate` → `catalog ok: 29 parts` |
-| Deterministic verifiers (T0 ERC + mechanical + T2 power) | **20+ ERC rules** (AVR + ESP32 strapping/input-only/flash/ADC2+Wi-Fi/5V-on-3.3V, UART/PWM/ADC/I2C/GPIO overload/missing ground/voltage/VIN/collisions) + algebraic DC power-rail solver (5 V and 3.3 V boards) + deterministic one-click fixes | `npm run bench` → **53 cases, 41/41 faults caught (100%), 0/12 controls flagged** |
+| Deterministic verifiers (T0 ERC + mechanical + T2 power) | **20+ ERC rules** (AVR + ESP32 strapping/input-only/flash/ADC2+Wi-Fi/5V-on-3.3V, UART/PWM/ADC/I2C/GPIO overload/missing ground/voltage/VIN/collisions) + algebraic DC power-rail solver (5 V and 3.3 V boards) + deterministic one-click fixes | `npm run bench` → **54 cases, 41/41 faults caught (100%), 0/13 controls flagged** |
 | Real firmware compile | `arduino-cli` with `arduino:avr` core; structured compile diagnostics | `compile: true 18184 bytes` in ~1.5 s (cached in memory) |
 | Instruction-accurate simulation (T1) | `avr8js` CPU + timers + USART + GPIO + TWI + ADC; device models for LED, button, buzzer, SSD1306 OLED (I2C framebuffer), 16×2 LCD (PCF8574 I2C), HC-SR04, servo, TT motor via L298N/TB6612, relay/pump, analog sensors | `packages/sim/src/sim.test.ts` — 6 tests, all 5 AVR projects compile & simulate |
 | RP2040 in-browser emulation (M2 fallback) | `rp2040js` + vendored open-source bootrom; arduino-pico compile → `.bin`/`.uf2`; USB CDC + UART0 serial, GPIO/PWM/LED/buzzer/button/motor models, UF2 download | `packages/sim/src/rp2040.test.ts` — 5 tests: LED blink, button → `pressed` + buzzer, generic input injection; API `/simulate` returns `runtime: "rp2040"` |
-| T3 coupled power physics | Motor current from real PWM duty/stall → battery Rint sag → regulator dropout → bulk-cap RC smoothing → **brownout reset restarts firmware** | `packages/sim/src/t3.test.ts` — 3 tests (2S pack stable, 9V PP3 sags, weak pack browns out) |
-| ESP32 (M2) | ESP32 DevKit V1 catalog part + board rules, ESP32-specific ERC, 3.3 V power rail (`wifi_burst`), real `esp32:esp32` compile → `.bin`, QEMU worker adapter | `packages/sim/src/esp32.test.ts` — 4 tests; QEMU binary not installed in this env |
+| T3 co-simulation (ngspice + MuJoCo) | ngspice 47 SPICE transient (battery Rint, driver drop, motor R/L/back-EMF, bulk cap, base load) coupled to a MuJoCo articulated 2-wheel rover (torque = kt·I(t)); API `POST /cosim` | `packages/physics` tests (4): 2S pack 0.70→1.72 A / 8.30→8.14 V, rover 0.78 m; 9V PP3 deeper sag; blocked wheels stop; matches analytic solver within 2% |
+| T3 coupled power physics (AVR in-browser) | Motor current from real PWM duty/stall → battery Rint sag → regulator dropout → bulk-cap RC smoothing → **brownout reset restarts firmware** | `packages/sim/src/t3.test.ts` — 3 tests (2S pack stable, 9V PP3 sags, weak pack browns out) |
+| ESP32 (M2) | ESP32 DevKit V1 catalog part + board rules, ESP32-specific ERC, 3.3 V power rail (`wifi_burst`), real `esp32:esp32` compile → `.bin`, **working QEMU runtime** (`qemu-system-xtensa`, flash image merge, UART0 serial) + `esp32-blink-button` template | `packages/sim/src/esp32.test.ts` (4) + `esp32-qemu.test.ts` (4): boots real firmware, captures `ESP32 ready` + loop output; Wi-Fi radio not emulated |
 | Parametric CAD + DFM (M2) | build123d exact B-rep: mounting plate (mount-frame holes) and enclosure + lid (screw bosses, USB cutout) → STL + STEP; trimesh DFM (watertight, volume, overhang %, wall thickness, clearance, interference) | `packages/cad` tests (4) + `services/cad/generate.py`; CAD tab with 3D STL preview |
 | Regional sourcing (M2) | Robocraze (Shopify) + Zbotic (WooCommerce) adapters, token matching, snapshot overlay, graceful 429/403 fallback; BOM shows pricing source + sync button | `packages/sourcing` tests (6); live endpoints rate-limited/blocked from this network |
 | Sharing, classroom & comments (M2) | Read-only `/share/<token>` workbench, share modal, teacher classroom overview (assignments + checks + comments), comments API/UI | API + UI tested via HTTP; read-only route |
@@ -132,7 +133,7 @@ breadbox/
 
 ### API endpoints
 
-`GET /health` · `GET /catalog` · `GET /templates` · `GET/POST /projects` · `GET/PUT/DELETE /projects/:id` · `POST /verify` · `POST /power` · `POST /compile` · `POST /simulate` (inputs + stalls) · `POST /bom` · `POST /fix` · `POST /agent` · `GET /proposals/:id` · `POST /proposals/:id/accept|reject` · `POST /artifacts/guide` · `POST /cad/generate` · `GET /sourcing/status` · `POST /sourcing/sync` · `POST /projects/:id/share` · `GET /share/:token` · `GET/POST /projects/:id/comments` · `GET /classroom/overview` · `WS /collab/:projectId`
+`GET /health` · `GET /catalog` · `GET /templates` · `GET/POST /projects` · `GET/PUT/DELETE /projects/:id` · `POST /verify` · `POST /power` · `POST /compile` · `POST /simulate` (inputs + stalls) · `POST /bom` · `POST /fix` · `POST /cosim` · `POST /agent` · `GET /proposals/:id` · `POST /proposals/:id/accept|reject` · `POST /artifacts/guide` · `POST /cad/generate` · `GET /sourcing/status` · `POST /sourcing/sync` · `POST /projects/:id/share` · `GET /share/:token` · `GET/POST /projects/:id/comments` · `GET /classroom/overview` · `WS /collab/:projectId`
 
 ---
 
@@ -156,7 +157,7 @@ ProjectDoc (Zod) ──► Netlist ──► Verifiers (ERC, power, collision) �
 
 ## Known limitations
 
-- **ESP32 emulation** needs `qemu-system-xtensa` (cloud QEMU worker). ESP32 compile, ERC and power checks work without it; `/simulate` returns a structured "compiled, QEMU unavailable" response. **RP2040 (Pico) emulation works fully in-browser** via rp2040js.
+- **ESP32 emulation** uses Espressif QEMU (`qemu-system-xtensa`) and runs real firmware over UART0 (Wi-Fi/BT radio is not emulated, so the Wi-Fi weather-station sketch compiles/passes checks but crashes in QEMU; use the no-Wi-Fi `esp32-blink-button` template for simulation; GPIO peripherals are not bridged). **RP2040 (Pico) emulation works fully in-browser** via rp2040js; AVR is instruction-accurate with full device models.
 - **Live vendor price sync** is blocked/rate-limited from this network (Robocraze 429, Zbotic 403); adapters are fixture-tested and fall back to curated INR prices.
 - **Physical hardware steps** (WebSerial flashing, HIL from a real board) are covered by protocol-level tests (STK500 mock bootloader, telemetry from emulated UART) but not on physical boards in this environment.
 - **Student pilots** are prepared (`docs/pilot/`) but not executed here.

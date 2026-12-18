@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, homedir } from 'node:os';
 import { join, basename } from 'node:path';
 import type { Diagnostic } from '@breadbox/schema';
 
@@ -27,12 +27,27 @@ export interface CompileResult {
   binBase64?: string;
   /** RP2040 UF2 drag-and-drop image (base64). Present for RP2040 boards. */
   uf2Base64?: string;
+  /** ESP32 flash image parts (base64) used to build the QEMU flash image. */
+  esp32BootloaderBase64?: string;
+  esp32PartitionsBase64?: string;
+  esp32BootApp0Base64?: string;
   artifactFormat?: 'hex' | 'bin' | 'uf2';
   sizeBytes?: number;
   diagnostics: Diagnostic[];
   stderr: string;
   cached: boolean;
   durationMs: number;
+}
+
+
+function findEsp32BootApp0(): string | undefined {
+  const base = join(homedir(), '.arduino15', 'packages', 'esp32', 'hardware', 'esp32');
+  if (!existsSync(base)) return undefined;
+  for (const version of readdirSync(base)) {
+    const candidate = join(base, version, 'tools', 'partitions', 'boot_app0.bin');
+    if (existsSync(candidate)) return candidate;
+  }
+  return undefined;
 }
 
 const cache = new Map<string, CompileResult>();
@@ -150,6 +165,9 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     let hexBase64: string | undefined;
     let binBase64: string | undefined;
     let uf2Base64: string | undefined;
+    let esp32BootloaderBase64: string | undefined;
+    let esp32PartitionsBase64: string | undefined;
+    let esp32BootApp0Base64: string | undefined;
     let artifactFormat: 'hex' | 'bin' | 'uf2' | undefined;
     let sizeBytes: number | undefined;
     if (res.status === 0) {
@@ -166,6 +184,13 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
         artifactFormat = 'bin';
         const uf2File = files.find((f) => f.endsWith('.ino.uf2'));
         if (uf2File) uf2Base64 = readFileSync(join(outDir, uf2File)).toString('base64');
+        // ESP32: also return bootloader / partition table / boot_app0 for the QEMU flash image
+        const bootFile = files.find((f) => f.endsWith('.ino.bootloader.bin'));
+        const partFile = files.find((f) => f.endsWith('.ino.partitions.bin'));
+        if (bootFile) esp32BootloaderBase64 = readFileSync(join(outDir, bootFile)).toString('base64');
+        if (partFile) esp32PartitionsBase64 = readFileSync(join(outDir, partFile)).toString('base64');
+        const bootApp0 = findEsp32BootApp0();
+        if (bootApp0) esp32BootApp0Base64 = readFileSync(bootApp0).toString('base64');
       } else {
         diagnostics.push({
           code: 'FW_NO_OUTPUT',
@@ -193,6 +218,9 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
       hexBase64,
       binBase64,
       uf2Base64,
+      esp32BootloaderBase64,
+      esp32PartitionsBase64,
+      esp32BootApp0Base64,
       artifactFormat,
       sizeBytes,
       diagnostics,

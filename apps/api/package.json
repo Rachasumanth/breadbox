@@ -22,7 +22,8 @@
     "@fastify/cors": "^10.0.0",
     "@fastify/static": "^11.0.0",
     "fastify": "^5.0.0",
-    "ws": "^8.18.0"
+    "ws": "^8.18.0",
+    "@breadbox/physics": "*"
   },
   "devDependencies": {
     "@types/ws": "^8.18.2"

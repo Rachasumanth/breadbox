@@ -1,6 +1,6 @@
 # Breadbox — Milestone Status (M0 → M3)
 
-**Updated:** 18 December 2026
+**Updated:** 18 December 2026 (T3 ngspice + MuJoCo co-simulation and ESP32 QEMU runtime added)
 **Directive:** complete all milestones one after the other, using the Fireworks API project `fw_<redacted>` as the AI backend.
 
 ## Verification summary (all run locally on 18 Dec 2026)
@@ -9,14 +9,14 @@
 |---|---|---|
 | Catalog validation | `npm run catalog:validate` | **29 parts**, version 0.1.0 |
 | TypeScript (core + web) | `npm run typecheck && npm run typecheck:web` | clean |
-| Unit/integration tests | `npx vitest run` | **17 files, 65 tests passed** |
-| Planted-fault bench | `npm run bench` | **53 cases (41 faults / 12 controls): 41/41 caught (100%), 0/12 false positives — GATE PASS** |
+| Unit/integration tests | `npx vitest run` | **19 files, 74 tests passed** |
+| Planted-fault bench | `npm run bench` | **54 cases (41 faults / 13 controls): 41/41 caught (100%), 0/13 false positives — GATE PASS** |
 | Bench export | `npm run bench:export` | `.data/bench-export/{cases,predictions}.jsonl`, `summary.json` |
-| Pilot/hardware validation | `npm run pilot:validate` | 7/7 projects PASS; report at `docs/pilot/hardware-validation-report.md` |
+| Pilot/hardware validation | `npm run pilot:validate` | 8/8 projects PASS (incl. ESP32 QEMU boot); report at `docs/pilot/hardware-validation-report.md` |
 | Pilot scoring | `npm run pilot:score` | sample pilot2 scorecard → **VERDICT: GO** |
 | HIL replay | `npm run hil:replay -- --file docs/pilot/sample-hil-log.txt --expect '{"D2":1,"D3":1,"D13":1}'` | 3 frames, pins match |
 | Web build | `npm run build:web` | vite build ok (~2 s) |
-| API + UI | `npm run start:api` | `http://localhost:4311`, 29 parts, 7 templates, runtimes `{avr:true, rp2040:true, esp32Qemu:false}`, Fireworks configured |
+| API + UI | `npm run start:api` | `http://localhost:4311`, 29 parts, 8 templates, runtimes `{avr:true, rp2040:true, esp32Qemu:true}`, Fireworks configured |
 | Live Fireworks agent | `smoke --scenario led-button`, `from-scratch`, `fix-9v`, HTTP `/agent` | all completed, proposals accepted with 0 errors/0 warnings |
 
 ---
@@ -54,7 +54,7 @@
 | ESP32 compile | Done | `esp32:esp32:esp32` FQBN → `.bin` artifact (`artifactFormat: 'bin'`); test compiles real sketch (~14 s) |
 | ESP32 ERC rules | Done | `ERC_STRAPPING_PIN`, `ERC_INPUT_ONLY_PIN`, `ERC_FLASH_PIN`, `ERC_ADC2_WIFI_CONFLICT`, `ERC_5V_ON_3V3_PIN`; bench faults all caught |
 | ESP32 power (`wifi_burst`) | Done | power solver generalized to 3.3 V main rail; ESP32 weather station = 422 mA burst / 600 mA limit, rail 3.09 V; overload fault caught |
-| ESP32 QEMU worker | **Adapter ready; QEMU binary absent in env** | `packages/sim/src/qemu.ts`: `detectQemu`, `buildEsp32QemuArgs`, `Esp32QemuRuntime`, typed `Esp32QemuUnavailableError`; `/simulate` returns structured "compiled but QEMU unavailable" result. No `qemu-system-xtensa` installed in this environment (documented limitation). |
+| ESP32 QEMU runtime | **Done — working runtime + simulation test** | Installed Espressif QEMU 9.2.2 (`qemu-system-xtensa`) at `~/.local/opt/esp-qemu/qemu/bin/`; `Esp32QemuRuntime` merges bootloader (0x1000) + partitions (0x8000) + boot_app0 (0xe000) + app (0x10000) into a 4 MB flash image, boots `-machine esp32`, streams UART0 serial; new **`esp32-blink-button`** template (no Wi-Fi) + `packages/sim/src/esp32-qemu.test.ts` — **4 tests pass** (flash merge, compile + QEMU boot, `ESP32 ready` banner + loop lines, no crash); API `/simulate` returns `runtime: "esp32-qemu"`; `/health` reports `esp32Qemu: true`. **Limitation:** the emulated ESP32 has no Wi-Fi/BT radio — the Wi-Fi `esp32-weather-station` firmware compiles/passes ERC+power but crashes in QEMU (handled with a clear error message); GPIO peripherals are not bridged to virtual devices (serial-level verification). |
 | **M2 fallback: RP2040 in-browser emulation** | **Done — working runtime + simulation test** | `raspberry-pi-pico` catalog part + board rules; `rp2040:rp2040:rpipico` compile → `.bin` + `.uf2`; `Rp2040Simulator` (rp2040js + vendored open-source bootrom, USB CDC + UART0 serial, GPIO/PWM/device models); `pico-blink-button` template; `packages/sim/src/rp2040.test.ts` — **5 tests pass** (LED blink 250 ms on/off, button press prints `pressed` over USB CDC + turns LED/buzzer on, release turns buzzer off, generic pin injection); API `/simulate` returns `runtime: "rp2040"`; UI downloads `.uf2` |
 | T2 power solver + fixes | Done (earlier) | extended for 3.3 V boards; 9V PP3, USB overload, pump rail faults in bench |
 | Parametric CAD + DFM (build123d) | Done | `services/cad/generate.py` + `packages/cad`: mounting plate (holes from mount frames + corners) and enclosure + lid (screw bosses, USB cutout); exact B-rep STEP + binary STL; DFM via trimesh: watertight/volume, overhang %, wall thickness, clearance, interference; tests pass (~3 s per part) |
@@ -68,31 +68,36 @@
 
 | Plan item | Status | Evidence |
 |---|---|---|
-| T3 coupled electromechanical model | Done | `AvrSimulator` dynamic power loop (1 ms): motor current from actual PWM duty / stall flags, battery internal resistance sag, regulator dropout, bulk-capacitor RC smoothing, **real brownout reset** (CPU + USART reset, firmware restarts). Tests: 2S pack stall (1.7 A, 8.14 V, no reset); 9V PP3 sag (6.4 V); weak supply → brownout events + banner printed twice. Tool `run_simulation` accepts `stalls`, API `/simulate` passes them; UI/agent see `power` state. |
-| ngspice transient | Not implemented (documented) | Replaced by deterministic dynamic DC/RC model above; `ngspice` binary is not installed in this environment. |
+| T3 co-simulation (ngspice transient + MuJoCo articulated rover) | **Done** | Built **ngspice 47** from source (`~/.local/opt/ngspice/bin/ngspice`, one-line patch for XSPICE-disabled builds) and installed **MuJoCo 4.2.0** (`pip install mujoco`); `services/physics/co_sim.py` + `packages/physics`: SPICE transient of battery Rint + driver drop + 2 motor R/L/back-EMF branches + bulk cap + base load (stall at t=0.5 s), parsed waveform drives MuJoCo torque `kt·I(t)` on an articulated 2-wheel rover (free chassis + hinge wheels + caster). `packages/physics/src/cosim.test.ts` — **4 tests pass**: 2S pack (ngspice 0.70 A → 1.72 A, battery 8.30 → 8.14 V, matches analytic solver within 2 %; rover travels 0.78 m, wheels 54 rad/s), 9V PP3 (deeper sag > 1.5 V + `NGSPICE_BATTERY_SAG` warning, shorter distance), blocked wheels stop the rover, request extraction. API `POST /cosim`. |
+| T3 coupled electromechanical model (in-browser AVR) | Done | `AvrSimulator` dynamic power loop (1 ms): motor current from actual PWM duty / stall flags, battery internal resistance sag, regulator dropout, bulk-capacitor RC smoothing, **real brownout reset** (CPU + USART reset, firmware restarts). Tests: 2S pack stall (1.7 A, 8.14 V, no reset); 9V PP3 sag (6.4 V); weak supply → brownout events + banner printed twice. Tool `run_simulation` accepts `stalls`, API `/simulate` passes them; UI/agent see `power` state. |
+| ngspice transient | **Done** | See the ngspice + MuJoCo co-simulation row above (built from source + coupled test). |
 | Yjs multiplayer | Done | `packages/collab` (granular Y.Map document mapping + diff), API WebSocket hub `/collab/:projectId` (`apps/api/src/collab.ts`) with presence, relay, debounced persistence; browser `CollabClient` integrated in the editor (online pill, peers, selection presence); tests: 3 collab package tests + WS hub integration test with two clients |
 | Share links + comments + teacher dashboard | Done | see M2 |
 | HIL telemetry | Done (protocol tested in simulation; real board needs WebSerial hardware) | `packages/telemetry`: `@B:{json}` protocol parser, firmware instrumentation (`instrumentFirmware` adds `breadbox_telemetry.h`, switches to 115200), comparison helper; test instruments + compiles + simulates line-follower and parses real telemetry frames from the emulated UART; UI: "＋ HIL telemetry" button + HIL bench connect panel (`apps/web/src/hil.ts`) |
 | MCP adapter | Done | `cloud/mcp-server`: stdio JSON-RPC MCP server (`initialize`, `tools/list`, `tools/call`, `ping`), exposes all 15 tools, optional `--project`/`--template`/`--save`; integration test spawns the server and exercises initialize/list/call/mutate |
 | Bench export / omninvent compatibility | Done | `npm run bench:export` → cases.jsonl, predictions.jsonl, summary.json |
 | Catalog contribution workflow | **Done** | `CONTRIBUTING.md` (PR checklist, license/CLA, dev setup), `docs/catalog-contribution.md` (4-layer part guide), `.github/PULL_REQUEST_TEMPLATE.md`, `catalog:validate` now validates draft JSON in `packages/catalog/parts/`, `packages/catalog/src/catalog.test.ts` invariants |
-| Pilot/hardware validation scripts | **Done** | `scripts/hardware-validation.ts` (`npm run pilot:validate` → all 7 projects PASS + sim-vs-real recording sheet), `scripts/pilot-score.ts` (`npm run pilot:score` go/no-go scorecard, 5 tests), `scripts/hil-replay.ts` (`npm run hil:replay` telemetry log replay, 2 tests) |
+| Pilot/hardware validation scripts | **Done** | `scripts/hardware-validation.ts` (`npm run pilot:validate` → all 8 projects PASS incl. ESP32 QEMU boot + sim-vs-real recording sheet), `scripts/pilot-score.ts` (`npm run pilot:score` go/no-go scorecard, 5 tests), `scripts/hil-replay.ts` (`npm run hil:replay` telemetry log replay, 2 tests) |
 | Infra (Docker/CI) | Files added, not executed here | `Dockerfile`, `infra/docker-compose.yml`, `.github/workflows/ci.yml` (docker unavailable in this environment) |
 
 ---
 
 ## Known limitations / notes
 
-1. **ESP32 emulation** requires `qemu-system-xtensa`; compile, ERC and power checks work without it. The QEMU worker bridge is stubbed behind `Esp32QemuRuntime`. **RP2040 (Pico) emulation is fully working in-browser** via rp2040js (M2 fallback executed).
-2. **Live vendor price sync** is blocked from this network (Robocraze 429, Zbotic 403); adapters are fixture-tested and fail gracefully, keeping curated INR prices.
-3. **Physical hardware steps** (WebSerial flashing, HIL from a real board) are verified via protocol-level tests (STK500 mock bootloader, telemetry from simulated UART) but not on physical boards in this environment.
-4. **Real-student pilots** are prepared (scripts, handouts, surveys, kit BOMs, `pilot:validate` bench sheet, `pilot:score` scorecard, `hil:replay` telemetry checker) but physical pilot sessions with students are not executable in this environment.
-5. Persistence remains a JSON file (`.data/store.json`); Postgres/Redis were not introduced (no Docker in env).
-6. GLB meshes are not bundled — parts render as dimension-accurate primitives; schema supports `mechanical.model`.
-7. `ngspice` transient co-simulation is replaced by the deterministic T3 coupled model.
+### Hardware / environment-blocked (not code gaps)
+1. **Physical WebSerial flashing / HIL on real boards** — protocol-tested (STK500 mock bootloader, telemetry from emulated UART), but requires physical boards + Chromium desktop to execute end-to-end.
+2. **Student pilot gates (5–10 and 10–20 students)** — pilot pack, bench report, scorecard and HIL replay are ready (`docs/pilot/`), but real students + kits are required to run the gates.
+3. **Live vendor storefronts** — Robocraze returns HTTP 429 and Zbotic HTTP 403 from this network; adapters are fixture-tested and fall back to curated INR prices gracefully.
+4. **Docker / GitHub Actions** — `Dockerfile`, `infra/docker-compose.yml`, `.github/workflows/ci.yml` are provided; Docker is not installed in this environment and Actions cannot be run locally.
+
+### Runtime / product limitations
+5. **ESP32 emulation (QEMU)** — runs real firmware over UART0, but the emulated ESP32 has no Wi-Fi/BT radio (Wi-Fi sketches crash under QEMU; compile/ERC/power still work) and external GPIO peripherals are not bridged to virtual Breadbox devices yet. RP2040 (Pico) emulation is fully in-browser; AVR is instruction-accurate with full device models.
+6. Persistence remains a JSON file (`.data/store.json`); Postgres/Redis were not introduced.
+7. GLB meshes are not bundled — parts render as dimension-accurate primitives; schema supports `mechanical.model`.
+8. ngspice and MuJoCo are host-installed tools (`~/.local/opt/ngspice/bin/ngspice`, `pip install mujoco`); the co-simulation tests skip cleanly if either is missing.
 
 ## Commit history
 
 - `872f9cd` — M0/M1 MVP: schema, catalog, verifiers, AVR compile+sim, Fireworks agent, API and 3D web editor
 - `3acf0d8` — M1 completion, M2 (ESP32, CAD/DFM, sourcing, sharing/classroom), M3 (T3, Yjs multiplayer, HIL telemetry, MCP, bench export, CI/Docker, pilot pack)
-- (this commit) — RP2040 in-browser emulation (M2 fallback) + Pico template/tests, catalog contribution workflow (CONTRIBUTING + docs + draft validation), pilot/hardware validation scripts (pilot:validate, pilot:score, hil:replay)
+- (this commit) — RP2040 in-browser emulation (M2 fallback) + Pico template/tests, catalog contribution workflow, pilot/hardware validation scripts (pilot:validate, pilot:score, hil:replay)

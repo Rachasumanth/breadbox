@@ -14,6 +14,7 @@ import { runAgent, loadEnv, loadFireworksConfig, type AgentProposal } from '@bre
 import { TEMPLATES } from '@breadbox/projects';
 import { buildGuideMarkdown, buildWiringTable, wiringToCsv, buildBom, bomToCsv, buildAssemblyGuide } from '@breadbox/artifacts';
 import { generateCad } from '@breadbox/cad';
+import { runCoSim } from '@breadbox/physics';
 import { attachCollab } from './collab.js';
 
 loadEnv();
@@ -292,6 +293,12 @@ app.post('/cad/generate', async (req, reply) => {
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
   const kind = body.kind === 'plate' ? 'plate' : 'enclosure';
   return generateCad(body.doc, activeCatalog, kind, body.options ?? {});
+});
+
+app.post('/cosim', async (req, reply) => {
+  const body = (req.body ?? {}) as { doc?: ProjectDoc; options?: Record<string, unknown> };
+  if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
+  return runCoSim(body.doc, activeCatalog, body.options ?? {});
 });
 
 app.post('/fix', async (req, reply) => {

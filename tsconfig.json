@@ -44,6 +44,9 @@
       ],
       "@breadbox/mcp-server": [
         "./cloud/mcp-server/src/index.ts"
+      ],
+      "@breadbox/physics": [
+        "./packages/physics/src/index.ts"
       ]
     }
   },

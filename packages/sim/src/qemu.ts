@@ -1,11 +1,15 @@
 /**
- * ESP32 emulation adapter (QEMU worker boundary).
+ * ESP32 emulation runtime using Espressif's QEMU fork (qemu-system-xtensa, esp32 machine).
  *
- * Breadbox targets a cloud QEMU worker (lcgamboa/Espressif QEMU fork) for ESP32/S3 emulation.
- * When `qemu-system-xtensa` is not installed, the runtime reports unavailability cleanly so the
- * compiler/verifier flows still work (compile + ERC + power are independent of emulation).
+ * The runtime merges bootloader + partition table + boot_app0 + application into a raw 4 MB
+ * flash image, boots QEMU headless and captures the UART0 serial output. GPIO/peripheral wiring
+ * is not bridged to virtual Breadbox devices yet, so ESP32 simulation verifies real firmware
+ * execution and serial behavior (boot, loop, protocol output) rather than external components.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 export interface QemuStatus {
   available: boolean;
@@ -14,7 +18,14 @@ export interface QemuStatus {
   reason?: string;
 }
 
-export function detectQemu(binary: string = process.env.BREADBOX_QEMU_BIN ?? 'qemu-system-xtensa'): QemuStatus {
+export function defaultQemuBinary(): string {
+  if (process.env.BREADBOX_QEMU_BIN) return process.env.BREADBOX_QEMU_BIN;
+  const bundled = join(process.env.HOME ?? '', '.local/opt/esp-qemu/qemu/bin/qemu-system-xtensa');
+  if (existsSync(bundled)) return bundled;
+  return 'qemu-system-xtensa';
+}
+
+export function detectQemu(binary: string = defaultQemuBinary()): QemuStatus {
   try {
     const res = spawnSync(binary, ['--version'], { encoding: 'utf8', timeout: 5000 });
     if (res.status === 0) {
@@ -26,43 +37,157 @@ export function detectQemu(binary: string = process.env.BREADBOX_QEMU_BIN ?? 'qe
   }
 }
 
+export interface Esp32FlashParts {
+  bootloader: Uint8Array;
+  partitions: Uint8Array;
+  bootApp0?: Uint8Array;
+  app: Uint8Array;
+  flashSizeBytes?: number;
+}
+
+/** Build a raw ESP32 flash image (classic ESP32 offsets: bootloader 0x1000, partitions 0x8000, boot_app0 0xe000, app 0x10000). */
+export function mergeEsp32FlashImage(parts: Esp32FlashParts): Uint8Array {
+  const size = parts.flashSizeBytes ?? 4 * 1024 * 1024;
+  const flash = new Uint8Array(size).fill(0xff);
+  const put = (data: Uint8Array, offset: number, name: string) => {
+    if (offset + data.length > size) throw new Error(`ESP32 ${name} image does not fit in ${size} bytes of flash`);
+    flash.set(data, offset);
+  };
+  put(parts.bootloader, 0x1000, 'bootloader');
+  put(parts.partitions, 0x8000, 'partitions');
+  if (parts.bootApp0 && parts.bootApp0.length > 0) put(parts.bootApp0, 0xe000, 'boot_app0');
+  put(parts.app, 0x10000, 'app');
+  return flash;
+}
+
 export interface Esp32QemuOptions {
-  /** Path to the flash image (merged bootloader + partition table + app) or app .bin. */
-  firmwareBin: string;
+  /** Raw merged flash image bytes (preferred). */
+  flashImage?: Uint8Array;
+  /** Or path to an existing flash image. */
+  firmwareBin?: string;
+  qemuBin?: string;
   flashSizeMb?: number;
 }
 
-/** Build the QEMU command line used by the ESP32 worker (Espressif/lcgamboa QEMU fork). */
-export function buildEsp32QemuArgs(opts: Esp32QemuOptions): string[] {
+/** Build the QEMU command line used by the ESP32 worker (Espressif QEMU fork, esp32 machine). */
+export function buildEsp32QemuArgs(opts: { firmwareBin: string }): string[] {
   return [
     '-nographic',
     '-machine',
     'esp32',
+    '-m',
+    '4',
     '-drive',
     `file=${opts.firmwareBin},if=mtd,format=raw`,
+    '-nic',
+    'user,model=open_eth',
     '-serial',
-    'stdio',
+    'mon:stdio',
   ];
 }
 
 export class Esp32QemuUnavailableError extends Error {
-  constructor(status: QemuStatus) {
+  constructor(status: QemuStatusLike) {
     super(
       `ESP32 emulation requires the QEMU worker (${status.binary}), which is not available in this environment: ${status.reason ?? 'binary not found'}. ` +
-        'Firmware compilation, ERC and power checks for ESP32 still work.',
+        'Install Espressif QEMU (qemu-xtensa) or set BREADBOX_QEMU_BIN; compile, ERC and power checks for ESP32 still work.',
     );
     this.name = 'Esp32QemuUnavailableError';
   }
 }
 
-/** Runtime facade; a real deployment proxies to the QEMU worker over WebSocket. */
+type QemuStatusLike = Pick<QemuStatus, 'available' | 'binary' | 'reason'>;
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Headless QEMU runtime for ESP32 firmware. */
 export class Esp32QemuRuntime {
   private readonly status: QemuStatus;
+  private child?: ChildProcess;
+  private output = '';
+  private exited = false;
+  private tempDir?: string;
+  private flashPath?: string;
+  private startedAt = 0;
+
   constructor(private readonly opts: Esp32QemuOptions) {
-    this.status = detectQemu();
+    this.status = detectQemu(opts.qemuBin ?? defaultQemuBinary());
     if (!this.status.available) throw new Esp32QemuUnavailableError(this.status);
   }
-  describe(): string[] {
-    return ['qemu-system-xtensa', ...buildEsp32QemuArgs(this.opts)];
+
+  start(): void {
+    if (this.child) return;
+    let flashPath = this.opts.firmwareBin;
+    if (!flashPath) {
+      if (!this.opts.flashImage) throw new Error('Esp32QemuRuntime requires flashImage or firmwareBin');
+      this.tempDir = mkdtempSync(join(tmpdir(), 'breadbox-esp32-'));
+      flashPath = join(this.tempDir, 'flash.bin');
+      writeFileSync(flashPath, this.opts.flashImage);
+    }
+    this.flashPath = flashPath;
+    this.startedAt = Date.now();
+    this.child = spawn(this.status.binary, buildEsp32QemuArgs({ firmwareBin: flashPath }), {
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    this.child.stdout?.on('data', (chunk: Buffer) => {
+      this.output += chunk.toString('utf8');
+      if (this.output.length > 30000) this.output = this.output.slice(-15000);
+    });
+    this.child.stderr?.on('data', () => {
+      /* QEMU logs "Adding SPI flash device" and shutdown notices here; ignore */
+    });
+    this.child.on('exit', () => {
+      this.exited = true;
+    });
+    this.child.on('error', () => {
+      this.exited = true;
+    });
+  }
+
+  /** Wait until serial output matches `pattern` (or the process exits / times out). */
+  async waitForSerial(pattern: RegExp, timeoutMs = 12000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (pattern.test(this.output)) return true;
+      if (this.exited) return pattern.test(this.output);
+      await sleep(50);
+    }
+    return pattern.test(this.output);
+  }
+
+  /** Collect serial output for a real-time duration (ms). */
+  async runFor(ms: number): Promise<void> {
+    await sleep(ms);
+  }
+
+  readSerial(): string {
+    return this.output;
+  }
+
+  isRunning(): boolean {
+    return !!this.child && !this.exited;
+  }
+
+  elapsedMs(): number {
+    return this.startedAt ? Date.now() - this.startedAt : 0;
+  }
+
+  close(): void {
+    if (this.child && !this.exited) {
+      try {
+        this.child.kill('SIGKILL');
+      } catch {
+        /* ignore */
+      }
+    }
+    this.exited = true;
+    if (this.tempDir) {
+      try {
+        rmSync(this.tempDir, { recursive: true, force: true });
+      } catch {
+        /* ignore */
+      }
+      this.tempDir = undefined;
+    }
   }
 }

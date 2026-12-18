@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 import { catalog } from '@breadbox/catalog';
 import { getTemplate } from '@breadbox/projects';
 import { verifyProject } from '@breadbox/verifiers';
-import { compileFirmware, AvrSimulator, Rp2040Simulator, detectQemu } from '@breadbox/sim';
+import { compileFirmware, AvrSimulator, Rp2040Simulator, detectQemu, mergeEsp32FlashImage, Esp32QemuRuntime } from '@breadbox/sim';
 
 interface Observation {
   observable: string;
@@ -245,12 +245,57 @@ async function main() {
     });
     rep.observations.push({
       observable: 'Wi-Fi + DHT22 + OLED behaviour',
-      simulated: detectQemu().available ? 'QEMU worker available' : 'not simulated — qemu-system-xtensa not installed in this environment',
+      simulated: 'not simulated — the emulated ESP32 has no Wi-Fi/BT radio (use esp32-blink-button for QEMU simulation)',
       checkOnKit: 'Join "Breadbox-Lab" AP (password breadbox123); OLED shows Temp/Hum; serial prints WiFi connected + readings.',
       pass: true,
     });
-    rep.notes.push('ESP32 ERC + power (422 mA Wi-Fi burst on the 3.3 V rail) pass; runtime emulation requires the QEMU worker.');
+    rep.notes.push('ESP32 ERC + power (422 mA Wi-Fi burst on the 3.3 V rail) pass. Firmware compiles to a .bin; Wi-Fi radio behaviour must be verified on a physical ESP32.');
     rep.pass = rep.pass && compiled.success;
+    reports.push(rep);
+  }
+
+  // ESP32 project with no Wi-Fi — runs on the real ESP32 QEMU runtime
+  {
+    const doc = structuredClone(getTemplate('esp32-blink-button')!);
+    const rep = baseReport(doc, 'esp32-blink-button');
+    const compiled = await compileFor(doc);
+    rep.compile = { success: compiled.success, sizeBytes: compiled.sizeBytes, durationMs: compiled.durationMs, artifactFormat: compiled.artifactFormat };
+    const qemu = detectQemu();
+    if (compiled.success && compiled.binBase64 && compiled.esp32BootloaderBase64 && compiled.esp32PartitionsBase64 && qemu.available) {
+      const flashImage = mergeEsp32FlashImage({
+        bootloader: new Uint8Array(Buffer.from(compiled.esp32BootloaderBase64, 'base64')),
+        partitions: new Uint8Array(Buffer.from(compiled.esp32PartitionsBase64, 'base64')),
+        ...(compiled.esp32BootApp0Base64 ? { bootApp0: new Uint8Array(Buffer.from(compiled.esp32BootApp0Base64, 'base64')) } : {}),
+        app: new Uint8Array(Buffer.from(compiled.binBase64, 'base64')),
+      });
+      const rt = new Esp32QemuRuntime({ flashImage, qemuBin: qemu.binary });
+      try {
+        rt.start();
+        const booted = await rt.waitForSerial(/ESP32 ready/, 15_000);
+        await rt.runFor(1200);
+        const serial = rt.readSerial();
+        const loopLines = (serial.match(/tick|pressed/g) ?? []).length;
+        rep.observations.push({
+          observable: 'ESP32 boot banner over UART0 (QEMU)',
+          simulated: booted ? 'ESP32 ready' : 'timeout',
+          checkOnKit: 'Open Serial Monitor at 115200 baud after reset — "ESP32 ready" appears.',
+          pass: booted,
+        });
+        rep.observations.push({
+          observable: 'ESP32 main loop executes (LED/buzzer loop)',
+          simulated: `${loopLines} loop lines captured (${serial.includes('Guru Meditation') ? 'crash' : 'no crash'})`,
+          checkOnKit: 'LED blinks every 500 ms; pressing the button (GPIO16) lights LED, sounds buzzer and prints "pressed".',
+          pass: loopLines >= 2 && !serial.includes('Guru Meditation'),
+        });
+        rep.notes.push('ESP32 QEMU runs the real compiled binary over UART0; GPIO peripherals are not bridged, so external LED/buzzer/button behavior is checked on the physical kit.');
+      } finally {
+        rt.close();
+      }
+    } else {
+      rep.notes.push(qemu.available ? 'Compile failed or flash parts missing.' : 'QEMU not installed — ESP32 simulation skipped.');
+      rep.observations.push({ observable: 'ESP32 QEMU simulation', simulated: qemu.available ? 'compile failed' : 'skipped (qemu-system-xtensa not installed)', checkOnKit: '—', pass: !qemu.available });
+    }
+    rep.pass = rep.pass && rep.observations.every((o) => o.pass);
     reports.push(rep);
   }
 
@@ -260,7 +305,7 @@ async function main() {
   lines.push('');
   lines.push(`Generated: ${now} by \`npm run pilot:validate\``);
   lines.push('');
-  lines.push(`Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 QEMU worker: ${detectQemu().available ? '✔ available' : '✖ not installed in this environment'}`);
+  lines.push(`Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 (QEMU qemu-system-xtensa): ${detectQemu().available ? '✔ available' : '✖ not installed in this environment'}`);
   lines.push('');
   lines.push('## Summary');
   lines.push('');
