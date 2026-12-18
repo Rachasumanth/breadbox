@@ -2,6 +2,7 @@ import type { Diagnostic, Net, PinRef, ProjectDoc } from '@breadbox/schema';
 import { verifyProject, simulatePowerBudget, buildNetlist, pinKey } from '@breadbox/verifiers';
 import { compileFirmware, detectQemu } from '@breadbox/sim';
 import { AvrSimulator } from '@breadbox/sim/runtime';
+import { Rp2040Simulator } from '@breadbox/sim';
 import { compactDiagnostic, type ToolContext, type ToolDefinition, type ToolResult } from './types.js';
 
 function parseRef(ref: string): PinRef | undefined {
@@ -534,6 +535,37 @@ const runSimulationTool: ToolDefinition = {
     });
     if (!compiled.success) {
       return { ok: false, error: 'Firmware failed to compile.', data: { diagnostics: compiled.diagnostics.map(compactDiagnostic) }, diagnostics: compiled.diagnostics };
+    }
+    if (!compiled.hexBase64 && compiled.binBase64 && ctx.doc.firmware.board === 'raspberry-pi-pico') {
+      // RP2040 in-browser emulation (rp2040js + vendored bootrom)
+      const bin = new Uint8Array(Buffer.from(compiled.binBase64, 'base64'));
+      const rp = new Rp2040Simulator(ctx.doc, ctx.catalog, bin);
+      const duration = Math.max(10, Math.min(5000, Number(args?.durationMs ?? 800)));
+      const inputs = Array.isArray(args?.inputs) ? [...args.inputs].sort((a: any, b: any) => a.atMs - b.atMs) : [];
+      let now = 0;
+      for (const inp of inputs) {
+        const at = Math.max(0, Math.min(duration, Number(inp.atMs ?? 0)));
+        if (at > now) {
+          rp.runMs(at - now);
+          now = at;
+        }
+        rp.setDigitalInput(String(inp.componentId), String(inp.pinId), Number(inp.value) ? 1 : 0);
+      }
+      if (duration > now) rp.runMs(duration - now);
+      const rst = rp.state();
+      return {
+        ok: true,
+        data: {
+          runtime: 'rp2040',
+          timeMs: rst.timeMs,
+          serial: rst.serial.slice(-1200),
+          leds: rst.leds,
+          buzzers: rst.buzzers,
+          servos: {},
+          motors: rst.motors,
+          displays: {},
+        },
+      };
     }
     if (!compiled.hexBase64) {
       // ESP32 (binary) firmware compiles, but emulation needs the QEMU worker.

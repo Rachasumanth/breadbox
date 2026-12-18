@@ -25,7 +25,8 @@ export const createProject = (body: { name?: string; templateId?: string }) => a
 export const getProject = (id: string) => api<{ project: ProjectDoc }>(`/projects/${id}`);
 export const saveProject = (id: string, doc: ProjectDoc) => api<{ project: ProjectDoc }>(`/projects/${id}`, { method: 'PUT', body: { doc, rev: doc.meta.rev } });
 export const verify = (doc: ProjectDoc) => api<VerifyResponse>('/verify', { body: { doc } });
-export const compile = (doc: ProjectDoc) => api<{ success: boolean; sizeBytes?: number; diagnostics: any[]; durationMs: number; cached: boolean }>('/compile', { body: { doc } });
+export const compile = (doc: ProjectDoc) =>
+  api<{ success: boolean; sizeBytes?: number; diagnostics: any[]; durationMs: number; cached: boolean; hexBase64?: string; binBase64?: string; uf2Base64?: string; artifactFormat?: string }>('/compile', { body: { doc } });
 export const simulate = (doc: ProjectDoc, durationMs: number, inputs: Array<{ atMs: number; componentId: string; pinId: string; value: number }>) =>
   api<{ ok: boolean; data?: any; error?: string }>('/simulate', { body: { doc, durationMs, inputs } });
 export const getBom = (doc: ProjectDoc) =>

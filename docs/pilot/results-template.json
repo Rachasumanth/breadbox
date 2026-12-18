@@ -1,0 +1,19 @@
+{
+  "pilot": "pilot1",
+  "date": "YYYY-MM-DD",
+  "notes": "",
+  "teams": [
+    {
+      "team": "Team A",
+      "project": "Line-Following Robot",
+      "completed": true,
+      "timeMinutes": 25,
+      "mentorInterventions": 0,
+      "rulesExplained": 3,
+      "aiProposed": true,
+      "aiAccepted": true,
+      "simRealMismatches": [],
+      "safetyIncidents": 0
+    }
+  ]
+}

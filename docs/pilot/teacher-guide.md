@@ -14,6 +14,8 @@
    - **Weather Station** — Arduino Uno R3, DHT22, 0.96" I2C OLED, piezo buzzer, LED + 220 Ω resistor, USB cable (~₹1,000–₹1,300).
    - **ESP32 Wi-Fi Weather Station** — ESP32 DevKit V1, DHT22, OLED, buzzer (~₹800–₹1,000).
 5. Pre-solder nothing if using pre-soldered breakout modules; check battery holders and USB cables.
+6. Run `npm run pilot:validate` and keep `docs/pilot/hardware-validation-report.md` on the bench: it lists the exact simulated predictions to verify on each physical kit.
+7. After the session, fill `docs/pilot/results-template.json` and run `npm run pilot:score -- <file>` for the go / no-go decision.
 
 ## Session flow
 

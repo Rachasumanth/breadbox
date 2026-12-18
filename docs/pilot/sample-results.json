@@ -1,0 +1,59 @@
+{
+  "pilot": "pilot2",
+  "date": "2027-02-01",
+  "notes": "Sample results file — replace with real observations from docs/pilot/pilot-script.md.",
+  "teams": [
+    {
+      "team": "Team A",
+      "project": "Line-Following Robot",
+      "completed": true,
+      "timeMinutes": 58,
+      "mentorInterventions": 1,
+      "rulesExplained": 4,
+      "aiProposed": true,
+      "aiAccepted": true,
+      "simRealMismatches": [
+        {
+          "kit": "line-follower",
+          "behavior": "Turn left PWM duty",
+          "sim": "left 0.24, right 0.71",
+          "real": "left ~0.20, right ~0.68",
+          "cause": "tolerance",
+          "resolved": true
+        }
+      ],
+      "safetyIncidents": 0
+    },
+    {
+      "team": "Team B",
+      "project": "Weather Station",
+      "completed": true,
+      "timeMinutes": 46,
+      "mentorInterventions": 0,
+      "rulesExplained": 3,
+      "aiProposed": true,
+      "aiAccepted": false,
+      "simRealMismatches": [
+        {
+          "kit": "weather-station",
+          "behavior": "DHT22 humidity reading",
+          "sim": "not simulated (single-wire timing)",
+          "real": "48% RH",
+          "cause": "calibration",
+          "resolved": true
+        }
+      ],
+      "safetyIncidents": 0
+    },
+    {
+      "team": "Team C",
+      "project": "ESP32 Wi-Fi Weather Station",
+      "completed": true,
+      "timeMinutes": 64,
+      "mentorInterventions": 1,
+      "rulesExplained": 2,
+      "aiProposed": false,
+      "safetyIncidents": 0
+    }
+  ]
+}

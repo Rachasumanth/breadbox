@@ -8,7 +8,7 @@ import { validateProjectDoc, type ProjectDoc } from '@breadbox/schema';
 import { catalog as curatedCatalog, CATALOG_VERSION, type Catalog } from '@breadbox/catalog';
 import { applyOffersSnapshot, syncOffers, type OffersSnapshot } from '@breadbox/sourcing';
 import { verifyProject, applyPatch, simulatePowerBudget } from '@breadbox/verifiers';
-import { compileFirmware } from '@breadbox/sim';
+import { compileFirmware, detectQemu } from '@breadbox/sim';
 import { TOOL_MAP } from '@breadbox/tool-registry';
 import { runAgent, loadEnv, loadFireworksConfig, type AgentProposal } from '@breadbox/agent-service';
 import { TEMPLATES } from '@breadbox/projects';
@@ -126,6 +126,7 @@ app.get('/health', async () => {
     catalogVersion: CATALOG_VERSION,
     parts: activeCatalog.all().length,
     templates: TEMPLATES.length,
+    runtimes: { avr: true, rp2040: true, esp32Qemu: detectQemu().available },
     fireworks,
   };
 });

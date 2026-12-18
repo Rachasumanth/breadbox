@@ -28,7 +28,10 @@
     "start": "tsx apps/api/src/server.ts",
     "sourcing:sync": "tsx packages/sourcing/scripts/sync.ts",
     "mcp": "tsx cloud/mcp-server/src/server.ts",
-    "bench:export": "tsx bench/export.ts"
+    "bench:export": "tsx bench/export.ts",
+    "pilot:validate": "tsx scripts/hardware-validation.ts",
+    "pilot:score": "tsx scripts/pilot-score.ts",
+    "hil:replay": "tsx scripts/hil-replay.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

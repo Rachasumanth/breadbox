@@ -53,7 +53,8 @@
     "apps/api/src/**/*.ts",
     "apps/worker/src/**/*.ts",
     "cloud/*/src/**/*.ts",
-    "bench/**/*.ts"
+    "bench/**/*.ts",
+    "scripts/**/*.ts"
   ],
   "exclude": [
     "node_modules",

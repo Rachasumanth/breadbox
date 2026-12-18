@@ -19,7 +19,7 @@ jobs:
       - run: npm run typecheck:web
       - run: npm run bench
       - run: npm run bench:export
-      - run: npx vitest run packages/verifiers packages/catalog packages/collab packages/sourcing packages/artifacts packages/flash cloud/mcp-server apps/api
+      - run: npx vitest run packages/verifiers packages/catalog packages/collab packages/sourcing packages/artifacts packages/flash packages/telemetry cloud/mcp-server apps/api
       - run: npm run build:web
 
   avr-sim:
@@ -34,6 +34,19 @@ jobs:
       - run: arduino-cli core update-index && arduino-cli core install arduino:avr
       - run: arduino-cli lib install "Servo" "Adafruit GFX Library" "Adafruit SSD1306" "DHT sensor library" "LiquidCrystal I2C"
       - run: npx vitest run packages/sim/src/sim.test.ts packages/sim/src/t3.test.ts packages/sim/src/hil.test.ts
+
+  rp2040:
+    name: RP2040 in-browser emulation (rp2040js)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - uses: arduino/setup-arduino-cli@v2
+      - run: arduino-cli core update-index --additional-urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+      - run: arduino-cli core install rp2040:rp2040 --additional-urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+      - run: npx vitest run packages/sim/src/rp2040.test.ts
 
   esp32:
     name: ESP32 compile + ERC + power
@@ -61,3 +74,4 @@ jobs:
       - run: npm ci
       - run: pip install build123d trimesh numpy
       - run: npx vitest run packages/cad
+      - run: npm run pilot:validate

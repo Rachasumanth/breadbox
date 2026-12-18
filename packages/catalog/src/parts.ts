@@ -196,6 +196,75 @@ function makeEsp32DevkitV1(): ComponentPackage {
   };
 }
 
+
+function makeRaspberryPiPico(): ComponentPackage {
+  const gpioPins = [...Array.from({ length: 23 }, (_, i) => `GP${i}`), 'GP26', 'GP27', 'GP28'];
+  const adcPins = ['GP26', 'GP27', 'GP28'];
+  const picoRules: BoardRules = {
+    boardId: 'raspberry-pi-pico',
+    mcu: 'RP2040',
+    logicVoltage: 3.3,
+    brownoutV: 2.5,
+    digitalPins: gpioPins,
+    pwmPins: gpioPins,
+    analogPins: adcPins,
+    i2c: { sda: 'GP4', scl: 'GP5' },
+    spi: { mosi: 'GP3', miso: 'GP0', sck: 'GP2', ss: 'GP1' },
+    uart: { tx: 'GP0', rx: 'GP1' },
+    interruptPins: gpioPins,
+    pinCurrentRecommendedMa: 4,
+    pinCurrentAbsoluteMa: 12,
+    chipTotalMa: 100,
+    rails: [
+      { id: '3V3', source: 'usb_or_vsys_regulator', maxMa: 300, minV: 3.0, note: '3.3 V rail from the onboard buck-boost regulator (3V3 OUT)' },
+      { id: 'VIN', source: 'external', minV: 1.8, maxV: 5.5, note: 'VSYS: 1.8–5.5 V (USB VBUS is 5 V)' },
+    ],
+  };
+  const pins: Pin[] = [
+    pin('3V3', 'power', 'power', { pos: V(-24, 8, 1), voltageDomain: 3.3, rail: '3V3' }),
+    pin('VSYS', 'power', 'power', { pos: V(-24, 5, 1), voltageDomain: 5, rail: 'VIN' }),
+    pin('VBUS', 'power', 'power', { pos: V(-24, 2, 1), voltageDomain: 5, rail: 'VIN', required: false }),
+    pin('GND1', 'ground', 'power', { pos: V(-24, -8, 1), voltageDomain: 0 }),
+    pin('GND2', 'ground', 'power', { pos: V(-24, -6, 1), voltageDomain: 0 }),
+    pin('GND3', 'ground', 'power', { pos: V(-24, -4, 1), voltageDomain: 0 }),
+  ];
+  gpioPins.forEach((id, i) => {
+    const caps = ['digital', 'pwm'];
+    if (adcPins.includes(id)) caps.push('adc');
+    pins.push(
+      pin(id, adcPins.includes(id) ? 'adc' : 'gpio', 'io', {
+        pos: V(24, 10 - i * 0.9, 1),
+        capabilities: caps,
+        voltageDomain: 3.3,
+        fiveVoltTolerant: false,
+        maxCurrentMa: 4,
+        ...(id === 'GP0' ? { reservedReason: 'UART0 TX (Serial1) — free if Serial1 is unused' } : {}),
+        ...(id === 'GP1' ? { reservedReason: 'UART0 RX (Serial1) — free if Serial1 is unused' } : {}),
+      }),
+    );
+  });
+  return {
+    schemaVersion: '0.1',
+    id: 'raspberry-pi-pico',
+    name: 'Raspberry Pi Pico (RP2040)',
+    category: 'board',
+    shape: { kind: 'box', size: [51, 21, 5], color: '#7a1f3d' },
+    mechanical: { bbox: [51, 21, 5], massGrams: 3, frames: [{ id: 'mount', type: 'mount', position: V(0, 0, 0), rotation: Q0 }] },
+    electrical: { pins, boardRules: picoRules, typicalCurrentMa: 30 },
+    behavioral: { kind: 'mcu_board', params: { idleMa: 30, burstMa: 80, clockHz: 125000000, flashBytes: 2097152 } },
+    sourcing: {
+      mpn: 'SC0915',
+      datasheetUrl: 'https://datasheets.raspberrypi.com/pico/pico-datasheet.pdf',
+      offers: [offer('robocraze', 'RC-PICO-RP2040', 'raspberry pi pico', 399), offer('zbotic', 'ZB-PICO-RP2040', 'raspberry pi pico', 379)],
+      kitTags: ['pico', 'rp2040', 'starter'],
+    },
+    education: {
+      summary: 'RP2040 dual-core 133 MHz board with 3.3 V GPIO, 26 GPIOs (GP0–GP22, GP26–GP28), 3 ADC pins (GP26–GP28), hardware PWM on every GPIO and USB programming (drag a .uf2).',
+      commonMistakes: ['Feeding 5 V into a GPIO (not 5 V tolerant)', 'Using GP0/GP1 while Serial1 (UART0) is active', 'Drawing more than 300 mA from the 3V3 pin'],
+    },
+  };
+}
+
 export const PARTS: ComponentPackage[] = [
   // ───────────────────────────── Boards ─────────────────────────────
   {
@@ -275,6 +344,7 @@ export const PARTS: ComponentPackage[] = [
   },
 
   makeEsp32DevkitV1(),
+  makeRaspberryPiPico(),
 
   // ───────────────────────────── Actuators / drivers ─────────────────────────────
   {

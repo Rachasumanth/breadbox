@@ -128,3 +128,36 @@ export function compareTelemetry(simPins: Record<string, number>, frame: Telemet
   }
   return { matches: diffs.length === 0, diffs };
 }
+
+export interface TelemetryLogSummary {
+  frames: number;
+  textLines: number;
+  durationMs: number | null;
+  latest: TelemetryFrame | null;
+  pinChanges: number;
+  adcChannels: string[];
+  firstPinValues: Record<string, number>;
+  latestPinValues: Record<string, number>;
+}
+
+/** Summarize a recorded serial log (e.g. from a pilot bench session or WebSerial capture). */
+export function summarizeTelemetryLog(log: string): TelemetryLogSummary {
+  const parsed = parseTelemetryChunk(log);
+  const frames = parsed.events.filter((e) => e.type === 'frame').map((e) => (e as { type: 'frame'; frame: TelemetryFrame }).frame);
+  const latest = parsed.latest;
+  const first = frames[0] ?? null;
+  const pinChanges = parsed.events.filter((e) => e.type === 'pin').length;
+  const adcSet = new Set<string>();
+  for (const f of frames) for (const ch of Object.keys(f.adc ?? {})) adcSet.add(ch);
+  const durationMs = frames.length >= 2 ? frames[frames.length - 1].t - frames[0].t : null;
+  return {
+    frames: frames.length,
+    textLines: parsed.events.filter((e) => e.type === 'text').length,
+    durationMs,
+    latest,
+    pinChanges,
+    adcChannels: [...adcSet].sort(),
+    firstPinValues: first?.pins ?? {},
+    latestPinValues: latest?.pins ?? {},
+  };
+}

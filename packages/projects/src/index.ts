@@ -6,6 +6,7 @@ import {
   PLANT_WATERER_SKETCH,
   SMART_DUSTBIN_SKETCH,
   ESP32_WEATHER_STATION_SKETCH,
+  PICO_BLINK_BUTTON_SKETCH,
 } from './firmware.js';
 
 export * from './build.js';
@@ -206,6 +207,31 @@ export const TEMPLATE_SPECS: TemplateSpec[] = [
       entry: 'esp32_weather_station.ino',
       files: { 'esp32_weather_station.ino': ESP32_WEATHER_STATION_SKETCH },
       libraries: ['WiFi', 'DHT sensor library', 'Adafruit GFX Library', 'Adafruit SSD1306'],
+    },
+  },
+  {
+    id: 'pico-blink-button',
+    name: 'Pico Blink + Button + Buzzer',
+    description: 'Raspberry Pi Pico (RP2040): onboard-style status LED with resistor, active-low push button and buzzer.',
+    boardPartId: 'raspberry-pi-pico',
+    components: [
+      { id: 'pico', partId: 'raspberry-pi-pico', label: 'Raspberry Pi Pico', position: [0, 0, 0] },
+      { id: 'led', partId: 'led-5mm', label: 'Status LED', position: [-50, -35, 0] },
+      { id: 'resistor', partId: 'resistor-220', label: 'LED Resistor', position: [-50, -20, 0] },
+      { id: 'button', partId: 'push-button', label: 'Push Button', position: [50, -35, 0] },
+      { id: 'buzzer', partId: 'piezo-buzzer', label: 'Buzzer', position: [50, -10, 0] },
+    ],
+    nets: [
+      { id: 'gnd', kind: 'ground', pins: ['pico.GND1', 'pico.GND2', 'pico.GND3', 'led.K', 'button.B', 'buzzer.MINUS'] },
+      { id: 'led-sig', kind: 'signal', pins: ['pico.GP15', 'resistor.1'] },
+      { id: 'led-a', kind: 'signal', pins: ['resistor.2', 'led.A'] },
+      { id: 'button-sig', kind: 'signal', pins: ['pico.GP14', 'button.A'] },
+      { id: 'buzzer-sig', kind: 'signal', pins: ['pico.GP13', 'buzzer.PLUS'] },
+    ],
+    firmware: {
+      entry: 'pico_blink_button.ino',
+      files: { 'pico_blink_button.ino': PICO_BLINK_BUTTON_SKETCH },
+      libraries: [],
     },
   },
 ];

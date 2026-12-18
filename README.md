@@ -9,7 +9,7 @@ Drag Arduino modules onto a 3D workbench, wire pins, catch electrical/power/mech
 
 ## Quick start
 
-Requirements: Node 24+; `arduino-cli` with the `arduino:avr` core and libraries (`Servo`, `Adafruit GFX Library`, `Adafruit SSD1306`, `DHT sensor library`, `LiquidCrystal I2C`); optional `esp32:esp32` core for ESP32 builds; Python 3 with `build123d`, `trimesh`, `numpy` for the CAD/DFM worker.
+Requirements: Node 24+; `arduino-cli` with the `arduino:avr` core and libraries (`Servo`, `Adafruit GFX Library`, `Adafruit SSD1306`, `DHT sensor library`, `LiquidCrystal I2C`); optional `esp32:esp32` core for ESP32 builds and `rp2040:rp2040` (arduino-pico) for Pico builds; Python 3 with `build123d`, `trimesh`, `numpy` for the CAD/DFM worker.
 
 ```bash
 cp .env.example .env        # then set FIREWORKS_API_KEY (and FIREWORKS_PROJECT_ID)
@@ -44,16 +44,19 @@ The AI backend uses Fireworks' OpenAI-compatible `/chat/completions` endpoint wi
 
 | Area | Status | Evidence |
 |---|---|---|
-| Component catalog ("digital DNA") | **28 parts** including ESP32 DevKit V1 (3.3 V, strapping/input-only/flash/ADC2 rules) | `npm run catalog:validate` → `catalog ok: 28 parts` |
-| Deterministic verifiers (T0 ERC + mechanical + T2 power) | **20+ ERC rules** (AVR + ESP32 strapping/input-only/flash/ADC2+Wi-Fi/5V-on-3.3V, UART/PWM/ADC/I2C/GPIO overload/missing ground/voltage/VIN/collisions) + algebraic DC power-rail solver (5 V and 3.3 V boards) + deterministic one-click fixes | `npm run bench` → **52 cases, 41/41 faults caught (100%), 0/11 controls flagged** |
+| Component catalog ("digital DNA") | **29 parts** including ESP32 DevKit V1 and Raspberry Pi Pico (RP2040) with board rules | `npm run catalog:validate` → `catalog ok: 29 parts` |
+| Deterministic verifiers (T0 ERC + mechanical + T2 power) | **20+ ERC rules** (AVR + ESP32 strapping/input-only/flash/ADC2+Wi-Fi/5V-on-3.3V, UART/PWM/ADC/I2C/GPIO overload/missing ground/voltage/VIN/collisions) + algebraic DC power-rail solver (5 V and 3.3 V boards) + deterministic one-click fixes | `npm run bench` → **53 cases, 41/41 faults caught (100%), 0/12 controls flagged** |
 | Real firmware compile | `arduino-cli` with `arduino:avr` core; structured compile diagnostics | `compile: true 18184 bytes` in ~1.5 s (cached in memory) |
 | Instruction-accurate simulation (T1) | `avr8js` CPU + timers + USART + GPIO + TWI + ADC; device models for LED, button, buzzer, SSD1306 OLED (I2C framebuffer), 16×2 LCD (PCF8574 I2C), HC-SR04, servo, TT motor via L298N/TB6612, relay/pump, analog sensors | `packages/sim/src/sim.test.ts` — 6 tests, all 5 AVR projects compile & simulate |
+| RP2040 in-browser emulation (M2 fallback) | `rp2040js` + vendored open-source bootrom; arduino-pico compile → `.bin`/`.uf2`; USB CDC + UART0 serial, GPIO/PWM/LED/buzzer/button/motor models, UF2 download | `packages/sim/src/rp2040.test.ts` — 5 tests: LED blink, button → `pressed` + buzzer, generic input injection; API `/simulate` returns `runtime: "rp2040"` |
 | T3 coupled power physics | Motor current from real PWM duty/stall → battery Rint sag → regulator dropout → bulk-cap RC smoothing → **brownout reset restarts firmware** | `packages/sim/src/t3.test.ts` — 3 tests (2S pack stable, 9V PP3 sags, weak pack browns out) |
 | ESP32 (M2) | ESP32 DevKit V1 catalog part + board rules, ESP32-specific ERC, 3.3 V power rail (`wifi_burst`), real `esp32:esp32` compile → `.bin`, QEMU worker adapter | `packages/sim/src/esp32.test.ts` — 4 tests; QEMU binary not installed in this env |
 | Parametric CAD + DFM (M2) | build123d exact B-rep: mounting plate (mount-frame holes) and enclosure + lid (screw bosses, USB cutout) → STL + STEP; trimesh DFM (watertight, volume, overhang %, wall thickness, clearance, interference) | `packages/cad` tests (4) + `services/cad/generate.py`; CAD tab with 3D STL preview |
 | Regional sourcing (M2) | Robocraze (Shopify) + Zbotic (WooCommerce) adapters, token matching, snapshot overlay, graceful 429/403 fallback; BOM shows pricing source + sync button | `packages/sourcing` tests (6); live endpoints rate-limited/blocked from this network |
 | Sharing, classroom & comments (M2) | Read-only `/share/<token>` workbench, share modal, teacher classroom overview (assignments + checks + comments), comments API/UI | API + UI tested via HTTP; read-only route |
 | Yjs multiplayer (M3) | Granular Yjs document mapping, WebSocket hub `/collab/:projectId` with presence + persistence, browser client with online pill + selection presence | `packages/collab` tests (3) + `apps/api/src/collab.test.ts` (two-client WS sync) |
+| Pilot & hardware validation scripts (M3) | `pilot:validate` (full bench report for all 7 projects incl. RP2040), `pilot:score` (go/no-go scorecard from results JSON), `hil:replay` (parse recorded `@B:` serial logs + compare pins) | `npm run pilot:validate` → 7/7 projects PASS; `npm run pilot:score` → GO; `npm run hil:replay` → matches |
+| Catalog contribution workflow | Done | `CONTRIBUTING.md`, `docs/catalog-contribution.md`, PR template, draft JSON validation in `catalog:validate`, catalog invariant tests | `CONTRIBUTING.md`, `docs/catalog-contribution.md`, `packages/catalog/src/catalog.test.ts` |
 | HIL telemetry (M3) | `@B:{json}` serial protocol, firmware instrumentation (`breadbox_telemetry.h`, 115200 baud), parser + compare, UI HIL bench connect | `packages/sim/src/hil.test.ts` instruments + compiles + simulates telemetry frames from emulated UART |
 | MCP adapter (M3) | stdio JSON-RPC MCP server exposing all 15 tools to external agents | `cloud/mcp-server` test (initialize/list/call/mutate) |
 | Bench export + CI/Docker | `bench:export` → cases.jsonl/predictions.jsonl/summary.json; GitHub Actions (core/AVR/ESP32/CAD); Dockerfile + compose | `npm run bench:export`; files in `.github/workflows`, `Dockerfile`, `infra/` |
@@ -92,7 +95,8 @@ breadbox/
     cad/                  build123d CAD request/runner wrapper (calls services/cad)
     sourcing/             Robocraze/Zbotic adapters, matching, offers snapshot overlay
     collab/               Yjs ProjectDoc ↔ Y.Doc mapping + granular diff
-    telemetry/            HIL @B:{json} protocol parser + firmware instrumentation
+    telemetry/            HIL @B:{json} protocol parser + firmware instrumentation + log summary
+    cad/, artifacts/ ...  see above
   cloud/
     mcp-server/           MCP stdio server exposing all tools to external agents
   services/
@@ -122,6 +126,9 @@ breadbox/
 | `npm run bench:export` | Export bench cases/predictions/summary to `.data/bench-export/` |
 | `npm run sourcing:sync` | Fetch live vendor offers (Robocraze/Zbotic) into `.data/offers-snapshot.json` |
 | `npm run mcp` | Run the Breadbox MCP server on stdio (`--template`/`--project`/`--save`) |
+| `npm run pilot:validate` | Run all projects through checks/compile/sim and write `docs/pilot/hardware-validation-report.md` |
+| `npm run pilot:score -- <results.json>` | Score pilot observations and print the go/no-go decision |
+| `npm run hil:replay -- --file <log> [--expect ...]` | Replay a recorded HIL serial log and check telemetry pins |
 
 ### API endpoints
 
@@ -149,7 +156,7 @@ ProjectDoc (Zod) ──► Netlist ──► Verifiers (ERC, power, collision) �
 
 ## Known limitations
 
-- **ESP32 emulation** needs `qemu-system-xtensa` (cloud QEMU worker). ESP32 compile, ERC and power checks work without it; `/simulate` returns a structured "compiled, QEMU unavailable" response.
+- **ESP32 emulation** needs `qemu-system-xtensa` (cloud QEMU worker). ESP32 compile, ERC and power checks work without it; `/simulate` returns a structured "compiled, QEMU unavailable" response. **RP2040 (Pico) emulation works fully in-browser** via rp2040js.
 - **Live vendor price sync** is blocked/rate-limited from this network (Robocraze 429, Zbotic 403); adapters are fixture-tested and fall back to curated INR prices.
 - **Physical hardware steps** (WebSerial flashing, HIL from a real board) are covered by protocol-level tests (STK500 mock bootloader, telemetry from emulated UART) but not on physical boards in this environment.
 - **Student pilots** are prepared (`docs/pilot/`) but not executed here.

@@ -43,6 +43,23 @@
 4. (15 min) Intentional failure test (if safe): block a wheel → observe battery sag (9V PP3 kit) vs stable 2S kit; compare with the power diagnostic.
 5. (10 min) Survey + debrief.
 
+
+## Tooling for facilitators
+
+| Command | When | What it does |
+|---|---|---|
+| `npm run pilot:validate` | Before pilot #2 | Runs every canonical project through ERC, power, compile and simulation (AVR + RP2040) and writes `docs/pilot/hardware-validation-report.md` with predicted observations and a sim-vs-real recording sheet. |
+| `npm run hil:replay -- --file <log> [--expect '{"D2":1}']` | During bench debugging | Parses a recorded serial log containing `@B:` telemetry frames (use the Simulate tab → **＋ HIL telemetry** + **🔌 Connect real board** to capture), prints frame summary and compares latest pin values against expectations. |
+| `npm run pilot:score -- <results.json>` | After each pilot | Scores completion, time, mentor interventions, learning check, AI acceptance, sim-vs-real mismatches and safety against the go/no-go thresholds. Start from `docs/pilot/results-template.json`; `docs/pilot/sample-results.json` shows the expected format. |
+| `npm run pilot:score` | Demo | Scores the bundled sample results (pilot2 → GO). |
+
+### Suggested pilot #2 bench flow with HIL
+
+1. Flash the instrumented firmware (`Firmware tab → ＋ HIL telemetry → ⚡ Flash via USB`).
+2. In the Simulate tab connect the board (`🔌 Connect real board`) and exercise the inputs listed in the hardware validation report.
+3. Copy the serial monitor output (including `@B:{...}` lines) to a log file and run `npm run hil:replay -- --file <log> --expect '<pins>'` to confirm the physical pins match the simulation prediction.
+4. Record any mismatch (and its cause) in `results-template.json`, then run `npm run pilot:score`.
+
 ### Go / no-go for next phase
 
 - Go if: ≥ 70% teams get a working kit with ≤ 1 mentor intervention, sim-vs-real mismatches are explainable (tolerances/calibration, not design errors), and no safety incidents.

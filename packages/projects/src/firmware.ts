@@ -311,3 +311,33 @@ void loop() {
   delay(2000);
 }
 `;
+
+export const PICO_BLINK_BUTTON_SKETCH = `// Breadbox template: Raspberry Pi Pico blink + button + buzzer (RP2040)
+const uint8_t LED_PIN = 15;
+const uint8_t BUTTON_PIN = 14;
+const uint8_t BUZZER_PIN = 13;
+
+void setup() {
+  pinMode(LED_PIN, OUTPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  Serial.begin(115200);
+  Serial.println("Pico ready");
+}
+
+void loop() {
+  bool pressed = digitalRead(BUTTON_PIN) == LOW;
+  if (pressed) {
+    digitalWrite(LED_PIN, HIGH);
+    digitalWrite(BUZZER_PIN, HIGH);
+    Serial.println("pressed");
+    delay(100);
+  } else {
+    digitalWrite(BUZZER_PIN, LOW);
+    digitalWrite(LED_PIN, HIGH);
+    delay(250);
+    digitalWrite(LED_PIN, LOW);
+    delay(250);
+  }
+}
+`;

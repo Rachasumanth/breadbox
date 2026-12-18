@@ -9,6 +9,7 @@ export const BOARD_FQBN: Record<string, string> = {
   'arduino-uno-r3': 'arduino:avr:uno',
   'arduino-nano-v3': 'arduino:avr:nano',
   'esp32-devkit-v1': 'esp32:esp32:esp32',
+  'raspberry-pi-pico': 'rp2040:rp2040:rpipico',
 };
 
 export interface CompileInput {
@@ -22,9 +23,11 @@ export interface CompileResult {
   success: boolean;
   /** AVR HEX image (base64). Present for AVR boards. */
   hexBase64?: string;
-  /** ESP32 binary image (base64). Present for ESP32 boards. */
+  /** ESP32/RP2040 binary image (base64). Present for ESP32/RP2040 boards. */
   binBase64?: string;
-  artifactFormat?: 'hex' | 'bin';
+  /** RP2040 UF2 drag-and-drop image (base64). Present for RP2040 boards. */
+  uf2Base64?: string;
+  artifactFormat?: 'hex' | 'bin' | 'uf2';
   sizeBytes?: number;
   diagnostics: Diagnostic[];
   stderr: string;
@@ -146,7 +149,8 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     }
     let hexBase64: string | undefined;
     let binBase64: string | undefined;
-    let artifactFormat: 'hex' | 'bin' | undefined;
+    let uf2Base64: string | undefined;
+    let artifactFormat: 'hex' | 'bin' | 'uf2' | undefined;
     let sizeBytes: number | undefined;
     if (res.status === 0) {
       const files = readdirSync(outDir);
@@ -160,6 +164,8 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
         const bin = readFileSync(join(outDir, binFile));
         binBase64 = bin.toString('base64');
         artifactFormat = 'bin';
+        const uf2File = files.find((f) => f.endsWith('.ino.uf2'));
+        if (uf2File) uf2Base64 = readFileSync(join(outDir, uf2File)).toString('base64');
       } else {
         diagnostics.push({
           code: 'FW_NO_OUTPUT',
@@ -186,6 +192,7 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
       success,
       hexBase64,
       binBase64,
+      uf2Base64,
       artifactFormat,
       sizeBytes,
       diagnostics,

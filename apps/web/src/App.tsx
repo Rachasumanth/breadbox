@@ -517,8 +517,11 @@ export default function App() {
   };
 
   const downloadHex = () => {
-    if (!doc || !compileRes?.hexBase64) return;
-    downloadText(doc.firmware.entry.replace(/\.ino$/i, '') + '.hex', atob(compileRes.hexBase64), 'text/plain');
+    if (!doc || !compileRes?.success) return;
+    const base = doc.firmware.entry.replace(/\.ino$/i, '');
+    if (compileRes.hexBase64) downloadText(base + '.hex', atob(compileRes.hexBase64), 'text/plain');
+    else if (compileRes.uf2Base64) downloadBase64(base + '.uf2', compileRes.uf2Base64, 'application/octet-stream');
+    else if (compileRes.binBase64) downloadBase64(base + '.bin', compileRes.binBase64, 'application/octet-stream');
   };
 
   const flashFirmware = async () => {
@@ -530,8 +533,16 @@ export default function App() {
         res = await compile(doc);
         setCompileRes(res);
       }
-      if (!res.success || !res.hexBase64) {
+      if (!res.success) {
         setFlashStatus('Compile failed — fix the errors first.');
+        return;
+      }
+      if (!res.hexBase64) {
+        setFlashStatus(
+          res.uf2Base64
+            ? 'Pico firmware compiled — download the .uf2 and drag it onto the RPI-RP2 USB drive (hold BOOTSEL while plugging in).'
+            : 'This board uses a binary image — download it and flash with the board toolchain (esptool / UF2).',
+        );
         return;
       }
       const hexText = atob(res.hexBase64);
@@ -923,8 +934,13 @@ export default function App() {
                   <button className="btn primary" onClick={runCompile} disabled={!!busy}>
                     {busy === 'Compiling…' ? 'Compiling…' : '⚙ Compile'}
                   </button>
-                  <button className="btn" onClick={downloadHex} disabled={!compileRes?.hexBase64} title="Download the compiled HEX file">
-                    ⬇ HEX
+                  <button
+                    className="btn"
+                    onClick={downloadHex}
+                    disabled={!compileRes?.success || !(compileRes?.hexBase64 || compileRes?.uf2Base64 || compileRes?.binBase64)}
+                    title="Download the compiled firmware image"
+                  >
+                    ⬇ {compileRes?.uf2Base64 ? 'UF2' : compileRes?.hexBase64 ? 'HEX' : 'BIN'}
                   </button>
                   <button className="btn" onClick={flashFirmware} disabled={!!busy} title="Flash over USB using WebSerial (Chrome/Edge desktop)">
                     ⚡ Flash via USB
