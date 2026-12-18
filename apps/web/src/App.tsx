@@ -1,29 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   acceptProposal,
+  addComment,
   applyFix,
   compile,
   createProject,
+  generateCad,
   getBom,
   getCatalog,
-  getGuide,
-  generateCad,
-  getShare,
-  shareProject,
   getClassroom,
   getComments,
-  addComment,
+  getGuide,
   getHealth,
   getProject,
   getProjects,
+  getShare,
   getTemplates,
   rejectProposal,
   runAgent,
   saveProject,
+  shareProject,
   simulate,
   syncSourcing,
   verify,
 } from './api';
+import type { CadResponse } from './api';
 import { Scene3D } from './Scene3D';
 import { downloadBase64, downloadText, flashHexViaWebSerial } from './serial';
 import { CollabClient, type CollabStatus } from './collab';
@@ -31,53 +32,63 @@ import { connectHil, type HilConnection } from './hil';
 import { instrumentFirmware } from '@breadbox/telemetry';
 import type { PeerInfo } from '@breadbox/collab';
 import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, VerifyResponse } from './types';
-import { connectPins, disconnectPin, nextComponentId, nextFreePosition, removeComponent, type PinRef } from './wiring';
+import { connectPins, disconnectPin, findNetOfPin, nextComponentId, nextFreePosition, removeComponent, type PinRef } from './wiring';
+import { TopBar, type FileMenuActions, type Mode } from './ui/TopBar';
+import { PartsPanel, OutlinerContent } from './ui/PartsPanel';
+import { InspectorPanel, NetInspector, NetlistPanel } from './ui/Inspector';
+import { AIPanel, buildExplanation, fixStepsFor, type AgentDial, type ChatMessage } from './ui/AIPanel';
+import { EnvStrip, TelemetryContent, TelemetryDrawer, DEFAULT_ENV, type EnvState } from './ui/Telemetry';
+import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, FaultCallouts, type Tool } from './ui/CanvasOverlays';
+import { CodeView } from './ui/CodeView';
+import { ExportKit, type CadItemState, type ExportTab } from './ui/ExportKit';
+import { Welcome, type RecentProject } from './ui/Welcome';
+import { MobileApp, type MobileTab } from './ui/Mobile';
+import { Icon } from './ui/icons';
+import { Kbd } from './ui/controls';
+import { useIsMobile } from './ui/hooks';
+import {
+  categoryIcon,
+  diagnosticComponentIds,
+  isBrokenRover,
+  makeBrokenRover,
+  powerSnapshot,
+  restoreHealthyRover,
+  shortPartName,
+  timeAgo,
+} from './ui/helpers';
+import { base64ToBytes, buildZip, downloadZip, type ZipEntry } from './zip';
 
-type Tab = 'checks' | 'firmware' | 'sim' | 'bom' | 'cad' | 'agent';
+type Modal = 'shortcuts' | 'preferences' | 'projects' | null;
+type Guide = Awaited<ReturnType<typeof getGuide>>;
 
-const CATEGORIES = ['all', 'board', 'sensor', 'actuator', 'driver', 'display', 'power', 'passive', 'mechanical'];
+function slug(name: string): string {
+  return name.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'robot';
+}
 
 export default function App() {
+  const isMobile = useIsMobile();
+  const isNarrow = useIsMobile(1181);
+
+  // ── Remote data ────────────────────────────────────────────────────────────
   const [health, setHealth] = useState<any>(null);
   const [catalog, setCatalog] = useState<Part[]>([]);
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [recent, setRecent] = useState<RecentProject[]>([]);
+  const [loaded, setLoaded] = useState(false);
+
+  // ── Project / editor state ────────────────────────────────────────────────
+  const [view, setView] = useState<'welcome' | 'workspace'>('welcome');
   const [doc, setDoc] = useState<ProjectDoc | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [pendingPin, setPendingPin] = useState<PinRef | null>(null);
-  const [tab, setTab] = useState<Tab>('checks');
   const [verifyRes, setVerifyRes] = useState<VerifyResponse | null>(null);
   const [bom, setBom] = useState<{ items: BomItem[]; totalInr: number } | null>(null);
-  const [pricing, setPricing] = useState<{ source: string; fetchedAt?: string; status?: Array<{ vendor: string; ok: boolean; matched: number; error?: string }> } | null>(null);
+  const [pricing, setPricing] = useState<{ source: string; fetchedAt?: string } | null>(null);
   const [sourcingBusy, setSourcingBusy] = useState(false);
   const [sourcingMsg, setSourcingMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'dirty'>('saved');
-
-  const [catQuery, setCatQuery] = useState('');
-  const [catCategory, setCatCategory] = useState('all');
-
-  const [compileRes, setCompileRes] = useState<any>(null);
-  const [simRes, setSimRes] = useState<any>(null);
-  const [simDuration, setSimDuration] = useState(1500);
-  const [simInputs, setSimInputs] = useState<Record<string, number>>({});
-
-  const [agentPrompt, setAgentPrompt] = useState('');
-  const [proposal, setProposal] = useState<Proposal | null>(null);
-  const [agentLog, setAgentLog] = useState<string | null>(null);
-  const [previewProposal, setPreviewProposal] = useState(true);
-  const [guideBusy, setGuideBusy] = useState(false);
-  const [flashStatus, setFlashStatus] = useState<string | null>(null);
-  const [cadKind, setCadKind] = useState<'enclosure' | 'plate'>('enclosure');
-  const [cadWallMm, setCadWallMm] = useState(2.4);
-  const [cadThicknessMm, setCadThicknessMm] = useState(3);
-  const [cadMarginMm, setCadMarginMm] = useState(8);
-  const [cadRes, setCadRes] = useState<any>(null);
-  const [cadBusy, setCadBusy] = useState(false);
-  const [showCadPreview, setShowCadPreview] = useState(true);
-  const [hilStatus, setHilStatus] = useState<string>('not connected');
-  const [hilFrame, setHilFrame] = useState<any>(null);
-  const hilConnRef = useRef<HilConnection | null>(null);
   const [readOnly, setReadOnly] = useState(false);
   const [shareToken, setShareToken] = useState<string | null>(null);
   const [peers, setPeers] = useState<PeerInfo[]>([]);
@@ -92,12 +103,124 @@ export default function App() {
   const [commentText, setCommentText] = useState('');
   const [commentAuthor, setCommentAuthor] = useState(localStorage.getItem('breadbox-name') || 'Student');
 
+  // ── UI chrome state ────────────────────────────────────────────────────────
+  const [mode, setMode] = useState<Mode>('design');
+  const [leftOpen, setLeftOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(true);
+  const [leftTab, setLeftTab] = useState<'parts' | 'outliner'>('parts');
+  const [wireLeftTab, setWireLeftTab] = useState<'netlist' | 'outliner'>('netlist');
+  const [rightTab, setRightTab] = useState<'inspector' | 'agent'>('inspector');
+  const [fileMenuOpen, setFileMenuOpen] = useState(false);
+  const [modal, setModal] = useState<Modal>(null);
+  const [units, setUnits] = useState<'metric' | 'imperial'>(() => (localStorage.getItem('breadbox-units') === 'imperial' ? 'imperial' : 'metric'));
+  const [toastMsg, setToastMsg] = useState<{ id: number; text: string } | null>(null);
+  const [layers, setLayers] = useState({ xray: false, pinLabels: true, sensorCones: false });
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
+  const [activeTool, setActiveTool] = useState<Tool>('select');
+  const [snapOn, setSnapOn] = useState(true);
+  const [catQuery, setCatQuery] = useState('');
+  const [catCategory, setCatCategory] = useState('all');
+  const [selectedNetId, setSelectedNetId] = useState<string | null>(null);
+  const [netFilter, setNetFilter] = useState('');
+  const [wireColorId, setWireColorId] = useState('blue');
+  const [wireSnap, setWireSnap] = useState(true);
+  const [wireOrthogonal, setWireOrthogonal] = useState(true);
+  const [wireAutoRoute, setWireAutoRoute] = useState(false);
+  const [mobileTab, setMobileTab] = useState<MobileTab>('workspace');
+  const [dragGhost, setDragGhost] = useState<{ part: Part; x: number; y: number; over: boolean } | null>(null);
+
+  // ── Undo / redo ────────────────────────────────────────────────────────────
+  const historyRef = useRef<string[]>([]);
+  const futureRef = useRef<string[]>([]);
+  const [, setHistTick] = useState(0);
+
+  // ── Simulation / telemetry state ──────────────────────────────────────────
+  const [compileRes, setCompileRes] = useState<any>(null);
+  const [simRes, setSimRes] = useState<any>(null);
+  const [simDuration, setSimDuration] = useState(1500);
+  const [simInputs, setSimInputs] = useState<Record<string, number>>({});
+  const [simRunning, setSimRunning] = useState(false);
+  const [simPaused, setSimPaused] = useState(false);
+  const [simElapsedMs, setSimElapsedMs] = useState(0);
+  const [env, setEnv] = useState<EnvState>(DEFAULT_ENV);
+  const [telemetryOpen, setTelemetryOpen] = useState(true);
+  const [flashStatus, setFlashStatus] = useState<string | null>(null);
+  const [hilStatus, setHilStatus] = useState<string>('not connected');
+  const [hilFrame, setHilFrame] = useState<any>(null);
+  const [hilConnected, setHilConnected] = useState(false);
+  const hilConnRef = useRef<HilConnection | null>(null);
+
+  // ── AI co-pilot state ──────────────────────────────────────────────────────
+  const [agentPrompt, setAgentPrompt] = useState('');
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [agentLog, setAgentLog] = useState<string | null>(null);
+  const [previewProposal, setPreviewProposal] = useState(true);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentError, setAgentError] = useState<string | null>(null);
+  const [dial, setDial] = useState<AgentDial>('cobuild');
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const msgIdRef = useRef(0);
+
+  // ── Export kit state ───────────────────────────────────────────────────────
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportTab, setExportTab] = useState<ExportTab>('bom');
+  const [wiringStep, setWiringStep] = useState(0);
+  const [completedSteps, setCompletedSteps] = useState<Set<number>>(new Set());
+  const [guide, setGuide] = useState<Guide | null>(null);
+  const [guideBusy, setGuideBusy] = useState(false);
+  const [cadItems, setCadItems] = useState<CadItemState[]>([
+    { kind: 'enclosure', status: 'idle' },
+    { kind: 'plate', status: 'idle' },
+  ]);
+  const [cadBusy, setCadBusy] = useState(false);
+  const [cadError, setCadError] = useState<string | null>(null);
+  const cadSigRef = useRef<string>('');
+
+  // ── Refs ───────────────────────────────────────────────────────────────────
   const lastSavedRef = useRef<string>('');
   const savingRef = useRef(false);
   const collabRef = useRef<CollabClient | null>(null);
   const applyingRemoteRef = useRef(false);
+  const partsSearchRef = useRef<HTMLInputElement | null>(null);
+  const docRef = useRef<ProjectDoc | null>(null);
+  docRef.current = doc;
+  const modeRef = useRef<Mode>('design');
+  modeRef.current = mode;
 
-  // ── Initial load (normal workspace or read-only share link) ───────────────
+  const toast = (text: string) => setToastMsg({ id: Date.now(), text });
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(null), 3600);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
+
+  const roverTemplate = useMemo(() => templates.find((t) => t.id === 'tpl-obstacle-rover')?.doc ?? null, [templates]);
+  const canToggleBroken = !!doc && !!roverTemplate && roverTemplateExists(doc);
+  const brokenDemo = !!doc && isBrokenRover(doc);
+  const engine: 'local' | 'cloud' = mode === 'simulate' || agentBusy || !!busy ? 'cloud' : 'local';
+
+  // ── Recent projects (with fault counts) ────────────────────────────────────
+  const refreshRecent = async () => {
+    try {
+      const p = await getProjects();
+      const base: RecentProject[] = p.projects
+        .map((x) => ({ id: x.id, name: x.name, updatedAt: x.updatedAt, components: x.components }))
+        .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+      setRecent(base);
+      for (const item of base.slice(0, 6)) {
+        getProject(item.id)
+          .then(async (res) => {
+            const v = await verify(res.project);
+            setRecent((prev) => prev.map((r) => (r.id === item.id ? { ...r, errors: v.errors, warnings: v.warnings } : r)));
+          })
+          .catch(() => {});
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // ── Initial load ───────────────────────────────────────────────────────────
   useEffect(() => {
     (async () => {
       try {
@@ -114,21 +237,20 @@ export default function App() {
           setComments(shared.comments);
           lastSavedRef.current = JSON.stringify(shared.project);
           setDoc(shared.project);
+          setLeftOpen(false);
+          setRightTab('inspector');
+          setView('workspace');
+          setLoaded(true);
           return;
         }
-        const p = await getProjects();
-        let loaded: ProjectDoc;
-        if (p.projects.length > 0) {
-          loaded = (await getProject(p.projects[0].id)).project;
-        } else {
-          loaded = (await createProject({ templateId: 'tpl-line-follower' })).project;
-        }
-        lastSavedRef.current = JSON.stringify(loaded);
-        setDoc(loaded);
+        refreshRecent();
+        setLoaded(true);
       } catch (e) {
         setError((e as Error).message);
+        setLoaded(true);
       }
     })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // ── Yjs real-time collaboration (one room per project) ────────────────────
@@ -158,13 +280,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.id, readOnly]);
 
-  // Push local edits to the shared Y.Doc
   useEffect(() => {
     if (!doc || readOnly || applyingRemoteRef.current) return;
     collabRef.current?.pushDoc(doc);
   }, [doc, readOnly]);
 
-  // Broadcast selection presence
   useEffect(() => {
     if (readOnly) return;
     collabRef.current?.setSelection(selectedId);
@@ -174,8 +294,17 @@ export default function App() {
   useEffect(() => {
     if (!doc) return;
     const t = setTimeout(() => {
-      verify(doc).then(setVerifyRes).catch(() => {});
-      getBom(doc).then((r) => { if (r.ok) { setBom(r.data); setPricing(r.pricing ?? null); } }).catch(() => {});
+      verify(doc)
+        .then(setVerifyRes)
+        .catch(() => {});
+      getBom(doc)
+        .then((r) => {
+          if (r.ok) {
+            setBom(r.data);
+            setPricing(r.pricing ?? null);
+          }
+        })
+        .catch(() => {});
     }, 250);
     return () => clearTimeout(t);
   }, [doc]);
@@ -210,57 +339,289 @@ export default function App() {
     return () => clearTimeout(t);
   }, [doc, readOnly]);
 
-  // ── Escape cancels pending wiring ─────────────────────────────────────────
+  // ── Simulation timer ───────────────────────────────────────────────────────
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPendingPin(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
+    if (!simRunning || simPaused) return;
+    const iv = setInterval(() => {
+      setSimElapsedMs((prev) => {
+        const next = prev + 100;
+        if (next >= simDuration) {
+          setSimRunning(false);
+          return simDuration;
+        }
+        return next;
+      });
+    }, 100);
+    return () => clearInterval(iv);
+  }, [simRunning, simPaused, simDuration]);
 
+  // ── Derived ────────────────────────────────────────────────────────────────
+  const selectedComp = doc && selectedId ? doc.components[selectedId] : null;
+  const selectedPart = selectedComp ? catalog.find((p) => p.id === selectedComp.partId) : null;
+  const errorCount = verifyRes?.errors ?? 0;
+  const warningCount = verifyRes?.warnings ?? 0;
+  const faultComponents = useMemo(() => diagnosticComponentIds(verifyRes?.diagnostics ?? []), [verifyRes]);
+  const previewing = !!(proposal && previewProposal);
+  const visibleDoc = useMemo(() => {
+    if (!doc || hiddenIds.size === 0) return doc;
+    const d = structuredClone(doc);
+    for (const id of hiddenIds) delete d.components[id];
+    for (const [nid, net] of Object.entries(d.nets)) {
+      net.connections = net.connections.filter((c) => !hiddenIds.has(c.componentId));
+      if (net.connections.length === 0) delete d.nets[nid];
+    }
+    for (const [wid, w] of Object.entries(d.wires)) {
+      if (hiddenIds.has(w.from.componentId) || hiddenIds.has(w.to.componentId) || !d.nets[w.netId]) delete d.wires[wid];
+    }
+    return d;
+  }, [doc, hiddenIds]);
+  const sceneDocMaybe = previewing && proposal ? proposal.stagedDoc : visibleDoc;
+  const canUndo = historyRef.current.length > 0;
+  const canRedo = futureRef.current.length > 0;
+
+  // ── History helpers ────────────────────────────────────────────────────────
+  const pushHistory = () => {
+    const d = docRef.current;
+    if (!d) return;
+    historyRef.current.push(JSON.stringify(d));
+    if (historyRef.current.length > 60) historyRef.current.shift();
+    futureRef.current = [];
+    setHistTick((t) => t + 1);
+  };
   const updateDoc = (fn: (d: ProjectDoc) => ProjectDoc) => {
+    if (readOnly) return;
+    pushHistory();
+    setDoc((prev) => (prev ? fn(structuredClone(prev)) : prev));
+  };
+  const updateDocSilent = (fn: (d: ProjectDoc) => ProjectDoc) => {
     if (readOnly) return;
     setDoc((prev) => (prev ? fn(structuredClone(prev)) : prev));
   };
+  const replaceDocWithHistory = (next: ProjectDoc) => {
+    pushHistory();
+    lastSavedRef.current = JSON.stringify(next);
+    setDoc(next);
+  };
+  const undo = () => {
+    const prev = historyRef.current.pop();
+    const cur = docRef.current;
+    if (!prev || !cur) return;
+    futureRef.current.push(JSON.stringify(cur));
+    setDoc(JSON.parse(prev));
+    setSelectedId(null);
+    setPendingPin(null);
+    setHistTick((t) => t + 1);
+  };
+  const redo = () => {
+    const next = futureRef.current.pop();
+    const cur = docRef.current;
+    if (!next || !cur) return;
+    historyRef.current.push(JSON.stringify(cur));
+    setDoc(JSON.parse(next));
+    setSelectedId(null);
+    setPendingPin(null);
+    setHistTick((t) => t + 1);
+  };
 
-  const selectedComp = doc && selectedId ? doc.components[selectedId] : null;
-  const selectedPart = selectedComp ? catalog.find((p) => p.id === selectedComp.partId) : null;
+  // ── Loading / opening projects ─────────────────────────────────────────────
+  const openLoadedDoc = (d: ProjectDoc, opts?: { keepExport?: boolean }) => {
+    collabRef.current?.close();
+    collabRef.current = null;
+    lastSavedRef.current = JSON.stringify(d);
+    setDoc(d);
+    setSelectedId(null);
+    setPendingPin(null);
+    setProposal(null);
+    setAgentError(null);
+    setAgentLog(null);
+    setSimRes(null);
+    setCompileRes(null);
+    setSimRunning(false);
+    setSimPaused(false);
+    setSimElapsedMs(0);
+    setVerifyRes(null);
+    setMessages([]);
+    setSelectedNetId(null);
+    setHiddenIds(new Set());
+    historyRef.current = [];
+    futureRef.current = [];
+    setHistTick((t) => t + 1);
+    setWiringStep(0);
+    setCompletedSteps(new Set());
+    setGuide(null);
+    cadSigRef.current = '';
+    if (!opts?.keepExport) {
+      setExportOpen(false);
+      setMobileTab('workspace');
+    }
+    setMode('design');
+    setActiveTool('select');
+    setLeftOpen(!readOnly);
+    setRightOpen(true);
+    setRightTab('inspector');
+    setView('workspace');
+    setMobileTab('workspace');
+  };
 
-  const filteredParts = useMemo(() => {
-    const q = catQuery.trim().toLowerCase();
-    return catalog.filter(
-      (p) =>
-        (catCategory === 'all' || p.category === catCategory) &&
-        (!q || `${p.id} ${p.name} ${p.category} ${p.education?.summary ?? ''}`.toLowerCase().includes(q)),
-    );
-  }, [catalog, catQuery, catCategory]);
-
-  const errorCount = verifyRes?.errors ?? 0;
-  const warningCount = verifyRes?.warnings ?? 0;
-
-  // ── Actions ───────────────────────────────────────────────────────────────
-  const newFromTemplate = async (templateId: string) => {
-    if (!templateId) return;
+  const openTemplate = async (templateId: string, opts?: { brokenDemo?: boolean; projectName?: string }) => {
+    if (busy) return;
     setBusy('Creating project…');
     try {
-      const res = await createProject({ templateId });
-      lastSavedRef.current = JSON.stringify(res.project);
-      setDoc(res.project);
-      setSelectedId(null);
-      setPendingPin(null);
-      setProposal(null);
-      setSimRes(null);
-      setCompileRes(null);
+      const created = await createProject({ templateId, name: opts?.projectName });
+      let d = created.project;
+      if (opts?.brokenDemo) {
+        d = makeBrokenRover(d);
+        const saved = await saveProject(d.id, d);
+        d = saved.project;
+      }
+      openLoadedDoc(d);
+      refreshRecent();
+      toast(
+        opts?.brokenDemo
+          ? `${d.meta.name} loaded with the Broken Robot demo wiring — open Simulate to see the brownout.`
+          : `${d.meta.name} created from template.`,
+      );
     } catch (e) {
       setError((e as Error).message);
+      toast('Could not create project: ' + (e as Error).message);
     } finally {
       setBusy(null);
     }
   };
 
+  const openBlank = async (partId?: string) => {
+    if (busy) return;
+    setBusy('Creating project…');
+    try {
+      const created = await createProject({ name: partId ? `${shortPartName(catalog.find((p) => p.id === partId))} build` : 'Untitled project' });
+      let d = created.project;
+      let addedId: string | null = null;
+      if (partId) {
+        d = structuredClone(d);
+        addedId = nextComponentId(d, partId);
+        d.components[addedId] = { id: addedId, partId, transform: { position: nextFreePosition(d, catalog, partId), rotation: [0, 0, 0, 1] } };
+        const saved = await saveProject(d.id, d);
+        d = saved.project;
+      }
+      openLoadedDoc(d);
+      if (addedId) setSelectedId(addedId);
+      refreshRecent();
+    } catch (e) {
+      setError((e as Error).message);
+      toast('Could not create project: ' + (e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openProject = async (id: string, openExport = false) => {
+    setBusy('Opening project…');
+    try {
+      const res = await getProject(id);
+      openLoadedDoc(res.project, { keepExport: openExport });
+      if (openExport) openExportKitFor(res.project);
+      refreshRecent();
+    } catch (e) {
+      setError((e as Error).message);
+      toast('Could not open project: ' + (e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const openAiBuild = async (prompt: string, projectName?: string) => {
+    if (busy) return;
+    setBusy('Creating project…');
+    let createdDoc: ProjectDoc | null = null;
+    try {
+      const created = await createProject({ name: projectName ?? 'ai_build' });
+      createdDoc = created.project;
+      openLoadedDoc(created.project);
+      refreshRecent();
+      setAgentPrompt(prompt);
+      setRightOpen(true);
+      setRightTab('agent');
+      if (isMobile) setMobileTab('agent');
+    } catch (e) {
+      setError((e as Error).message);
+      toast('Could not start AI build: ' + (e as Error).message);
+      setBusy(null);
+      return;
+    }
+    if (createdDoc) {
+      await runAgentWith(createdDoc, prompt);
+    }
+  };
+
+  const importConfig = async (file: File) => {
+    if (file.name.toLowerCase().endsWith('.stl')) {
+      toast('STL chassis import is handled by the CAD flow — import a Breadbox project .json here.');
+      return;
+    }
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as ProjectDoc;
+      if (!parsed || typeof parsed !== 'object' || !parsed.components || !parsed.nets || !parsed.firmware) {
+        throw new Error('Not a Breadbox project JSON (missing components / nets / firmware).');
+      }
+      const created = await createProject({ name: parsed.meta?.name ?? file.name.replace(/\.json$/i, '') });
+      const imported: ProjectDoc = {
+        ...parsed,
+        id: created.project.id,
+        meta: {
+          ...created.project.meta,
+          ...parsed.meta,
+          name: parsed.meta?.name ?? created.project.meta.name,
+          ownerId: created.project.meta.ownerId,
+          rev: 0,
+          createdAt: created.project.meta.createdAt,
+          updatedAt: created.project.meta.updatedAt,
+        },
+      };
+      const saved = await saveProject(created.project.id, imported);
+      openLoadedDoc(saved.project);
+      refreshRecent();
+      toast(`Imported ${file.name}`);
+    } catch (e) {
+      toast('Import failed: ' + (e as Error).message);
+    }
+  };
+
+  const duplicateProject = async () => {
+    if (!doc || readOnly) return;
+    setBusy('Duplicating project…');
+    try {
+      const newName = `${doc.meta.name}_copy`;
+      const created = await createProject({ name: newName });
+      const clone: ProjectDoc = {
+        ...structuredClone(doc),
+        id: created.project.id,
+        meta: { ...doc.meta, name: newName, rev: 0, createdAt: created.project.meta.createdAt, updatedAt: created.project.meta.updatedAt },
+      };
+      const saved = await saveProject(created.project.id, clone);
+      openLoadedDoc(saved.project);
+      refreshRecent();
+      toast(`Duplicated as ${newName}`);
+    } catch (e) {
+      toast('Duplicate failed: ' + (e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const goDashboard = () => {
+    setFileMenuOpen(false);
+    setModal(null);
+    setExportOpen(false);
+    setSimRunning(false);
+    setView('welcome');
+    setMobileTab('workspace');
+    refreshRecent();
+  };
+
+  // ── Part / component actions ───────────────────────────────────────────────
   const addPart = (partId: string) => {
-    if (!doc) return;
+    if (!doc || readOnly) return;
     const id = nextComponentId(doc, partId);
     const position = nextFreePosition(doc, catalog, partId);
     updateDoc((d) => {
@@ -268,10 +629,12 @@ export default function App() {
       return d;
     });
     setSelectedId(id);
+    setRightOpen(true);
+    setRightTab('inspector');
   };
 
   const handlePinAction = (ref: PinRef) => {
-    if (!doc) return;
+    if (!doc || readOnly) return;
     if (!pendingPin) {
       setPendingPin(ref);
       return;
@@ -285,28 +648,115 @@ export default function App() {
   };
 
   const deleteSelected = () => {
-    if (!selectedId) return;
+    if (!doc || !selectedId || readOnly) return;
+    const comp = doc.components[selectedId];
+    if (comp?.locked) {
+      toast('This component is locked — unlock it in the Outliner first.');
+      return;
+    }
     updateDoc((d) => removeComponent(d, selectedId));
     setSelectedId(null);
     setPendingPin(null);
   };
 
   const moveSelected = (axis: 0 | 1 | 2, value: number) => {
-    if (!selectedId || Number.isNaN(value)) return;
+    if (!selectedId || Number.isNaN(value) || readOnly) return;
+    const comp = doc?.components[selectedId];
+    if (comp?.locked) {
+      toast('This component is locked — unlock it in the Outliner first.');
+      return;
+    }
     updateDoc((d) => {
-      const comp = d.components[selectedId];
-      if (comp) comp.transform.position[axis] = value;
+      const c = d.components[selectedId];
+      if (c) c.transform.position[axis] = value;
       return d;
     });
   };
 
+  const nudgeSelected = (dx: number, dy: number) => {
+    if (!doc || !selectedId || readOnly) return;
+    const comp = doc.components[selectedId];
+    if (!comp || comp.locked) return;
+    updateDoc((d) => {
+      const c = d.components[selectedId];
+      if (c) {
+        c.transform.position[0] += dx;
+        c.transform.position[1] += dy;
+      }
+      return d;
+    });
+  };
+
+  const toggleHidden = (id: string) => {
+    setHiddenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const toggleLock = (id: string) => {
+    updateDoc((d) => {
+      const c = d.components[id];
+      if (c) c.locked = !c.locked;
+      return d;
+    });
+  };
+
+  const autoWireSelected = () => {
+    if (!doc || !selectedComp || !selectedPart || readOnly) return;
+    if (selectedPart.electrical.boardRules) {
+      toast('Select a module (sensor, driver, display) to auto-wire it to the controller board.');
+      return;
+    }
+    const boardEntry = Object.values(doc.components).find((c) => !!catalog.find((p) => p.id === c.partId)?.electrical.boardRules);
+    if (!boardEntry) {
+      toast('Add a controller board (Uno, ESP32, Pico) before auto-wiring.');
+      return;
+    }
+    const boardPart = catalog.find((p) => p.id === boardEntry.partId)!;
+    const freeBoardPin = (role: 'power' | 'ground' | 'pwm' | 'gpio') =>
+      boardPart.electrical.pins.find((pin) => {
+        if (findNetOfPin(doc, { componentId: boardEntry.id, pinId: pin.id })) return false;
+        if (role === 'power') return pin.role === 'power' && pin.id !== 'VIN' && pin.id !== '3V3';
+        if (role === 'ground') return pin.role === 'ground';
+        if (role === 'pwm') return pin.capabilities?.includes('pwm') ?? false;
+        return pin.role === 'gpio' && !['RX0', 'TX0', 'D0', 'D1'].includes(pin.id);
+      });
+    let d = structuredClone(doc);
+    let count = 0;
+    for (const pin of selectedPart.electrical.pins) {
+      const ref = { componentId: selectedComp.id, pinId: pin.id };
+      if (findNetOfPin(d, ref)) continue;
+      if (pin.role === 'motor_out') continue;
+      if (selectedPart.category === 'driver' && ['12V', '5V'].includes(pin.id)) continue;
+      const role: 'power' | 'ground' | 'pwm' | 'gpio' = pin.role === 'power' ? 'power' : pin.role === 'ground' ? 'ground' : pin.role === 'pwm' ? 'pwm' : 'gpio';
+      let target = freeBoardPin(role);
+      if (!target && role === 'pwm') target = freeBoardPin('gpio');
+      if (!target) continue;
+      if (findNetOfPin(d, { componentId: boardEntry.id, pinId: target.id })) continue;
+      d = connectPins(d, catalog, ref, { componentId: boardEntry.id, pinId: target.id });
+      count++;
+    }
+    if (count === 0) {
+      toast('No free controller pins left to auto-wire.');
+      return;
+    }
+    pushHistory();
+    setDoc(d);
+    toast(`Auto-wired ${count} pin${count === 1 ? '' : 's'} to ${shortPartName(boardPart)}.`);
+  };
+
+  // ── Verification / fixes ───────────────────────────────────────────────────
   const applyDiagnosticFix = async (diag: Diagnostic) => {
     if (!doc || !diag.fix?.patch) return;
     setBusy('Applying fix…');
     try {
       const res = await applyFix(doc, diag.fix.patch);
-      setDoc(res.doc);
+      replaceDocWithHistory(res.doc);
       setSelectedId(null);
+      toast('Deterministic fix applied.');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -314,26 +764,32 @@ export default function App() {
     }
   };
 
-  const runCompile = async () => {
+  const deterministicRepair = async () => {
     if (!doc) return;
-    setBusy('Compiling…');
-    setCompileRes(null);
-    try {
-      setCompileRes(await compile(doc));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
+    if (isBrokenRover(doc) && roverTemplate) {
+      const next = restoreHealthyRover(roverTemplate, doc);
+      replaceDocWithHistory(next);
+      setProposal(null);
+      setAgentError(null);
+      setAgentLog(null);
+      setMessages([]);
+      toast('Deterministic repair applied: 18650 pack reconnected to the L298N feed with common ground.');
+      if (modeRef.current === 'simulate') startSimulation(next);
+      return;
     }
+    const diag = (verifyRes?.diagnostics ?? []).find((d) => d.fix?.patch);
+    if (diag) await applyDiagnosticFix(diag);
+    else toast('No deterministic fix is available for these diagnostics — use Auto-Fix via AI.');
   };
 
-  const runSimulation = async () => {
-    if (!doc) return;
-    setBusy('Running simulation…');
+  // ── Simulation ─────────────────────────────────────────────────────────────
+  const runSimulationFor = async (docArg: ProjectDoc, opts?: { silentBusy?: boolean }) => {
+    if (!docArg) return;
+    if (!opts?.silentBusy) setBusy('Running simulation…');
     setSimRes(null);
     try {
       const inputs: Array<{ atMs: number; componentId: string; pinId: string; value: number }> = [];
-      for (const [cid, comp] of Object.entries(doc.components)) {
+      for (const [cid, comp] of Object.entries(docArg.components)) {
         const part = catalog.find((p) => p.id === comp.partId);
         const kind = part?.behavioral?.kind;
         if (kind === 'button') {
@@ -343,32 +799,269 @@ export default function App() {
           inputs.push({ atMs: 300, componentId: cid, pinId: outPin, value: simInputs[cid] ?? 0 });
         }
       }
-      const res = await simulate(doc, simDuration, inputs);
+      const res = await simulate(docArg, simDuration, inputs);
       setSimRes(res);
     } catch (e) {
+      setSimRes({ ok: false, error: (e as Error).message });
+    } finally {
+      if (!opts?.silentBusy) setBusy(null);
+    }
+  };
+
+  const startSimulation = (docArg?: ProjectDoc) => {
+    const d = docArg ?? docRef.current;
+    if (!d) return;
+    setSimRunning(true);
+    setSimPaused(false);
+    setSimElapsedMs(0);
+    void runSimulationFor(d, { silentBusy: true });
+  };
+
+  const simPlay = () => {
+    if (simRunning && !simPaused) {
+      setSimPaused(true);
+      return;
+    }
+    if (simPaused && simRes) {
+      setSimPaused(false);
+      return;
+    }
+    startSimulation();
+  };
+  const simPause = () => {
+    if (simRunning) setSimPaused(true);
+  };
+  const simReset = () => {
+    setSimRunning(false);
+    setSimPaused(false);
+    setSimElapsedMs(0);
+    setSimRes(null);
+  };
+
+  const toggleSimInput = (cid: string, next: number) => {
+    setSimInputs((s) => ({ ...s, [cid]: next }));
+  };
+
+  const handleBrokenDemo = (v: boolean) => {
+    if (!doc || readOnly) return;
+    pushHistory();
+    let next: ProjectDoc;
+    if (v) next = makeBrokenRover(doc);
+    else if (roverTemplate) next = restoreHealthyRover(roverTemplate, doc);
+    else return;
+    setDoc(next);
+    setProposal(null);
+    setAgentError(null);
+    setAgentLog(null);
+    setMessages([]);
+    setSimRes(null);
+    toast(v ? 'Broken Robot demo: L298N motor power moved onto the 5V logic rail.' : 'Healthy wiring restored: motors powered from the 2S 18650 pack.');
+    if (modeRef.current === 'simulate') {
+      setTimeout(() => startSimulation(next), 60);
+    }
+  };
+
+  // ── Compile / flash ────────────────────────────────────────────────────────
+  const runCompile = async () => {
+    if (!doc) return;
+    setBusy('Compiling…');
+    setCompileRes(null);
+    try {
+      const res = await compile(doc);
+      setCompileRes(res);
+      if (res.success) toast(`Compiled ${doc.firmware.entry} · ${res.sizeBytes ?? '?'} bytes`);
+      else toast('Compile failed — see Output Terminal.');
+    } catch (e) {
       setError((e as Error).message);
+      toast('Compile failed: ' + (e as Error).message);
     } finally {
       setBusy(null);
     }
   };
 
-  const runAgentAction = async () => {
-    if (!doc || !agentPrompt.trim()) return;
-    setBusy('AI agent is working…');
-    setError(null);
-    setProposal(null);
-    setAgentLog(null);
-    try {
-      const res = await runAgent({ doc, projectId: doc.id, prompt: agentPrompt.trim(), maxTurns: 24 });
-      setProposal(res.proposal);
-      setAgentLog(
-        `${res.proposal.turns} turns · ${res.proposal.toolCalls.length} tool calls · ${res.proposal.usage.totalTokens} tokens · $${res.proposal.usage.costUsd.toFixed(4)} · ${res.proposal.model}`,
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
+  const downloadCompiledImage = (res: any, baseName?: string) => {
+    if (!doc || !res?.success) return;
+    const base = baseName ?? doc.firmware.entry.replace(/\.ino$/i, '');
+    if (res.hexBase64) downloadText(base + '.hex', atob(res.hexBase64), 'text/plain');
+    else if (res.uf2Base64) downloadBase64(base + '.uf2', res.uf2Base64, 'application/octet-stream');
+    else if (res.binBase64) downloadBase64(base + '.bin', res.binBase64, 'application/octet-stream');
+  };
+
+  const downloadCompiled = async () => {
+    if (!doc) return;
+    let res = compileRes;
+    if (!res?.success) {
+      setBusy('Compiling…');
+      try {
+        res = await compile(doc);
+        setCompileRes(res);
+      } catch (e) {
+        toast('Compile failed: ' + (e as Error).message);
+        setBusy(null);
+        return;
+      }
       setBusy(null);
     }
+    if (!res?.success) {
+      toast('Compile failed — fix the errors in Code mode first.');
+      return;
+    }
+    downloadCompiledImage(res);
+    toast('Compiled firmware downloaded.');
+  };
+
+  const flashFirmware = async () => {
+    if (!doc || readOnly) return;
+    setFlashStatus('Compiling…');
+    try {
+      let res = compileRes;
+      if (!res?.success || !res.hexBase64) {
+        res = await compile(doc);
+        setCompileRes(res);
+      }
+      if (!res.success) {
+        setFlashStatus('Compile failed — fix the errors first.');
+        return;
+      }
+      if (!res.hexBase64) {
+        setFlashStatus(
+          res.uf2Base64
+            ? 'Pico firmware compiled — download the .uf2 and drag it onto the RPI-RP2 USB drive (hold BOOTSEL while plugging in).'
+            : 'This board uses a binary image — download it and flash with the board toolchain (esptool / UF2).',
+        );
+        return;
+      }
+      const hexText = atob(res.hexBase64);
+      const result = await flashHexViaWebSerial(hexText, (p) => setFlashStatus(`Flashing page ${p.pagesWritten}/${p.pagesTotal}…`));
+      setFlashStatus(`✓ Flashed ${result.pagesWritten} pages (${result.bytesWritten} bytes)${result.signature ? ` · signature ${result.signature}` : ''}`);
+    } catch (e) {
+      setFlashStatus(`Flash failed: ${(e as Error).message}`);
+    }
+  };
+
+  const addTelemetryToFirmware = () => {
+    if (!doc || readOnly) return;
+    updateDoc((d) => {
+      d.firmware.files = instrumentFirmware(d.firmware.files, d.firmware.entry);
+      return d;
+    });
+    setFlashStatus('HIL telemetry helper added — Serial switched to 115200 baud. Compile, flash, then connect in the Simulate telemetry panel.');
+    toast('HIL telemetry helper added to firmware.');
+  };
+
+  const hilConnectAction = async () => {
+    if (hilConnRef.current) {
+      hilConnRef.current.close();
+      hilConnRef.current = null;
+      setHilConnected(false);
+      setHilStatus('disconnected');
+      return;
+    }
+    try {
+      const conn = await connectHil(
+        (_ev, latest) => {
+          if (latest) setHilFrame(latest);
+        },
+        (st) => setHilStatus(st),
+      );
+      hilConnRef.current = conn;
+      setHilConnected(true);
+    } catch (e) {
+      setHilStatus(`error: ${(e as Error).message}`);
+      setHilConnected(false);
+      toast('HIL connect failed: ' + (e as Error).message);
+    }
+  };
+
+  // ── AI co-pilot ────────────────────────────────────────────────────────────
+  const pushMessage = (role: 'user' | 'agent', text: string, tone?: ChatMessage['tone']) => {
+    msgIdRef.current += 1;
+    setMessages((m) => [...m, { id: `m${msgIdRef.current}`, role, text, tone }]);
+  };
+
+  const runAgentWith = async (docArg: ProjectDoc, promptArg: string) => {
+    if (readOnly) return;
+    setAgentBusy(true);
+    setBusy('AI agent is working…');
+    setAgentError(null);
+    setAgentLog(null);
+    setProposal(null);
+    setRightOpen(true);
+    setRightTab('agent');
+    try {
+      const res = await runAgent({ doc: docArg, projectId: docArg.id, prompt: promptArg, maxTurns: 24 });
+      setProposal(res.proposal);
+      if (res.proposal.error) setAgentError(res.proposal.error);
+      setAgentLog(
+        `${res.proposal.turns} turns · ${res.proposal.toolCalls.length} tool calls · ${res.proposal.usage.totalTokens} tokens · $${res.proposal.usage.costUsd.toFixed(4)} · ${String(res.proposal.model).split('/').pop()}`,
+      );
+    } catch (e) {
+      setAgentError((e as Error).message);
+    } finally {
+      setAgentBusy(false);
+      setBusy(null);
+    }
+  };
+
+  const sendAgentPrompt = (text?: string) => {
+    if (!doc || readOnly) return;
+    const p = (text ?? agentPrompt).trim();
+    if (!p) return;
+    if (!text) setAgentPrompt('');
+    pushMessage('user', p);
+    if (dial === 'guide') {
+      const exp = buildExplanation(verifyRes);
+      pushMessage('agent', `${exp} I can also stage a concrete change for you — switch the dial to Co-Build and press Auto-Fix, or ask me to build it.`);
+      return;
+    }
+    void runAgentWith(doc, p);
+  };
+
+  const runAutoFix = () => {
+    if (!doc || readOnly) return;
+    const diags = (verifyRes?.diagnostics ?? []).filter((d) => d.severity !== 'info');
+    const steps = fixStepsFor(verifyRes);
+    const detail = diags.map((d) => `${d.code}: ${d.message}`).join(' ');
+    const prompt = `Fix the detected design faults while keeping all existing parts and firmware. ${detail} Steps to apply: ${steps.join(' ')} Make sure the design passes ERC and power checks with zero errors and warnings.`;
+    pushMessage('user', 'Auto-fix the detected faults.');
+    void runAgentWith(doc, prompt).then(() => {
+      pushMessage('agent', 'I staged a fix in a copy of your project. Review the diff below, preview it in 3D, then Accept & Apply if it looks right.');
+    });
+  };
+
+  const explainPhysics = () => {
+    if (!doc) return;
+    const snap = powerSnapshot(verifyRes);
+    const errors = (verifyRes?.diagnostics ?? []).filter((d) => d.severity === 'error');
+    const warnings = (verifyRes?.diagnostics ?? []).filter((d) => d.severity === 'warning');
+    setRightTab('agent');
+    setRightOpen(true);
+    if (isMobile) setMobileTab('agent');
+    if (errors.length === 0 && warnings.length === 0) {
+      pushMessage(
+        'agent',
+        'Physics check: the verifier builds a netlist from your wiring, checks every pin for electrical-rule violations, then solves the power network for idle, motor start, motor stall and Wi-Fi burst scenarios. Your supply holds its voltage under every scenario, so no brownout is predicted.',
+      );
+      return;
+    }
+    const parts: string[] = [];
+    if (errors.some((e) => e.code === 'PWR_REGULATOR_OVERLOAD')) {
+      parts.push(
+        `Why the 5V rail collapses: the board's 5V pin comes from a small regulator rated for about ${(snap.railMaxMa / 1000).toFixed(1)} A. In the motor-stall scenario the connected loads ask for ${(snap.railCurrentMa / 1000).toFixed(2)} A — ${Math.round(snap.pct)}% of that limit.`,
+        `When current exceeds the limit, the regulator's output voltage sags to roughly ${snap.railVoltageV.toFixed(2)} V. Below about 4.3 V the microcontroller's brownout detector resets the chip, so the robot restarts in a loop whenever the motors start.`,
+        `A 2S 18650 pack (7.4 V nominal, ~0.15 Ω internal resistance, 5 A max discharge) can supply motor current directly through the L298N. Keep the board's 5V pin for logic and sensors only, and join all grounds so signals share a 0 V reference.`,
+      );
+    }
+    for (const w of warnings) {
+      if (w.code === 'PWR_MOTOR_STALL_SAG') {
+        parts.push(
+          'Why the motors feel weak: a stalled DC motor draws its highest current, and the L298N\'s bipolar outputs drop about 2 V. If the supply is only 5 V, the motor sees ~2.5 V instead of its 6 V nominal rating, so torque falls sharply. Feeding the driver from the 7.4 V pack — or swapping to a MOSFET driver such as the TB6612FNG — restores the missing voltage.',
+        );
+        break;
+      }
+    }
+    if (parts.length === 0) parts.push(buildExplanation(verifyRes));
+    pushMessage('agent', parts.join(' '));
   };
 
   const acceptProposalAction = async () => {
@@ -376,14 +1069,16 @@ export default function App() {
     setBusy('Applying proposal…');
     try {
       const res = await acceptProposal(proposal.id, doc);
-      if (res.doc) {
-        lastSavedRef.current = JSON.stringify(res.doc);
-        setDoc(res.doc);
-      }
+      if (res.doc) replaceDocWithHistory(res.doc);
       setProposal(null);
       setSelectedId(null);
       setPendingPin(null);
+      setAgentError(null);
+      setMessages([]);
+      toast('AI proposal applied.');
+      if (modeRef.current === 'simulate') setTimeout(() => startSimulation(res.doc ?? docRef.current ?? undefined), 80);
     } catch (e) {
+      setAgentError((e as Error).message);
       setError((e as Error).message);
     } finally {
       setBusy(null);
@@ -398,36 +1093,191 @@ export default function App() {
       /* ignore */
     }
     setProposal(null);
+    setAgentError(null);
+    toast('Proposal rejected.');
   };
 
-
-
-
-  const addTelemetryToFirmware = () => {
-    updateDoc((d) => {
-      d.firmware.files = instrumentFirmware(d.firmware.files, d.firmware.entry);
-      return d;
-    });
-    setFlashStatus('HIL telemetry helper added — Serial switched to 115200 baud. Compile, flash, then connect in the Simulate tab.');
+  const autoCompleteNetlist = () => {
+    if (!doc || readOnly) return;
+    const prompt =
+      'Review the netlist and auto-complete any missing, floating or incomplete connections. Keep the existing components and working wiring, add wires for unconnected required pins, then run ERC and power checks and fix any remaining errors.';
+    setRightTab('agent');
+    setRightOpen(true);
+    if (isMobile) setMobileTab('agent');
+    pushMessage('user', 'Auto-complete the netlist.');
+    void runAgentWith(doc, prompt);
   };
 
-  const hilConnectAction = async () => {
-    if (hilConnRef.current) {
-      hilConnRef.current.close();
-      hilConnRef.current = null;
-      setHilStatus('disconnected');
+  // ── Export kit ─────────────────────────────────────────────────────────────
+  const cadSignature = (d: ProjectDoc) => `${d.id}:${Object.keys(d.components).length}:${Object.keys(d.wires).length}:${d.firmware.board}`;
+
+  const generateCadFor = async (docArg: ProjectDoc) => {
+    setCadBusy(true);
+    setCadError(null);
+    setCadItems([
+      { kind: 'enclosure', status: 'busy' },
+      { kind: 'plate', status: 'busy' },
+    ]);
+    try {
+      const [enc, plate] = await Promise.all([
+        generateCad(docArg, 'enclosure', { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3 }),
+        generateCad(docArg, 'plate', { thicknessMm: 3, marginMm: 8 }),
+      ]);
+      const next: CadItemState[] = [
+        enc.ok ? { kind: 'enclosure', status: 'done', res: enc } : { kind: 'enclosure', status: 'error', res: enc, error: enc.error ?? 'Enclosure generation failed' },
+        plate.ok ? { kind: 'plate', status: 'done', res: plate } : { kind: 'plate', status: 'error', res: plate, error: plate.error ?? 'Plate generation failed' },
+      ];
+      setCadItems(next);
+      if (enc.ok || plate.ok) cadSigRef.current = cadSignature(docArg);
+      else setCadError(enc.error ?? plate.error ?? 'CAD generation failed');
+    } catch (e) {
+      const msg = (e as Error).message;
+      setCadError(msg);
+      setCadItems([
+        { kind: 'enclosure', status: 'error', error: msg },
+        { kind: 'plate', status: 'error', error: msg },
+      ]);
+    } finally {
+      setCadBusy(false);
+    }
+  };
+
+  const loadGuideFor = async (docArg: ProjectDoc) => {
+    setGuideBusy(true);
+    try {
+      const g = await getGuide(docArg);
+      setGuide(g);
+    } catch {
+      /* non-fatal */
+    } finally {
+      setGuideBusy(false);
+    }
+  };
+
+  const openExportKitFor = (docArg: ProjectDoc, tab?: ExportTab) => {
+    setExportOpen(true);
+    setExportTab(tab ?? 'bom');
+    if (isMobile) setMobileTab('export');
+    void loadGuideFor(docArg);
+    if (cadSigRef.current !== cadSignature(docArg)) void generateCadFor(docArg);
+  };
+
+  const openExportKit = (tab?: ExportTab) => {
+    if (!doc) return;
+    openExportKitFor(doc, tab);
+  };
+
+  const closeExportKit = () => {
+    setExportOpen(false);
+    if (mobileTab === 'export') setMobileTab('workspace');
+  };
+
+  const downloadGuideFile = async () => {
+    if (!doc) return;
+    setGuideBusy(true);
+    try {
+      const g = guide ?? (await getGuide(doc));
+      const base = slug(doc.meta.name);
+      downloadText(`${base}-guide.md`, g.markdown, 'text/markdown');
+      downloadText(`${base}-wiring.csv`, g.wiringCsv, 'text/csv');
+      downloadText(`${base}-bom.csv`, g.bomCsv, 'text/csv');
+      toast('Build guide + CSV files downloaded.');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGuideBusy(false);
+    }
+  };
+
+  const downloadBomCsv = async () => {
+    if (!doc) return;
+    try {
+      const g = guide ?? (await getGuide(doc));
+      downloadText(`${slug(doc.meta.name)}-bom.csv`, g.bomCsv, 'text/csv');
+      toast('BOM CSV downloaded.');
+    } catch (e) {
+      toast('BOM export failed: ' + (e as Error).message);
+    }
+  };
+
+  const downloadStlsZip = () => {
+    if (!doc) return;
+    const entries: ZipEntry[] = [];
+    const base = slug(doc.meta.name);
+    for (const item of cadItems) {
+      if (item.status === 'done' && item.res?.stlBase64) {
+        entries.push({ name: `${base}_${item.kind === 'enclosure' ? 'chassis_base' : 'mount_plate'}.stl`, data: base64ToBytes(item.res.stlBase64) });
+        if (item.res.stepBase64) entries.push({ name: `${base}_${item.kind}.step`, data: base64ToBytes(item.res.stepBase64) });
+      }
+    }
+    if (entries.length === 0) {
+      toast('No STL files ready yet — wait for generation to finish.');
       return;
     }
+    downloadZip(`${base}_stls.zip`, entries);
+    toast('STL bundle downloaded.');
+  };
+
+  const downloadSource = () => {
+    if (!doc) return;
+    const entries: ZipEntry[] = Object.entries(doc.firmware.files).map(([name, content]) => ({ name, data: content }));
+    if (entries.length === 1) {
+      const [first] = entries;
+      downloadText(first.name, first.data as string, 'text/plain');
+    } else {
+      downloadZip(`${slug(doc.meta.name)}_firmware.zip`, entries);
+    }
+    toast('Firmware source downloaded.');
+  };
+
+  const downloadCompleteKit = async () => {
+    if (!doc) return;
     try {
-      const conn = await connectHil(
-        (_ev, latest) => {
-          if (latest) setHilFrame(latest);
+      const g = guide ?? (await getGuide(doc));
+      const base = slug(doc.meta.name);
+      const snap = powerSnapshot(verifyRes);
+      const entries: ZipEntry[] = [
+        {
+          name: 'README.txt',
+          data: `Breadbox Export Kit — ${doc.meta.name}\n\nChecks: ${errorCount} errors, ${warningCount} warnings\nPower (motor stall): ${snap.railVoltageV.toFixed(2)} V rail, ${(snap.railCurrentMa / 1000).toFixed(2)} A / ${(snap.railMaxMa / 1000).toFixed(2)} A limit\nComponents: ${Object.keys(doc.components).length} · Nets: ${Object.keys(doc.nets).length} · Wires: ${Object.keys(doc.wires).length}\n\nContents:\n- bom.csv\n- wiring.csv\n- guide.md\n- firmware/ (source files)\n- stl/ (generated STL + STEP when available)\n`,
         },
-        (st) => setHilStatus(st),
-      );
-      hilConnRef.current = conn;
+        { name: 'bom.csv', data: g.bomCsv },
+        { name: 'wiring.csv', data: g.wiringCsv },
+        { name: 'guide.md', data: g.markdown },
+      ];
+      for (const [name, content] of Object.entries(doc.firmware.files)) entries.push({ name: `firmware/${name}`, data: content });
+      for (const item of cadItems) {
+        if (item.status === 'done' && item.res?.stlBase64) {
+          entries.push({ name: `stl/${base}_${item.kind === 'enclosure' ? 'chassis_base' : 'mount_plate'}.stl`, data: base64ToBytes(item.res.stlBase64) });
+          if (item.res.stepBase64) entries.push({ name: `stl/${base}_${item.kind}.step`, data: base64ToBytes(item.res.stepBase64) });
+        }
+      }
+      downloadZip(`${base}_export_kit.zip`, entries);
+      toast('Complete kit downloaded (.zip).');
     } catch (e) {
-      setHilStatus(`error: ${(e as Error).message}`);
+      toast('Kit export failed: ' + (e as Error).message);
+    }
+  };
+
+  // ── Sourcing / share / classroom ──────────────────────────────────────────
+  const syncSourcingAction = async () => {
+    setSourcingBusy(true);
+    setSourcingMsg('Contacting Robocraze and Zbotic…');
+    try {
+      const res = await syncSourcing();
+      const parts = res.status.map((s) => `${s.vendor}: ${s.ok ? `${s.matched} matched` : `unavailable (${s.error})`}`).join(' · ');
+      setSourcingMsg(res.applied ? `Updated ${res.partsWithOffers} parts · ${parts}` : `No live prices fetched — ${parts}. Using curated prices.`);
+      if (doc) {
+        const r = await getBom(doc);
+        if (r.ok) {
+          setBom(r.data);
+          setPricing(r.pricing ?? null);
+        }
+      }
+    } catch (e) {
+      setSourcingMsg(`Sync failed: ${(e as Error).message}`);
+    } finally {
+      setSourcingBusy(false);
     }
   };
 
@@ -440,11 +1290,13 @@ export default function App() {
       setShareLink(url);
       try {
         await navigator.clipboard.writeText(url);
+        toast('Read-only share link copied to clipboard.');
       } catch {
-        /* clipboard may be unavailable */
+        toast('Share link created.');
       }
     } catch (e) {
       setError((e as Error).message);
+      toast('Share failed: ' + (e as Error).message);
     } finally {
       setShareBusy(false);
     }
@@ -463,13 +1315,9 @@ export default function App() {
   const openProjectFromClassroom = async (id: string) => {
     try {
       const res = await getProject(id);
-      collabRef.current?.close();
-      collabRef.current = null;
-      lastSavedRef.current = JSON.stringify(res.project);
-      setDoc(res.project);
-      setSelectedId(null);
-      setProposal(null);
+      openLoadedDoc(res.project);
       setShowClassroom(false);
+      refreshRecent();
     } catch (e) {
       setClassroomError((e as Error).message);
     }
@@ -500,207 +1348,597 @@ export default function App() {
     }
   };
 
-  const downloadGuideFile = async () => {
-    if (!doc) return;
-    setGuideBusy(true);
-    try {
-      const g = await getGuide(doc);
-      const base = doc.meta.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-      downloadText(`${base}-guide.md`, g.markdown, 'text/markdown');
-      downloadText(`${base}-wiring.csv`, g.wiringCsv, 'text/csv');
-      downloadText(`${base}-bom.csv`, g.bomCsv, 'text/csv');
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setGuideBusy(false);
+  // ── Mode / tool / shortcuts ────────────────────────────────────────────────
+  const changeMode = (m: Mode) => {
+    setMode(m);
+    setFileMenuOpen(false);
+    if (m === 'simulate') {
+      setRightTab('agent');
+      setRightOpen(true);
+      setTelemetryOpen(true);
+      if (isMobile) setMobileTab('agent');
+      startSimulation();
+    } else {
+      setSimRunning(false);
+      setSimPaused(false);
+      if (isMobile) setMobileTab('workspace');
+      if (m === 'design' || m === 'wire') {
+        setRightTab('inspector');
+      }
+      if (m === 'wire') setActiveTool('wire');
+      if (m === 'design' && activeTool === 'wire') setActiveTool('select');
     }
   };
 
-  const downloadHex = () => {
-    if (!doc || !compileRes?.success) return;
-    const base = doc.firmware.entry.replace(/\.ino$/i, '');
-    if (compileRes.hexBase64) downloadText(base + '.hex', atob(compileRes.hexBase64), 'text/plain');
-    else if (compileRes.uf2Base64) downloadBase64(base + '.uf2', compileRes.uf2Base64, 'application/octet-stream');
-    else if (compileRes.binBase64) downloadBase64(base + '.bin', compileRes.binBase64, 'application/octet-stream');
+  const setTool = (t: Tool) => {
+    setActiveTool(t);
+    if (t === 'wire') {
+      setMode('wire');
+      setRightTab('inspector');
+      setLeftOpen(true);
+    } else if (modeRef.current === 'wire') {
+      setMode('design');
+    }
   };
 
-  const flashFirmware = async () => {
-    if (!doc) return;
-    setFlashStatus('Compiling…');
-    try {
-      let res = compileRes;
-      if (!res?.success || !res.hexBase64) {
-        res = await compile(doc);
-        setCompileRes(res);
-      }
-      if (!res.success) {
-        setFlashStatus('Compile failed — fix the errors first.');
+  const focusPartsSearch = () => {
+    setLeftOpen(true);
+    if (modeRef.current === 'wire') {
+      setWireLeftTab('netlist');
+      setTimeout(() => document.querySelector<HTMLInputElement>('.netlist .search-box input')?.focus(), 80);
+      return;
+    }
+    if (modeRef.current !== 'design') {
+      setMode('design');
+      setSimRunning(false);
+      setSimPaused(false);
+      setRightTab('inspector');
+    }
+    setLeftTab('parts');
+    setRightTab('inspector');
+    setTimeout(() => partsSearchRef.current?.focus(), 80);
+  };
+
+  const focusAiCommand = () => {
+    setRightOpen(true);
+    setRightTab('agent');
+    if (isMobile) setMobileTab('agent');
+    setTimeout(() => document.querySelector<HTMLInputElement>('.ai-composer input')?.focus(), 80);
+  };
+
+  const onDragPartStart = (part: Part, e: React.MouseEvent) => {
+    if (readOnly) return;
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+    const move = (ev: MouseEvent) => {
+      if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 5) moved = true;
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const over = !!el?.closest('.scene-layer') || !!el?.closest('.m-stage');
+      setDragGhost({ part, x: ev.clientX, y: ev.clientY, over });
+    };
+    const up = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      setDragGhost(null);
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const over = !!el?.closest('.scene-layer') || !!el?.closest('.m-stage');
+      if (!moved) {
+        addPart(part.id);
         return;
       }
-      if (!res.hexBase64) {
-        setFlashStatus(
-          res.uf2Base64
-            ? 'Pico firmware compiled — download the .uf2 and drag it onto the RPI-RP2 USB drive (hold BOOTSEL while plugging in).'
-            : 'This board uses a binary image — download it and flash with the board toolchain (esptool / UF2).',
-        );
+      if (over) {
+        addPart(part.id);
+        toast(`${shortPartName(part)} placed on the workbench.`);
+      }
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    if (view !== 'workspace') return;
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+      const mod = e.metaKey || e.ctrlKey;
+      if (e.key === 'Escape') {
+        setPendingPin(null);
+        setFileMenuOpen(false);
+        setModal(null);
+        setShowClassroom(false);
+        setShareLink(null);
         return;
       }
-      const hexText = atob(res.hexBase64);
-      const result = await flashHexViaWebSerial(hexText, (p) => setFlashStatus(`Flashing page ${p.pagesWritten}/${p.pagesTotal}…`));
-      setFlashStatus(`✓ Flashed ${result.pagesWritten} pages (${result.bytesWritten} bytes)${result.signature ? ` · signature ${result.signature}` : ''}`);
-    } catch (e) {
-      setFlashStatus(`Flash failed: ${(e as Error).message}`);
-    }
-  };
-
-
-
-  const syncSourcingAction = async () => {
-    setSourcingBusy(true);
-    setSourcingMsg('Contacting Robocraze and Zbotic…');
-    try {
-      const res = await syncSourcing();
-      const parts = res.status.map((s) => `${s.vendor}: ${s.ok ? `${s.matched} matched` : `unavailable (${s.error})`}`).join(' · ');
-      setSourcingMsg(res.applied ? `Updated ${res.partsWithOffers} parts · ${parts}` : `No live prices fetched — ${parts}. Using curated prices.`);
-      if (doc) {
-        const r = await getBom(doc);
-        if (r.ok) {
-          setBom(r.data);
-          setPricing(r.pricing ?? null);
-        }
+      if (typing) return;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) redo();
+        else undo();
+        return;
       }
-    } catch (e) {
-      setSourcingMsg(`Sync failed: ${(e as Error).message}`);
-    } finally {
-      setSourcingBusy(false);
-    }
-  };
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        focusAiCommand();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        goDashboard();
+        return;
+      }
+      if (mod) return;
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const open = leftOpen || rightOpen;
+        setLeftOpen(!open);
+        setRightOpen(!open);
+        return;
+      }
+      if (e.key === '/') {
+        e.preventDefault();
+        focusPartsSearch();
+        return;
+      }
+      if (e.key === ' ' || e.code === 'Space') {
+        e.preventDefault();
+        if (modeRef.current === 'simulate') simPlay();
+        else changeMode('simulate');
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (k === 'v') setTool('select');
+      else if (k === 'g') setTool('move');
+      else if (k === 'r') setTool('rotate');
+      else if (k === 'w') setTool('wire');
+      else if (k === 'm') setTool('measure');
+      else if (k === 'x' || e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
+      else if (k === 'f') toast('Orbit with drag · zoom with scroll · press Tab to maximise the canvas.');
+      else if (activeTool === 'move' && selectedId && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 20 : 5;
+        if (e.key === 'ArrowLeft') nudgeSelected(-step, 0);
+        if (e.key === 'ArrowRight') nudgeSelected(step, 0);
+        if (e.key === 'ArrowUp') nudgeSelected(0, step);
+        if (e.key === 'ArrowDown') nudgeSelected(0, -step);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, leftOpen, rightOpen, selectedId, activeTool, doc, readOnly]);
 
-  const runCadAction = async () => {
-    if (!doc) return;
-    setCadBusy(true);
-    setError(null);
-    try {
-      const options: Record<string, number> = cadKind === 'enclosure' ? { wallMm: cadWallMm, marginMm: cadMarginMm, clearanceMm: 0.3 } : { thicknessMm: cadThicknessMm, marginMm: cadMarginMm };
-      const res = await generateCad(doc, cadKind, options);
-      setCadRes(res);
-      if (!res.ok) setError(res.error ?? 'CAD generation failed');
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setCadBusy(false);
-    }
-  };
-
-  if (!doc) {
+  // ── Render helpers ─────────────────────────────────────────────────────────
+  if (!loaded) {
     return (
-      <div className="loading">
-        <div className="spinner" />
-        <p>{error ? `Failed to load: ${error}` : 'Loading Breadbox…'}</p>
+      <div className="loading-screen">
+        <div className="loading-mark">
+          <Icon name="logo" size={34} />
+        </div>
+        <div className="loading-title">BREADBOX</div>
+        <div className="loading-sub">Warming up the workbench…</div>
       </div>
     );
   }
 
-  const firmwareText = doc.firmware.files[doc.firmware.entry] ?? '';
-  const previewing = !!(proposal && previewProposal);
-  const sceneDoc = previewing ? proposal!.stagedDoc : doc;
+  const fileMenu: FileMenuActions = {
+    onNewProject: () => {
+      setView('welcome');
+      setMobileTab('workspace');
+      refreshRecent();
+    },
+    onOpenProject: () => {
+      setModal('projects');
+      refreshRecent();
+    },
+    onDuplicate: () => {
+      void duplicateProject();
+    },
+    onImportConfig: (file) => {
+      void importConfig(file);
+    },
+    onPreferences: () => setModal('preferences'),
+    onToggleUnits: () => {
+      const next = units === 'metric' ? 'imperial' : 'metric';
+      setUnits(next);
+      localStorage.setItem('breadbox-units', next);
+      toast(`Units set to ${next === 'metric' ? 'Metric (mm)' : 'Imperial (in)'}.`);
+    },
+    units,
+    onShortcuts: () => setModal('shortcuts'),
+    onDashboard: goDashboard,
+    onShare: () => void shareProjectAction(),
+    onClassroom: () => void openClassroom(),
+  };
 
-  return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="logo">▦</span>
-          <span className="brand-name">Breadbox</span>
-          <span className="brand-tag">verified IoT robot studio</span>
+  const toastNode = toastMsg ? (
+    <div className="toast" role="status">
+      <span className="toast-dot" />
+      {toastMsg.text}
+    </div>
+  ) : null;
+
+  const dragGhostNode = dragGhost ? (
+    <div className={`drag-ghost ${dragGhost.over ? 'is-over' : ''}`} style={{ left: dragGhost.x + 14, top: dragGhost.y + 12 }}>
+      <PartGlyphSmall part={dragGhost.part} />
+      <div>
+        <b>{dragGhost.part.name.replace(/\s*\(.*\)\s*$/, '')}</b>
+        <span className="mono">{dragGhost.over ? 'Release to place on workbench' : 'Drag onto the 3D workbench'}</span>
+      </div>
+    </div>
+  ) : null;
+
+  // ── Welcome dashboard ──────────────────────────────────────────────────────
+  if (view === 'welcome') {
+    return (
+      <div className="app-root">
+        <Welcome
+          health={health}
+          catalog={catalog}
+          projects={recent}
+          busy={busy}
+          onOpenTemplate={(id, opts) => void openTemplate(id, opts)}
+          onOpenBlank={() => void openBlank()}
+          onOpenAiBuild={(prompt, name) => void openAiBuild(prompt, name)}
+          onOpenProject={(id) => void openProject(id)}
+          onImportProject={(f) => void importConfig(f)}
+          onOpenClassroom={() => void openClassroom()}
+          onStartWithPart={(partId) => void openBlank(partId)}
+          onOpenRecent={(id, openExp) => void openProject(id, openExp)}
+          onToast={toast}
+        />
+        {renderAuxModals()}
+        {toastNode}
+      </div>
+    );
+  }
+
+  // ── Workspace guards ───────────────────────────────────────────────────────
+  if (!doc) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-mark">
+          <Icon name="logo" size={34} />
         </div>
-        <div className="topbar-mid">
-          <input
-            className="project-name"
-            value={doc.meta.name}
-            onChange={(e) => updateDoc((d) => ((d.meta.name = e.target.value), d))}
-            aria-label="Project name"
-            readOnly={readOnly}
+        <div className="loading-title">BREADBOX</div>
+        <div className="loading-sub">{error ? `Failed to load: ${error}` : 'Opening project…'}</div>
+      </div>
+    );
+  }
+
+  const sceneDoc: ProjectDoc = sceneDocMaybe ?? doc;
+
+  const exportProps = {
+    doc,
+    catalog,
+    verifyRes,
+    bom,
+    pricing,
+    sourcingBusy,
+    sourcingMsg,
+    onSyncSourcing: () => void syncSourcingAction(),
+    guide,
+    onDownloadGuide: () => void downloadGuideFile(),
+    compileRes,
+    flashStatus,
+    onCompile: () => void runCompile(),
+    onFlash: () => void flashFirmware(),
+    onDownloadSource: downloadSource,
+    onDownloadCompiled: () => void downloadCompiled(),
+    onDownloadCompleteKit: () => void downloadCompleteKit(),
+    onDownloadBomCsv: () => void downloadBomCsv(),
+    onDownloadStlsZip: downloadStlsZip,
+    cadItems,
+    cadBusy,
+    cadError,
+    onGenerateCad: () => void generateCadFor(doc),
+    tab: exportTab,
+    onTab: setExportTab,
+    onClose: closeExportKit,
+    wiringStep,
+    onWiringStep: setWiringStep,
+    completedSteps,
+    onCompleteStep: (i: number) =>
+      setCompletedSteps((prev) => {
+        const next = new Set(prev);
+        next.add(i);
+        return next;
+      }),
+    onToast: toast,
+    onOpenAiFix: () => {
+      closeExportKit();
+      setRightOpen(true);
+      setRightTab('agent');
+      if (isMobile) setMobileTab('agent');
+      runAutoFix();
+    },
+  };
+
+  const aiPanelProps = {
+    doc,
+    catalog,
+    verifyRes,
+    proposal,
+    agentLog,
+    busy,
+    agentBusy,
+    agentError,
+    readOnly,
+    dial,
+    onDial: setDial,
+    messages,
+    prompt: agentPrompt,
+    onPrompt: setAgentPrompt,
+    onSend: (text?: string) => sendAgentPrompt(text),
+    onExplain: explainPhysics,
+    onFix: runAutoFix,
+    onDeterministicFix: () => void deterministicRepair(),
+    onAcceptProposal: () => void acceptProposalAction(),
+    onRejectProposal: () => void rejectProposalAction(),
+    previewProposal,
+    onPreviewProposal: setPreviewProposal,
+    onQuick: (q: string) => sendAgentPrompt(q),
+    onToast: toast,
+  };
+
+  const simNode = (simRes: any) => (
+    <TelemetryContent
+      doc={doc}
+      catalog={catalog}
+      verifyRes={verifyRes}
+      simRes={simRes}
+      simRunning={simRunning && !simPaused}
+      simElapsedMs={simElapsedMs}
+      env={env}
+      simDuration={simDuration}
+      onSimDuration={setSimDuration}
+      onRunSim={() => {
+        startSimulation();
+      }}
+      busy={busy}
+      hilStatus={hilStatus}
+      hilFrame={hilFrame}
+      hilConnected={hilConnected}
+      onHilConnect={() => void hilConnectAction()}
+    />
+  );
+
+  const envStripNode = (
+    <EnvStrip
+      env={env}
+      onEnv={(patch) => setEnv((e) => ({ ...e, ...patch }))}
+      doc={doc}
+      catalog={catalog}
+      simInputs={simInputs}
+      onToggleSimInput={toggleSimInput}
+      brokenDemo={brokenDemo}
+      onBrokenDemo={handleBrokenDemo}
+      canToggleBroken={canToggleBroken}
+      onResetEnv={() => {
+        setEnv(DEFAULT_ENV);
+        toast('Virtual environment reset.');
+      }}
+    />
+  );
+
+  const leftPanel =
+    mode === 'wire' ? (
+      <div className="side-card left-card float-left">
+        <div className="card-tabs">
+          <button type="button" className={`card-tab ${wireLeftTab === 'netlist' ? 'is-active' : ''}`} onClick={() => setWireLeftTab('netlist')}>
+            <Icon name="wire" size={14} /> Netlist &amp; Pins
+          </button>
+          <button type="button" className={`card-tab ${wireLeftTab === 'outliner' ? 'is-active' : ''}`} onClick={() => setWireLeftTab('outliner')}>
+            <Icon name="layers" size={14} /> Outliner
+          </button>
+          <button type="button" className="card-collapse" onClick={() => setLeftOpen(false)} title="Collapse panel" aria-label="Collapse panel">
+            <Icon name="chevronLeft" size={14} />
+          </button>
+        </div>
+        {wireLeftTab === 'netlist' ? (
+          <NetlistPanel
+            doc={doc}
+            catalog={catalog}
+            selectedNetId={selectedNetId}
+            onSelectNet={(nid) => {
+              setSelectedNetId(nid);
+              setRightTab('inspector');
+              const net = doc.nets[nid];
+              if (net?.connections[0]) setSelectedId(net.connections[0].componentId);
+            }}
+            onSelectComponent={setSelectedId}
+            filter={netFilter}
+            onFilter={setNetFilter}
+            onCollapse={() => setLeftOpen(false)}
           />
-          {!readOnly && (
-            <select className="tpl-select" value="" onChange={(e) => newFromTemplate(e.target.value)} aria-label="New from template">
-              <option value="">＋ New from template…</option>
-              {templates.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-          )}
-          {readOnly && <span className="pill">read-only share link</span>}
-        </div>
-        <div className="topbar-right">
-          {!readOnly && (
-            <>
-              <span className={`pill ${collabStatus === 'online' ? 'ok' : collabStatus === 'offline' ? 'bad' : ''}`} title={peers.map((p) => p.name).join(', ')}>
-                {collabStatus === 'online' ? `● ${peers.length} online` : collabStatus === 'offline' ? '○ offline' : collabStatus === 'connecting' ? '… connecting' : '○ solo'}
-              </span>
-              <button className="btn tiny" onClick={shareProjectAction} disabled={shareBusy}>
-                {shareBusy ? '…' : '🔗 Share'}
-              </button>
-              <button className="btn tiny" onClick={openClassroom}>
-                🏫 Classroom
-              </button>
-            </>
-          )}
-          <span className={`pill ${health?.fireworks?.configured ? 'ok' : 'bad'}`} title="AI backend (Fireworks)">
-            AI · {health?.fireworks?.configured ? String(health.fireworks.model).split('/').pop() : 'not configured'}
-          </span>
-          <span className="pill">{catalog.length} parts</span>
-          <span className={`pill save-${saveState}`}>{saveState === 'saved' ? 'saved' : saveState === 'saving' ? 'saving…' : 'unsaved'}</span>
-        </div>
-      </header>
+        ) : (
+          <OutlinerContent
+            catalog={catalog}
+            doc={doc}
+            leftTab="outliner"
+            onLeftTab={() => setWireLeftTab('netlist')}
+            catQuery={catQuery}
+            onCatQuery={setCatQuery}
+            catCategory={catCategory}
+            onCatCategory={setCatCategory}
+            onAddPart={addPart}
+            onDragPartStart={onDragPartStart}
+            onGenerateStl={() => openExportKit('stl')}
+            readOnly={readOnly}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            hiddenIds={hiddenIds}
+            onToggleHidden={toggleHidden}
+            onToggleLock={toggleLock}
+            faultComponents={faultComponents}
+            onSelectNet={(nid) => {
+              setSelectedNetId(nid);
+              setRightTab('inspector');
+            }}
+            onCollapse={() => setLeftOpen(false)}
+            onDelete={deleteSelected}
+          />
+        )}
+      </div>
+    ) : (
+      <div className="float-left">
+        <PartsPanel
+          catalog={catalog}
+          doc={doc}
+          leftTab={leftTab}
+          onLeftTab={setLeftTab}
+          catQuery={catQuery}
+          onCatQuery={setCatQuery}
+          catCategory={catCategory}
+          onCatCategory={setCatCategory}
+          onAddPart={addPart}
+          onDragPartStart={onDragPartStart}
+          onGenerateStl={() => openExportKit('stl')}
+          readOnly={readOnly}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          hiddenIds={hiddenIds}
+          onToggleHidden={toggleHidden}
+          onToggleLock={toggleLock}
+          faultComponents={faultComponents}
+          onSelectNet={(nid) => {
+            setSelectedNetId(nid);
+            changeMode('wire');
+            setRightTab('inspector');
+          }}
+          onCollapse={() => setLeftOpen(false)}
+          onDelete={deleteSelected}
+          searchRef={partsSearchRef}
+        />
+      </div>
+    );
+
+  const rightPanel =
+    rightTab === 'agent' ? (
+      <AIPanel {...aiPanelProps} onCollapse={() => setRightOpen(false)} />
+    ) : mode === 'wire' ? (
+      <NetInspector
+        doc={doc}
+        catalog={catalog}
+        selectedNetId={selectedNetId}
+        verifyRes={verifyRes}
+        onAutoComplete={autoCompleteNetlist}
+        onCollapse={() => setRightOpen(false)}
+      />
+    ) : (
+      <InspectorPanel
+        doc={doc}
+        catalog={catalog}
+        selectedId={selectedId}
+        readOnly={readOnly}
+        onMove={moveSelected}
+        onDelete={deleteSelected}
+        onAutoWire={autoWireSelected}
+        onConnectPin={handlePinAction}
+        onDisconnectPin={(ref) => {
+          updateDoc((d) => disconnectPin(d, ref));
+          setPendingPin(null);
+        }}
+        pendingPin={pendingPin}
+        onCollapse={() => setRightOpen(false)}
+      />
+    );
+
+  // ── Desktop workspace ──────────────────────────────────────────────────────
+  const desktopWorkspace = (
+    <div className="ws">
+      <TopBar
+        doc={doc}
+        mode={mode}
+        onMode={changeMode}
+        saveState={saveState}
+        errorCount={errorCount}
+        warningCount={warningCount}
+        onFaultClick={() => {
+          if (mode !== 'simulate') changeMode('simulate');
+          else {
+            setRightOpen(true);
+            setRightTab('agent');
+          }
+        }}
+        engine={engine}
+        readOnly={readOnly}
+        collabStatus={collabStatus}
+        peers={peers}
+        fileMenuOpen={fileMenuOpen}
+        onFileMenu={setFileMenuOpen}
+        onProjectName={(name) => updateDocSilent((d) => ((d.meta.name = name), d))}
+        onUndo={undo}
+        onRedo={redo}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onExport={() => openExportKit()}
+        onShare={() => void shareProjectAction()}
+        onClassroom={() => void openClassroom()}
+        menu={fileMenu}
+        sim={{
+          running: simRunning,
+          paused: simPaused,
+          elapsedMs: simElapsedMs,
+          onPlay: simPlay,
+          onPause: simPause,
+          onReset: simReset,
+        }}
+        busy={busy}
+      />
 
       {error && (
         <div className="error-bar">
+          <Icon name="warning" size={14} />
           <span>{error}</span>
-          <button onClick={() => setError(null)}>✕</button>
+          <button type="button" className="mini-icon" onClick={() => setError(null)} aria-label="Dismiss error">
+            <Icon name="x" size={13} />
+          </button>
         </div>
       )}
 
-      <div className={`layout ${readOnly ? 'readonly' : ''}`}>
-        {/* ── Catalog ─────────────────────────────────────────────────────── */}
-        {!readOnly && (
-        <aside className="catalog-panel">
-          <div className="panel-title">
-            Parts <span className="muted">{filteredParts.length}</span>
-          </div>
-          <input className="search" placeholder="Search parts…" value={catQuery} onChange={(e) => setCatQuery(e.target.value)} />
-          <div className="chips">
-            {CATEGORIES.map((c) => (
-              <button key={c} className={`chip ${catCategory === c ? 'active' : ''}`} onClick={() => setCatCategory(c)}>
-                {c}
-              </button>
-            ))}
-          </div>
-          <div className="part-list">
-            {filteredParts.map((p) => {
-              const inr = p.sourcing.offers.filter((o) => o.currency === 'INR').sort((a, b) => a.priceMinor - b.priceMinor)[0];
-              return (
-                <button key={p.id} className="part-card" onClick={() => addPart(p.id)} title={p.education?.summary}>
-                  <span className="part-swatch" style={{ background: p.shape?.color ?? '#7d8fa3' }} />
-                  <span className="part-info">
-                    <span className="part-name">{p.name}</span>
-                    <span className="part-meta">
-                      {p.category}
-                      {inr ? ` · ₹${Math.round(inr.priceMinor / 100)}` : ''}
-                    </span>
-                  </span>
-                  <span className="part-add">＋</span>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-        )}
-
-        {/* ── 3D Canvas ───────────────────────────────────────────────────── */}
-        <main className="canvas-area">
-          <div className="canvas-wrap">
+      {mode === 'code' ? (
+        <CodeView
+          doc={doc}
+          catalog={catalog}
+          readOnly={readOnly}
+          compileRes={compileRes}
+          busy={busy}
+          flashStatus={flashStatus}
+          onCompile={() => void runCompile()}
+          onFlash={() => void flashFirmware()}
+          onDownload={() => void downloadCompiled()}
+          onEditFile={(name, content) => updateDocSilent((d) => ((d.firmware.files[name] = content), d))}
+          onAskAi={(prompt) => {
+            pushMessage('user', prompt);
+            void runAgentWith(doc, prompt);
+          }}
+          proposal={proposal}
+          agentLog={agentLog}
+          agentBusy={agentBusy}
+          agentError={agentError}
+          onAcceptProposal={() => void acceptProposalAction()}
+          onRejectProposal={() => void rejectProposalAction()}
+          previewProposal={previewProposal}
+          onPreviewProposal={setPreviewProposal}
+          onOpenExport={() => openExportKit()}
+          onToast={toast}
+          sceneDoc={sceneDoc}
+          previewing={previewing}
+        />
+      ) : (
+        <div
+          className={`ws-stage mode-${mode}`}
+          style={{
+            ['--left-w' as string]: mode !== 'simulate' && leftOpen ? '318px' : '0px',
+            ['--right-w' as string]: rightOpen ? '338px' : '0px',
+            ['--tele-bottom' as string]: telemetryOpen ? (isNarrow ? '372px' : '246px') : '16px',
+          }}
+        >
+          <div className="dot-grid" />
+          <div className="scene-layer">
             <Scene3D
               doc={sceneDoc}
               catalog={catalog}
@@ -713,634 +1951,527 @@ export default function App() {
                 if (!previewing && !readOnly) handlePinAction(ref);
               }}
               ghost={previewing}
-              previewStlBase64={!previewing && showCadPreview && cadRes?.ok ? cadRes.stlBase64 : null}
             />
-            <div className="canvas-hint">click a part to select · click pins to wire · drag to orbit · scroll to zoom</div>
-            {pendingPin && !previewing && (
-              <div className="pending-banner">
-                Wiring from <b>{pendingPin.componentId}.{pendingPin.pinId}</b> — click another pin in 3D or its <b>Connect</b> button (Esc to cancel)
-              </div>
-            )}
-            {previewing && (
-              <div className="pending-banner ghost-banner">
-                👻 Previewing AI proposal — staged changes shown in green, not applied yet
-              </div>
-            )}
-            <div className="canvas-stats">
-              <span>{Object.keys(doc.components).length} components</span>
-              <span>{Object.keys(doc.nets).length} nets</span>
-              <span className={errorCount > 0 ? 'bad-text' : 'ok-text'}>
-                {errorCount} errors · {warningCount} warnings
-              </span>
+          </div>
+
+          {mode === 'wire' && (
+            <div className="wire-mode-chip">
+              <Icon name="wire" size={13} /> WIRE MODE
             </div>
-          </div>
-        </main>
+          )}
 
-        {/* ── Inspector + tabs ────────────────────────────────────────────── */}
-        <aside className="side-panel">
-          <div className="inspector">
-            <div className="panel-title">Inspector</div>
-            {!selectedComp || !selectedPart ? (
-              <div className="empty">Select a part in the 3D scene or add one from the catalog.</div>
-            ) : (
-              <div className="inspector-body">
-                <div className="insp-head">
-                  <span className="part-swatch" style={{ background: selectedPart.shape?.color ?? '#7d8fa3' }} />
-                  <div>
-                    <div className="insp-name">{selectedComp.label ?? selectedPart.name}</div>
-                    <div className="muted small">
-                      {selectedComp.id} · {selectedPart.id}
-                    </div>
-                  </div>
-                  {!readOnly && (
-                    <button className="btn danger small-btn" onClick={deleteSelected}>
-                      Delete
-                    </button>
-                  )}
-                </div>
-                {selectedPart.education?.summary && <p className="insp-summary">{selectedPart.education.summary}</p>}
-                <div className="xyz-row">
-                  {(['X', 'Y', 'Z'] as const).map((label, i) => (
-                    <label key={label}>
-                      {label}
-                      <input
-                        type="number"
-                        step={5}
-                        value={selectedComp.transform.position[i]}
-                        onChange={(e) => moveSelected(i as 0 | 1 | 2, Number(e.target.value))}
-                        disabled={readOnly}
-                      />
-                    </label>
-                  ))}
-                </div>
-                <div className="pins-title">Pins ({selectedPart.electrical.pins.length})</div>
-                <div className="pins-list">
-                  {selectedPart.electrical.pins.map((pin) => {
-                    const ref = { componentId: selectedComp.id, pinId: pin.id };
-                    const netId = Object.entries(doc.nets).find(([, n]) =>
-                      n.connections.some((c) => c.componentId === selectedComp.id && c.pinId === pin.id),
-                    )?.[0];
-                    const net = netId ? doc.nets[netId] : undefined;
-                    const others = net?.connections.filter((c) => !(c.componentId === selectedComp.id && c.pinId === pin.id)) ?? [];
-                    const isPending = pendingPin && pendingPin.componentId === selectedComp.id && pendingPin.pinId === pin.id;
-                    return (
-                      <div key={pin.id} className={`pin-row ${net ? 'connected' : ''} ${isPending ? 'pending' : ''}`}>
-                        <div className="pin-main">
-                          <span className={`pin-id role-${pin.role}`}>{pin.id}</span>
-                          <span className="pin-role">{pin.role}</span>
-                          {net && (
-                            <span className="pin-net">
-                              {netId} · {others.length > 0 ? others.map((o) => `${o.componentId}.${o.pinId}`).join(', ') : 'no other pins'}
-                            </span>
-                          )}
-                        </div>
-                        {!readOnly && (
-                          <div className="pin-actions">
-                            <button className={`btn tiny ${pendingPin ? 'primary' : ''}`} onClick={() => handlePinAction(ref)}>
-                              {isPending ? 'cancel' : pendingPin ? 'Connect' : net ? 'Rewire' : 'Wire'}
-                            </button>
-                            {net && (
-                              <button
-                                className="btn tiny"
-                                onClick={() => {
-                                  updateDoc((d) => disconnectPin(d, ref));
-                                  setPendingPin(null);
-                                }}
-                              >
-                                Disconnect
-                              </button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          <div className="tabs">
-            <button className={tab === 'checks' ? 'active' : ''} onClick={() => setTab('checks')}>
-              Checks {errorCount + warningCount > 0 && <span className="badge">{errorCount + warningCount}</span>}
-            </button>
-            <button className={tab === 'firmware' ? 'active' : ''} onClick={() => setTab('firmware')}>
-              Firmware
-            </button>
-            <button className={tab === 'sim' ? 'active' : ''} onClick={() => setTab('sim')}>
-              Simulate
-            </button>
-            <button className={tab === 'bom' ? 'active' : ''} onClick={() => setTab('bom')}>
-              BOM
-            </button>
-            <button className={tab === 'cad' ? 'active' : ''} onClick={() => setTab('cad')}>
-              CAD
-            </button>
-            {!readOnly && (
-              <button className={tab === 'agent' ? 'active' : ''} onClick={() => setTab('agent')}>
-                ✨ AI
+          {pendingPin && !previewing && (
+            <div className="canvas-banner is-orange">
+              <Icon name="wire" size={14} /> Wiring from <b className="mono">{pendingPin.componentId}.{pendingPin.pinId}</b> — click another pin in 3D or the Inspector
+              <button type="button" className="mini-btn" onClick={() => setPendingPin(null)}>
+                Cancel (Esc)
               </button>
-            )}
-          </div>
+            </div>
+          )}
+          {previewing && (
+            <div className="canvas-banner is-orange">
+              <Icon name="sparkles" size={14} /> Previewing AI proposal — staged changes are shown, not applied yet
+            </div>
+          )}
 
-          <div className="tab-body">
-            {readOnly && comments.length > 0 && (
-              <div className="shared-comments">
-                <div className="proposal-section-title">Teacher comments</div>
-                {comments.map((c) => (
-                  <div key={c.id} className="comment-row">
-                    <b>{c.author}</b>: {c.text}
-                  </div>
-                ))}
+          {mode === 'design' && (
+            <>
+              <div className="canvas-topright">
+                <OrientationGizmo />
+                <LayersCard layers={layers} onChange={(patch) => setLayers((l) => ({ ...l, ...patch }))} />
               </div>
-            )}
-            {tab === 'checks' && (
-              <div className="checks">
-                {verifyRes && verifyRes.diagnostics.length === 0 && (
-                  <div className="all-clear">
-                    <div className="check-mark">✓</div>
-                    <div>
-                      <b>All checks pass</b>
-                      <div className="muted small">ERC, power budget and mechanical checks found no issues.</div>
-                    </div>
-                  </div>
-                )}
-                {(verifyRes?.diagnostics ?? []).map((d, i) => (
-                  <div key={i} className={`diag ${d.severity}`}>
-                    <div className="diag-head">
-                      <span className={`sev ${d.severity}`}>{d.severity}</span>
-                      <span className="diag-code">{d.code}</span>
-                    </div>
-                    <div className="diag-title">{d.title}</div>
-                    <div className="diag-msg">{d.message}</div>
-                    {d.why && <div className="diag-why">{d.why}</div>}
-                    {d.fix && (
-                      <div className="diag-fix">
-                        {d.fix.kind === 'deterministic' && d.fix.patch ? (
-                          <button className="btn primary small-btn" onClick={() => applyDiagnosticFix(d)} disabled={!!busy}>
-                            ⚡ {d.fix.label}
-                          </button>
-                        ) : (
-                          <span className="muted small">Suggested: {d.fix.label}</span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                ))}
-                {verifyRes?.power && verifyRes.power.length > 0 && (
-                  <details className="power-details">
-                    <summary>Power rail simulation</summary>
-                    {verifyRes.power.map((p) => (
-                      <div key={p.scenario} className="power-row">
-                        <b>{p.scenario}</b>
-                        {p.rail5V && (
-                          <span>
-                            {' '}
-                            5V rail {p.rail5V.voltageV.toFixed(2)} V · {p.rail5V.currentMa}/{p.rail5V.maxMa} mA
-                          </span>
-                        )}
-                        {p.sources.map((s: any) => (
-                          <span key={s.componentId}>
-                            {' '}
-                            · {s.componentId}: {s.vUnderLoad.toFixed(2)} V @ {s.currentA.toFixed(2)} A
-                          </span>
-                        ))}
-                      </div>
-                    ))}
-                  </details>
-                )}
-              </div>
-            )}
+            </>
+          )}
 
-            {tab === 'firmware' && (
-              <div className="firmware">
-                <div className="fw-head">
-                  <span className="mono">{doc.firmware.entry}</span>
-                  <span className="muted small">board: {doc.firmware.board}</span>
-                </div>
-                <textarea
-                  className="fw-editor"
-                  readOnly={readOnly}
-                  spellCheck={false}
-                  value={firmwareText}
-                  onChange={(e) =>
-                    updateDoc((d) => {
-                      d.firmware.files[d.firmware.entry] = e.target.value;
-                      return d;
-                    })
-                  }
-                />
-                <div className="fw-actions">
-                  <button className="btn primary" onClick={runCompile} disabled={!!busy}>
-                    {busy === 'Compiling…' ? 'Compiling…' : '⚙ Compile'}
-                  </button>
-                  <button
-                    className="btn"
-                    onClick={downloadHex}
-                    disabled={!compileRes?.success || !(compileRes?.hexBase64 || compileRes?.uf2Base64 || compileRes?.binBase64)}
-                    title="Download the compiled firmware image"
-                  >
-                    ⬇ {compileRes?.uf2Base64 ? 'UF2' : compileRes?.hexBase64 ? 'HEX' : 'BIN'}
-                  </button>
-                  <button className="btn" onClick={flashFirmware} disabled={!!busy} title="Flash over USB using WebSerial (Chrome/Edge desktop)">
-                    ⚡ Flash via USB
-                  </button>
-                  {!readOnly && (
-                    <button className="btn" onClick={addTelemetryToFirmware} title="Add the @B: telemetry helper to the sketch for HIL bench debugging">
-                      ＋ HIL telemetry
-                    </button>
-                  )}
-                  {compileRes && (
-                    <span className={`compile-status ${compileRes.success ? 'ok-text' : 'bad-text'}`}>
-                      {compileRes.success ? `✓ ${compileRes.sizeBytes ?? '?'} bytes · ${compileRes.durationMs} ms${compileRes.cached ? ' (cached)' : ''}` : '✗ compile failed'}
-                    </span>
-                  )}
-                </div>
-                {flashStatus && <div className="flash-status">{flashStatus}</div>}
-                {compileRes?.diagnostics?.length > 0 && (
-                  <div className="compile-diags">
-                    {compileRes.diagnostics.map((d: any, i: number) => (
-                      <div key={i} className={`diag ${d.severity}`}>
-                        <div className="diag-code">{d.code}</div>
-                        <div className="diag-msg">{d.message}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+          {mode === 'simulate' && <FaultCallouts doc={sceneDoc} diagnostics={verifyRes?.diagnostics ?? []} visible={!previewing} compact={isNarrow} />}
 
-            {tab === 'sim' && (
-              <div className="sim">
-                <div className="sim-controls">
-                  <label>
-                    Run for{' '}
-                    <select value={simDuration} onChange={(e) => setSimDuration(Number(e.target.value))}>
-                      <option value={800}>0.8 s</option>
-                      <option value={1500}>1.5 s</option>
-                      <option value={3000}>3 s</option>
-                    </select>
-                  </label>
-                  <button className="btn primary" onClick={runSimulation} disabled={!!busy}>
-                    {busy === 'Running simulation…' ? 'Running…' : '▶ Run simulation'}
-                  </button>
-                </div>
-                <div className="sim-inputs">
-                  {Object.entries(doc.components)
-                    .map(([cid, comp]) => ({ cid, comp, part: catalog.find((p) => p.id === comp.partId) }))
-                    .filter((x) => ['button', 'analog_sensor'].includes(x.part?.behavioral?.kind ?? ''))
-                    .map(({ cid, comp, part }) => {
-                      const isButton = part?.behavioral?.kind === 'button';
-                      const value = simInputs[cid] ?? (isButton ? 1 : 0);
-                      return (
-                        <button
-                          key={cid}
-                          className={`sim-input ${value ? 'on' : ''}`}
-                          onClick={() => setSimInputs((s) => ({ ...s, [cid]: value ? 0 : 1 }))}
-                        >
-                          {comp.label ?? part?.name ?? cid}: {isButton ? (value === 0 ? 'Pressed' : 'Released') : value ? 'HIGH' : 'LOW'}
-                        </button>
-                      );
-                    })}
-                </div>
-                {simRes && !simRes.ok && <div className="diag error">{simRes.error ?? 'Simulation failed'}</div>}
-                {simRes?.ok && (
+          {!readOnly && mode !== 'simulate' && leftOpen && leftPanel}
+          {!leftOpen && mode !== 'simulate' && !readOnly && (
+            <button type="button" className="panel-reopen left" onClick={() => setLeftOpen(true)} title="Open left panel">
+              <Icon name="panelLeft" size={16} />
+            </button>
+          )}
+
+          {rightOpen ? (
+            <aside className={`side-card right-card float-right ${rightTab === 'agent' ? 'is-agent' : ''}`}>
+              <div className="card-tabs">
+                {mode === 'wire' ? (
                   <>
-                    <div className="sim-section-title">Serial monitor</div>
-                    <pre className="serial">{simRes.data.serial || '(no serial output)'}</pre>
-                    <div className="sim-section-title">Actuators</div>
-                    <pre className="serial small-pre">
-                      {JSON.stringify(
-                        { motors: simRes.data.motors, servos: simRes.data.servos, leds: simRes.data.leds, buzzers: simRes.data.buzzers, displays: simRes.data.displays },
-                        null,
-                        2,
-                      )}
-                    </pre>
+                    <button type="button" className={`card-tab ${rightTab === 'inspector' ? 'is-active' : ''}`} onClick={() => setRightTab('inspector')}>
+                      <Icon name="info" size={14} /> Inspector
+                    </button>
+                    <button type="button" className={`card-tab ${rightTab === 'agent' ? 'is-active' : ''}`} onClick={() => setRightTab('agent')}>
+                      <Icon name="sparkles" size={14} /> AI Assistant
+                    </button>
                   </>
-                )}
-                {!simRes && <div className="empty">Compile and run real firmware in the AVR emulator. Toggle inputs above to test sensors and buttons.</div>}
-                <div className="sim-section-title">HIL bench (real board over USB)</div>
-                <div className="fw-actions">
-                  <button className="btn small-btn" onClick={hilConnectAction}>
-                    {hilConnRef.current ? 'Disconnect HIL' : '🔌 Connect real board'}
-                  </button>
-                  <span className="muted small">serial: {hilStatus}</span>
-                </div>
-                {hilFrame && (
-                  <pre className="serial small-pre">{JSON.stringify(hilFrame, null, 2)}</pre>
-                )}
-              </div>
-            )}
-
-            {tab === 'bom' && (
-              <div className="bom">
-                {!bom ? (
-                  <div className="empty">Loading BOM…</div>
                 ) : (
                   <>
-                    <div className="bom-actions">
-                      <button className="btn primary small-btn" onClick={downloadGuideFile} disabled={guideBusy}>
-                        {guideBusy ? 'Preparing…' : '⬇ Build guide + CSV files'}
-                      </button>
-                      <button className="btn small-btn" onClick={syncSourcingAction} disabled={sourcingBusy}>
-                        {sourcingBusy ? 'Syncing…' : '↻ Sync vendor prices'}
-                      </button>
-                    </div>
-                    {pricing && (
-                      <div className="muted small sourcing-note">
-                        {pricing.source === 'live-snapshot'
-                          ? `Live vendor snapshot · ${pricing.fetchedAt ? new Date(pricing.fetchedAt).toLocaleString() : ''}`
-                          : 'Curated INR catalog prices (click Sync to fetch live vendor prices)'}
-                      </div>
-                    )}
-                    {sourcingMsg && <div className="sourcing-note">{sourcingMsg}</div>}
-                    <table className="bom-table">
-                      <thead>
-                        <tr>
-                          <th>Part</th>
-                          <th>Qty</th>
-                          <th>Unit</th>
-                          <th>Line</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {bom.items.map((it) => (
-                          <tr key={it.partId}>
-                            <td>
-                              <div>{it.name}</div>
-                              {it.url && (
-                                <a href={it.url} target="_blank" rel="noreferrer" className="vendor-link">
-                                  {it.vendor} ↗
-                                </a>
-                              )}
-                            </td>
-                            <td>{it.qty}</td>
-                            <td>{it.unitInr !== null ? `₹${it.unitInr}` : '—'}</td>
-                            <td>{it.lineInr !== null ? `₹${it.lineInr}` : '—'}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                    <div className="bom-total">Total: ₹{bom.totalInr}</div>
+                    <button type="button" className={`card-tab ${rightTab === 'agent' ? 'is-active' : ''}`} onClick={() => setRightTab('agent')}>
+                      <Icon name="sparkles" size={14} /> AI Agent
+                    </button>
+                    <button type="button" className={`card-tab ${rightTab === 'inspector' ? 'is-active' : ''}`} onClick={() => setRightTab('inspector')}>
+                      <Icon name="info" size={14} /> Inspector
+                    </button>
                   </>
                 )}
-              </div>
-            )}
-
-            {tab === 'cad' && (
-              <div className="cad">
-                <div className="sim-controls">
-                  <label>
-                    Part{' '}
-                    <select value={cadKind} onChange={(e) => setCadKind(e.target.value as 'enclosure' | 'plate')}>
-                      <option value="enclosure">Enclosure + lid</option>
-                      <option value="plate">Mounting plate</option>
-                    </select>
-                  </label>
-                  <button className="btn primary" onClick={runCadAction} disabled={cadBusy || !!busy}>
-                    {cadBusy ? 'Generating…' : '⚙ Generate'}
-                  </button>
-                </div>
-                <div className="xyz-row">
-                  {cadKind === 'enclosure' ? (
-                    <label>
-                      Wall mm
-                      <input type="number" step={0.4} min={0.8} value={cadWallMm} onChange={(e) => setCadWallMm(Number(e.target.value))} />
-                    </label>
-                  ) : (
-                    <label>
-                      Thick mm
-                      <input type="number" step={0.5} min={0.8} value={cadThicknessMm} onChange={(e) => setCadThicknessMm(Number(e.target.value))} />
-                    </label>
-                  )}
-                  <label>
-                    Margin mm
-                    <input type="number" step={1} min={2} value={cadMarginMm} onChange={(e) => setCadMarginMm(Number(e.target.value))} />
-                  </label>
-                </div>
-                <label className="preview-toggle">
-                  <input type="checkbox" checked={showCadPreview} onChange={(e) => setShowCadPreview(e.target.checked)} /> Preview part in 3D
-                </label>
-                {cadRes?.ok && (
-                  <>
-                    <div className="cad-stats">
-                      <span className={`pill ${cadRes.dfm.watertight && cadRes.dfm.isVolume ? 'ok' : 'bad'}`}>{cadRes.dfm.watertight && cadRes.dfm.isVolume ? 'watertight' : 'mesh problem'}</span>
-                      <span className="pill">{cadRes.dfm.bodies} bodies</span>
-                      <span className="pill">{cadRes.dfm.triangles} tris</span>
-                      <span className="pill">overhang {cadRes.dfm.overhangAreaPct}%</span>
-                      <span className="pill">wall {cadRes.dfm.minWallMm} mm</span>
-                      <span className="pill">{cadRes.dfm.bboxMm.map((n: number) => Math.round(n)).join('×')} mm</span>
-                    </div>
-                    <div className="fw-actions">
-                      <button className="btn small-btn" onClick={() => downloadBase64(`${doc.meta.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${cadKind}.stl`, cadRes.stlBase64, 'model/stl')}>
-                        ⬇ STL
-                      </button>
-                      <button className="btn small-btn" onClick={() => downloadBase64(`${doc.meta.name.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}-${cadKind}.step`, cadRes.stepBase64, 'model/step')}>
-                        ⬇ STEP
-                      </button>
-                    </div>
-                    {cadRes.diagnostics.length === 0 && <div className="all-clear"><div className="check-mark">✓</div><div><b>DFM checks pass</b><div className="muted small">Ready to slice and print.</div></div></div>}
-                    {cadRes.diagnostics.map((d: any, i: number) => (
-                      <div key={i} className={`diag ${d.severity}`}>
-                        <div className="diag-head"><span className={`sev ${d.severity}`}>{d.severity}</span><span className="diag-code">{d.code}</span></div>
-                        <div className="diag-title">{d.title}</div>
-                        <div className="diag-msg">{d.message}</div>
-                        {d.why && <div className="diag-why">{d.why}</div>}
-                      </div>
-                    ))}
-                  </>
-                )}
-                {!cadRes && !cadBusy && <div className="empty">Generate a parametric enclosure (with lid, screw bosses and USB cutout) or a mounting plate with holes matched to your component mount frames. Outputs: STL + STEP, validated with build123d + trimesh.</div>}
-              </div>
-            )}
-
-            {tab === 'agent' && (
-              <div className="agent">
-                <textarea
-                  className="agent-prompt"
-                  placeholder={'Describe what you want to build or fix…\ne.g. "Add a buzzer on D8 that beeps when the button on D2 is pressed."'}
-                  value={agentPrompt}
-                  onChange={(e) => setAgentPrompt(e.target.value)}
-                  rows={4}
-                />
-                <button className="btn primary" onClick={runAgentAction} disabled={!!busy || !agentPrompt.trim()}>
-                  {busy === 'AI agent is working…' ? '✨ Agent working…' : '✨ Ask Breadbox AI'}
+                <button type="button" className="card-collapse" onClick={() => setRightOpen(false)} title="Collapse panel" aria-label="Collapse panel">
+                  <Icon name="chevronRight" size={14} />
                 </button>
-                {busy === 'AI agent is working…' && (
-                  <div className="agent-working">
-                    <div className="spinner small" /> Inspecting project, editing a staged copy and running verifiers…
-                  </div>
-                )}
-                {agentLog && <div className="muted small agent-log">{agentLog}</div>}
-                {proposal && (
-                  <div className="proposal">
-                    <div className="proposal-head">
-                      <b>Staged proposal</b>
-                      <span className={`pill ${proposal.verifier.errors === 0 ? 'ok' : 'bad'}`}>
-                        {proposal.verifier.errors} errors · {proposal.verifier.warnings} warnings
-                      </span>
-                    </div>
-                    <label className="preview-toggle">
-                      <input type="checkbox" checked={previewProposal} onChange={(e) => setPreviewProposal(e.target.checked)} /> Preview proposal in 3D
-                    </label>
-                    {proposal.summary && <p className="proposal-summary">{proposal.summary}</p>}
-                    <div className="proposal-section-title">Changes</div>
-                    <ul className="diff-lines">
-                      {proposal.diff.summaryLines.map((l, i) => (
-                        <li key={i} className={l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.startsWith('~') ? 'mod' : ''}>
-                          {l}
-                        </li>
-                      ))}
-                    </ul>
-                    {proposal.verifier.diagnostics.length > 0 && (
-                      <>
-                        <div className="proposal-section-title">Verifier diagnostics</div>
-                        {proposal.verifier.diagnostics.slice(0, 8).map((d, i) => (
-                          <div key={i} className={`diag ${d.severity}`}>
-                            <div className="diag-code">{d.code}</div>
-                            <div className="diag-msg">{d.message}</div>
-                          </div>
-                        ))}
-                      </>
-                    )}
-                    {proposal.lastSimulation && (
-                      <>
-                        <div className="proposal-section-title">Agent's last simulation</div>
-                        <pre className="serial small-pre">{JSON.stringify(proposal.lastSimulation).slice(0, 700)}</pre>
-                      </>
-                    )}
-                    <div className="proposal-actions">
-                      <button className="btn primary" onClick={acceptProposalAction} disabled={!!busy}>
-                        Accept
-                      </button>
-                      <button className="btn" onClick={rejectProposalAction} disabled={!!busy}>
-                        Reject
-                      </button>
-                    </div>
-                  </div>
-                )}
               </div>
-            )}
-          </div>
-        </aside>
-      </div>
+              {rightPanel}
+            </aside>
+          ) : (
+            <button type="button" className="panel-reopen right" onClick={() => setRightOpen(true)} title="Open AI / Inspector panel">
+              <Icon name="panelRight" size={16} />
+            </button>
+          )}
 
-      {shareLink && (
-        <div className="modal-backdrop" onClick={() => setShareLink(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <b>Read-only share link</b>
-              <button className="btn tiny" onClick={() => setShareLink(null)}>✕</button>
+          {mode !== 'simulate' && (
+            <div className="dock-stack">
+              {mode === 'wire' && (
+                <WireToolBar
+                  colorId={wireColorId}
+                  onColor={setWireColorId}
+                  snapOn={wireSnap}
+                  onSnap={setWireSnap}
+                  orthogonal={wireOrthogonal}
+                  onOrthogonal={setWireOrthogonal}
+                  autoRoute={wireAutoRoute}
+                  onAutoRoute={setWireAutoRoute}
+                />
+              )}
+              <ToolDock
+                tool={activeTool}
+                onTool={setTool}
+                snapOn={snapOn}
+                onSnap={setSnapOn}
+                onDelete={deleteSelected}
+              />
             </div>
-            <p className="muted small">Anyone with this link can view the 3D scene, checks, firmware and BOM in read-only mode.</p>
-            <div className="share-row">
-              <input readOnly value={shareLink} onFocus={(e) => e.target.select()} />
-              <button
-                className="btn primary small-btn"
-                onClick={() => {
-                  navigator.clipboard?.writeText(shareLink).catch(() => {});
-                }}
+          )}
+
+          {mode === 'simulate' && (
+            <>
+              <div className="env-strip-wrap">{envStripNode}</div>
+              <TelemetryDrawer
+                open={telemetryOpen}
+                onToggle={() => setTelemetryOpen(!telemetryOpen)}
+                title="Telemetry"
+                subtitle={`${simRunning && !simPaused ? 'live' : 'idle'} · ${(simElapsedMs / 1000).toFixed(2)}s`}
               >
-                Copy
-              </button>
-              <a className="btn small-btn" href={shareLink} target="_blank" rel="noreferrer">
-                Open ↗
-              </a>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showClassroom && (
-        <div className="modal-backdrop" onClick={() => setShowClassroom(false)}>
-          <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-head">
-              <b>🏫 Classroom</b>
-              <button className="btn tiny" onClick={() => setShowClassroom(false)}>✕</button>
-            </div>
-            {classroomError && <div className="diag error">{classroomError}</div>}
-            {!classroom ? (
-              <div className="empty">Loading classroom…</div>
-            ) : (
-              <>
-                <div className="proposal-section-title">Assignments</div>
-                <div className="assignment-grid">
-                  {classroom.assignments.map((a) => (
-                    <div key={a.id} className="assignment-card">
-                      <div className="assignment-title">{a.title}</div>
-                      <div className="muted small">Due {a.dueDate}</div>
-                      <p className="small">{a.description}</p>
-                      <button
-                        className="btn tiny primary"
-                        onClick={() => {
-                          setShowClassroom(false);
-                          newFromTemplate(a.templateId);
-                        }}
-                      >
-                        Start from template
-                      </button>
-                    </div>
-                  ))}
-                </div>
-                <div className="proposal-section-title">Student projects</div>
-                <table className="bom-table classroom-table">
-                  <thead>
-                    <tr>
-                      <th>Project</th>
-                      <th>Parts</th>
-                      <th>Checks</th>
-                      <th>Comments</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {classroom.projects.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <div>{p.name}</div>
-                          <div className="muted small">{new Date(p.updatedAt).toLocaleString()}</div>
-                        </td>
-                        <td>{p.components}</td>
-                        <td>
-                          <span className={p.errors > 0 ? 'bad-text' : 'ok-text'}>{p.errors} err</span> · <span className={p.warnings > 0 ? 'warn-text' : 'ok-text'}>{p.warnings} warn</span>
-                        </td>
-                        <td>{p.comments}</td>
-                        <td className="classroom-actions">
-                          <button className="btn tiny" onClick={() => openProjectFromClassroom(p.id)}>
-                            Open
-                          </button>
-                          <button className="btn tiny" onClick={() => loadComments(p.id)}>
-                            💬
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {commentsFor && (
-                  <div className="comments-panel">
-                    <div className="proposal-section-title">Comments · {classroom.projects.find((p) => p.id === commentsFor)?.name}</div>
-                    {comments.length === 0 && <div className="muted small">No comments yet.</div>}
-                    {comments.map((c) => (
-                      <div key={c.id} className="comment-row">
-                        <b>{c.author}</b> <span className="muted small">{new Date(c.createdAt).toLocaleString()}</span>
-                        <div>{c.text}</div>
-                      </div>
-                    ))}
-                    <div className="comment-form">
-                      <input placeholder="Your name" value={commentAuthor} onChange={(e) => setCommentAuthor(e.target.value)} style={{ width: 110 }} />
-                      <input placeholder="Leave feedback for the student…" value={commentText} onChange={(e) => setCommentText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submitComment()} />
-                      <button className="btn primary tiny" onClick={submitComment} disabled={!commentText.trim()}>
-                        Post
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+                {simNode(simRes)}
+              </TelemetryDrawer>
+            </>
+          )}
         </div>
       )}
     </div>
   );
+
+  // ── Mobile workspace ───────────────────────────────────────────────────────
+  const mobileWorkspace = (
+    <MobileApp
+      doc={doc}
+      catalog={catalog}
+      selectedId={selectedId}
+      onSelect={setSelectedId}
+      pendingPin={pendingPin}
+      onPinClick={handlePinAction}
+      previewing={previewing}
+      sceneDoc={sceneDoc}
+      ghost={previewing}
+      readOnly={readOnly}
+      mode={mode}
+      onMode={changeMode}
+      saveState={saveState}
+      errorCount={errorCount}
+      warningCount={warningCount}
+      diagnostics={verifyRes?.diagnostics ?? []}
+      onFaultClick={() => {
+        if (mode !== 'simulate') changeMode('simulate');
+        else setMobileTab('agent');
+      }}
+      onDashboard={goDashboard}
+      mobileTab={mobileTab}
+      onMobileTab={(t) => {
+        if (t === 'export') openExportKit();
+        else setMobileTab(t);
+      }}
+      onOpenExport={() => openExportKit()}
+      catQuery={catQuery}
+      onCatQuery={setCatQuery}
+      catCategory={catCategory}
+      onCatCategory={setCatCategory}
+      onAddPart={addPart}
+      onDragPartStart={onDragPartStart}
+      onGenerateStl={() => openExportKit('stl')}
+      onDelete={deleteSelected}
+      onToggleLock={toggleLock}
+      onToggleHidden={toggleHidden}
+      hiddenIds={hiddenIds}
+      faultComponents={faultComponents}
+      verifyRes={verifyRes}
+      selectedNetId={selectedNetId}
+      onSelectNet={(nid) => {
+        setSelectedNetId(nid);
+        setRightTab('inspector');
+      }}
+      netFilter={netFilter}
+      onNetFilter={setNetFilter}
+      onAutoWire={autoWireSelected}
+      onMove={moveSelected}
+      onConnectPin={handlePinAction}
+      onDisconnectPin={(ref) => {
+        updateDoc((d) => disconnectPin(d, ref));
+        setPendingPin(null);
+      }}
+      onAutoCompleteNetlist={autoCompleteNetlist}
+      proposal={proposal}
+      agentLog={agentLog}
+      busy={busy}
+      agentBusy={agentBusy}
+      agentError={agentError}
+      dial={dial}
+      onDial={setDial}
+      messages={messages}
+      prompt={agentPrompt}
+      onPrompt={setAgentPrompt}
+      onSend={(text) => sendAgentPrompt(text)}
+      onExplain={explainPhysics}
+      onFix={runAutoFix}
+      onDeterministicFix={() => void deterministicRepair()}
+      onAcceptProposal={() => void acceptProposalAction()}
+      onRejectProposal={() => void rejectProposalAction()}
+      previewProposal={previewProposal}
+      onPreviewProposal={setPreviewProposal}
+      onQuick={(q) => sendAgentPrompt(q)}
+      onToast={toast}
+      simRes={simRes}
+      simRunning={simRunning && !simPaused}
+      simElapsedMs={simElapsedMs}
+      env={env}
+      onEnv={(patch) => setEnv((e) => ({ ...e, ...patch }))}
+      simInputs={simInputs}
+      onToggleSimInput={toggleSimInput}
+      brokenDemo={brokenDemo}
+      onBrokenDemo={handleBrokenDemo}
+      canToggleBroken={canToggleBroken}
+      onResetEnv={() => {
+        setEnv(DEFAULT_ENV);
+        toast('Virtual environment reset.');
+      }}
+      simDuration={simDuration}
+      onSimDuration={setSimDuration}
+      onRunSim={() => startSimulation()}
+      hilStatus={hilStatus}
+      hilFrame={hilFrame}
+      hilConnected={hilConnected}
+      onHilConnect={() => void hilConnectAction()}
+      compileRes={compileRes}
+      flashStatus={flashStatus}
+      onCompile={() => void runCompile()}
+      onFlash={() => void flashFirmware()}
+      onDownloadBinary={() => void downloadCompiled()}
+      onEditFile={(name, content) => updateDocSilent((d) => ((d.firmware.files[name] = content), d))}
+      onAskAi={(prompt) => {
+        pushMessage('user', prompt);
+        void runAgentWith(doc, prompt);
+      }}
+      menu={fileMenu}
+      tool={activeTool}
+      onTool={setTool}
+      snapOn={snapOn}
+      onSnap={setSnapOn}
+      wireColorId={wireColorId}
+      onWireColor={setWireColorId}
+    />
+  );
+
+  return (
+    <div className="app-root">
+      {isMobile ? mobileWorkspace : desktopWorkspace}
+
+      {exportOpen && <ExportKit {...exportProps} />}
+
+      {renderAuxModals()}
+      {dragGhostNode}
+      {toastNode}
+    </div>
+  );
+
+  // ── Auxiliary modals (share, classroom, projects, shortcuts, preferences) ──
+  function renderAuxModals() {
+    return (
+      <>
+        {shareLink && (
+          <div className="modal-backdrop" onClick={() => setShareLink(null)}>
+            <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <b>Read-only share link</b>
+                <button type="button" className="mini-icon" onClick={() => setShareLink(null)} aria-label="Close">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              <p className="muted small">Anyone with this link can view the 3D scene, checks, firmware and BOM in read-only mode.</p>
+              <div className="share-row">
+                <input readOnly value={shareLink} onFocus={(e) => e.target.select()} />
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(shareLink).catch(() => {});
+                    toast('Link copied.');
+                  }}
+                >
+                  Copy
+                </button>
+                <a className="btn btn-outline btn-sm" href={shareLink} target="_blank" rel="noreferrer">
+                  Open ↗
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {modal === 'projects' && (
+          <div className="modal-backdrop" onClick={() => setModal(null)}>
+            <div className="modal" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <b>Open Project</b>
+                <button type="button" className="mini-icon" onClick={() => setModal(null)} aria-label="Close">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              <div className="project-list">
+                {recent.length === 0 && <div className="empty-note">No saved projects yet.</div>}
+                {recent.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="project-row"
+                    onClick={() => {
+                      setModal(null);
+                      void openProject(p.id);
+                    }}
+                  >
+                    <span className="project-row-icon">
+                      <Icon name="folder" size={16} />
+                    </span>
+                    <span className="project-row-text">
+                      <b>{p.name}</b>
+                      <em className="mono">
+                        {p.components} parts · edited {timeAgo(p.updatedAt)} · {p.errors ? `${p.errors} faults` : '0 faults'}
+                      </em>
+                    </span>
+                    <Icon name="chevronRight" size={15} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {modal === 'shortcuts' && (
+          <div className="modal-backdrop" onClick={() => setModal(null)}>
+            <div className="modal" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <b>Keyboard Shortcuts</b>
+                <button type="button" className="mini-icon" onClick={() => setModal(null)} aria-label="Close">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              <div className="shortcuts-grid">
+                {[
+                  ['V', 'Select / Orbit'],
+                  ['G', 'Move (arrow keys nudge 5 mm)'],
+                  ['R', 'Rotate'],
+                  ['W', 'Wire mode'],
+                  ['M', 'Measure'],
+                  ['X / Del', 'Delete selected part'],
+                  ['F', 'Fit all (camera hint)'],
+                  ['Space', 'Play / pause simulation'],
+                  ['/', 'Focus part search'],
+                  ['Ctrl/⌘ + K', 'AI quick command'],
+                  ['Ctrl/⌘ + Z', 'Undo'],
+                  ['Ctrl/⌘ + Shift + Z', 'Redo'],
+                  ['Tab', 'Toggle sidebars for fullscreen canvas'],
+                  ['Esc', 'Cancel wiring / close menu'],
+                ].map(([k, d]) => (
+                  <div key={k} className="shortcut-row">
+                    <Kbd>{k}</Kbd>
+                    <span>{d}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {modal === 'preferences' && (
+          <div className="modal-backdrop" onClick={() => setModal(null)}>
+            <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <b>Preferences</b>
+                <button type="button" className="mini-icon" onClick={() => setModal(null)} aria-label="Close">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              <div className="pref-row">
+                <div>
+                  <b>Units</b>
+                  <span className="muted small">Used for transform inputs and CAD readouts.</span>
+                </div>
+                <div className="pref-seg">
+                  <button type="button" className={units === 'metric' ? 'is-active' : ''} onClick={() => { setUnits('metric'); localStorage.setItem('breadbox-units', 'metric'); }}>
+                    Metric (mm)
+                  </button>
+                  <button type="button" className={units === 'imperial' ? 'is-active' : ''} onClick={() => { setUnits('imperial'); localStorage.setItem('breadbox-units', 'imperial'); }}>
+                    Imperial (in)
+                  </button>
+                </div>
+              </div>
+              <div className="pref-row">
+                <div>
+                  <b>AI backend</b>
+                  <span className="muted small">Fireworks · {health?.fireworks?.configured ? String(health.fireworks.model).split('/').pop() : 'not configured'}</span>
+                </div>
+                <span className={`pill ${health?.fireworks?.configured ? 'is-ok' : 'is-bad'}`}>{health?.fireworks?.configured ? 'Connected' : 'Offline'}</span>
+              </div>
+              <div className="pref-row">
+                <div>
+                  <b>Runtimes</b>
+                  <span className="muted small">AVR (avr8js) · RP2040 (rp2040js) · ESP32 (QEMU)</span>
+                </div>
+                <span className="pill is-ok">
+                  {['avr', 'rp2040', 'esp32Qemu'].filter((k) => health?.runtimes?.[k]).length}/3 ready
+                </span>
+              </div>
+              <div className="pref-row">
+                <div>
+                  <b>Theme</b>
+                  <span className="muted small">Tactile Hardware — light workbench chrome.</span>
+                </div>
+                <span className="pill">Light</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {showClassroom && (
+          <div className="modal-backdrop" onClick={() => setShowClassroom(false)}>
+            <div className="modal modal-wide" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-head">
+                <b>Classroom</b>
+                <button type="button" className="mini-icon" onClick={() => setShowClassroom(false)} aria-label="Close">
+                  <Icon name="x" size={16} />
+                </button>
+              </div>
+              {classroomError && <div className="mini-diag error">{classroomError}</div>}
+              {!classroom ? (
+                <div className="empty-note">Loading classroom…</div>
+              ) : (
+                <>
+                  <div className="proposal-section-title">Assignments</div>
+                  <div className="assignment-grid">
+                    {classroom.assignments.map((a) => (
+                      <div key={a.id} className="assignment-card">
+                        <div className="assignment-title">{a.title}</div>
+                        <div className="muted small">Due {a.dueDate}</div>
+                        <p className="small">{a.description}</p>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => {
+                            setShowClassroom(false);
+                            void openTemplate(a.templateId);
+                          }}
+                        >
+                          Start from template
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="proposal-section-title">Student projects</div>
+                  <table className="bom-table classroom-table">
+                    <thead>
+                      <tr>
+                        <th>Project</th>
+                        <th>Parts</th>
+                        <th>Checks</th>
+                        <th>Comments</th>
+                        <th />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {classroom.projects.map((p) => (
+                        <tr key={p.id}>
+                          <td>
+                            <div>{p.name}</div>
+                            <div className="muted small">{new Date(p.updatedAt).toLocaleString()}</div>
+                          </td>
+                          <td>{p.components}</td>
+                          <td>
+                            <span className={p.errors > 0 ? 'bad-text' : 'ok-text'}>{p.errors} err</span> ·{' '}
+                            <span className={p.warnings > 0 ? 'warn-text' : 'ok-text'}>{p.warnings} warn</span>
+                          </td>
+                          <td>{p.comments}</td>
+                          <td className="classroom-actions">
+                            <button type="button" className="btn btn-outline btn-xs" onClick={() => void openProjectFromClassroom(p.id)}>
+                              Open
+                            </button>
+                            <button type="button" className="btn btn-outline btn-xs" onClick={() => void loadComments(p.id)}>
+                              Comments
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {commentsFor && (
+                    <div className="comments-panel">
+                      <div className="proposal-section-title">Comments · {classroom.projects.find((p) => p.id === commentsFor)?.name}</div>
+                      {comments.length === 0 && <div className="muted small">No comments yet.</div>}
+                      {comments.map((c) => (
+                        <div key={c.id} className="comment-row">
+                          <b>{c.author}</b> <span className="muted small">{new Date(c.createdAt).toLocaleString()}</span>
+                          <div>{c.text}</div>
+                        </div>
+                      ))}
+                      <div className="comment-form">
+                        <input placeholder="Your name" value={commentAuthor} onChange={(e) => setCommentAuthor(e.target.value)} style={{ width: 110 }} />
+                        <input
+                          placeholder="Leave feedback for the student…"
+                          value={commentText}
+                          onChange={(e) => setCommentText(e.target.value)}
+                          onKeyDown={(e) => e.key === 'Enter' && void submitComment()}
+                        />
+                        <button type="button" className="btn btn-primary btn-xs" onClick={() => void submitComment()} disabled={!commentText.trim()}>
+                          Post
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        )}
+      </>
+    );
+  }
 }
+
+function PartGlyphSmall({ part }: { part: Part }) {
+  return (
+    <span className="drag-ghost-art" style={{ background: part.shape?.color ?? '#7d8fa3' }}>
+      <Icon name={categoryIcon(part.category)} size={18} />
+    </span>
+  );
+}
+
+function roverTemplateExists(doc: ProjectDoc): boolean {
+  return ['battery', 'driver', 'uno', 'cap', 'ultrasonic', 'servo'].every((id) => !!doc.components[id]) && !!doc.nets['rail-5v'];
+}
+
+// keep some helpers referenced for type-only imports used in other modules
+export type { CadResponse, TemplateSummary, Part, BomItem, Diagnostic };

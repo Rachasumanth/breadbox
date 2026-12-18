@@ -1,6 +1,6 @@
 # Breadbox — Milestone Status (M0 → M3)
 
-**Updated:** 18 December 2026 (T3 ngspice + MuJoCo co-simulation and ESP32 QEMU runtime added)
+**Updated:** 18 December 2026 (T3 ngspice + MuJoCo co-simulation, ESP32 QEMU runtime, Tactile Hardware UI overhaul)
 **Directive:** complete all milestones one after the other, using the Fireworks API project `fw_<redacted>` as the AI backend.
 
 ## Verification summary (all run locally on 18 Dec 2026)
@@ -18,6 +18,28 @@
 | Web build | `npm run build:web` | vite build ok (~2 s) |
 | API + UI | `npm run start:api` | `http://localhost:4311`, 29 parts, 8 templates, runtimes `{avr:true, rp2040:true, esp32Qemu:true}`, Fireworks configured |
 | Live Fireworks agent | `smoke --scenario led-button`, `from-scratch`, `fix-9v`, HTTP `/agent` | all completed, proposals accepted with 0 errors/0 warnings |
+
+---
+
+## UI/UX overhaul — "Tactile Hardware" frontend ✅
+
+Rebuilt `apps/web` to the mockups in `UI/` (all 12 images inspected; 7 desktop + 5 mobile) without touching 3D model geometry:
+
+| Deliverable | Status | Evidence |
+|---|---|---|
+| Design tokens & typography | Done | `apps/web/src/styles.css` — `#F4F4F2` dot-grid canvas, white/putty cards, 1px `#D8D8D2` hairlines, `#FF5500` orange, `#00B86B` emerald, `#F59E0B` amber, `#E02424` crimson, `#EAEAE5` LCD wells; self-hosted Inter + JetBrains Mono variable fonts (`apps/web/public/fonts`); 1.5px monoline icon set (`src/ui/icons.tsx`) |
+| Welcome dashboard & onboarding (desktop + mobile) | Done | `src/ui/Welcome.tsx`: onboarding card with orange prompt, 2×2 starter templates, parts rail, AI welcome panel with quick actions, recent projects with live fault counts; mobile landing with banner, AI prompt, 2×2 templates, recent projects, 4-tab nav |
+| Design mode | Done | Parts/Outliner tabs, category pills, 2-col part tiles with isometric glyphs, pointer drag ghost, orientation gizmo, layers card, bottom tool dock, Inspector (Transform / Electrical Specs / Pinout / Auto-wire), AI panel with Guide · Co-Build · Auto-Pilot dial |
+| Wire mode | Done | Grouped Netlist & Pins (`POWER RAIL`, `GROUND`, `MOTOR DRIVER LOGIC`, `SENSORS`, `ACTUATORS & IO`, `FLOATING PINS`) with Connected / Active Route / Floating badges, colour swatches + snap / orthogonal / auto-route toggles, net inspector (colour, length mm, signal type, resistance Ω, max current) |
+| Code mode | Done | Split pane: file tabs, syntax-highlighted editor (transparent textarea over highlighted `<pre>`), gutter pin tracing → live 3D pin callout, Output Terminal (real `arduino-cli` output), Live 3D Pin Reference, AI Code Assistant card; mobile code sheet with compile bar + AI suggestion bar |
+| Simulate mode | Done | 3D fault callout cards anchored to diagnostics (leader lines + pulsing anchors), virtual-environment sliders (Obstacle Distance / Battery Charge / Motor PWM) + Broken-robot toggle, telemetry drawer (Power Budget bar, Logic Vcc & Motor Current LCD scopes, Serial Monitor, HIL), AI Co-Pilot diagnostic feed + Auto-Fix card |
+| Export Kit | Done | Modal with 4 tabs: BOM (checkable rows, vendor sync, CSV/print), STL cards (real build123d enclosure + plate, DFM badges, download STL/STEP), Step-by-Step Wiring (checklist + active-step wire tags on 3D + print sheet), Flash Firmware (checklist + WebSerial + downloads); client-side ZIP writer (`src/zip.ts`) produces a real `*_export_kit.zip` with README, BOM/wiring CSV, guide.md, firmware and STL/STEP |
+| Built-in `rover_v1` Broken Robot demo | Done | Obstacle-Avoiding Rover starter loads with motors fed from the 5V rail: Simulate shows `CRITICAL: 5V RAIL OVERLOAD` (1.97 A / 0.50 A, 393%), motor-stall warning, red budget bar, sagging Vcc scope, and Auto-Fix card. **Live `Auto-Fix via AI` run:** proposal in 28.2 s (11 turns, 94,730 tokens, $0.0046), 0 errors / 0 warnings → Accept & Apply → **0 Faults**; `Broken robot` toggle restores/breaks wiring deterministically |
+| Keyboard shortcuts & interaction | Done | V/G/R/W/M/X/Del, F, Space, `/` (part search in Design, netlist filter in Wire), Ctrl/⌘+K AI command, Ctrl/⌘+Z / Shift+Z undo/redo (60-step history), Tab toggle sidebars, Esc cancel/close; verified via headless Chrome |
+| Responsive verification | Done | Headless Chrome (Playwright) screenshots at 1512×900, 1280×800, 1024×768, 390×844: Welcome, Design, Wire, Code, Simulate, Export Kit (BOM / STL / Wiring / Flash), mobile dashboard, design, code, simulate, telemetry, agent/inspector, menu, export wiring; **zero console errors**; interactions tested (add part, undo/redo, net select, pin trace, Explain Physics, broken toggle → 0 faults, ZIP + BOM downloads, shortcuts, classroom/preferences/file menu) |
+| 3D models | Untouched | `Scene3D.tsx` geometry, wire tubes and pin-picking logic unchanged; only theme colours (transparent canvas, light labels/grid, orange selection/ghost highlights) |
+
+**Honest notes:** 3D parts still render as dimension-accurate primitives (no GLB meshes — out of scope for this UI pass); the "Auto-Gen Code from Wiring" and "Apply Suggestion" buttons call the real Fireworks agent; voice buttons use the browser Web Speech API when available and show a toast otherwise; STL generation takes ~10–14 s (two build123d jobs) and shows in-card progress.
 
 ---
 

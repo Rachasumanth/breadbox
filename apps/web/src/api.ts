@@ -52,6 +52,8 @@ export const generateCad = (doc: ProjectDoc, kind: 'plate' | 'enclosure', option
     diagnostics: Diagnostic[];
   }>('/cad/generate', { body: { doc, kind, options } });
 
+export type CadResponse = Awaited<ReturnType<typeof generateCad>>;
+
 export interface ShareResponse {
   token: string;
   path: string;

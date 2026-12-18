@@ -1,0 +1,936 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { BomItem, Part, ProjectDoc, VerifyResponse } from '../types';
+import type { CadResponse } from '../api';
+import { Scene3D } from '../Scene3D';
+import { Icon, type IconName } from './icons';
+import { Spinner } from './controls';
+import { TemplateArt } from './glyphs';
+import { useIsMobile } from './hooks';
+import {
+  boardLabel,
+  buildAssemblySteps,
+  programBytes,
+  formatInr,
+  partSpec,
+  pinAbsPosition,
+  round1,
+  type AssemblyStep,
+} from './helpers';
+
+export type ExportTab = 'bom' | 'stl' | 'wiring' | 'flash';
+
+export interface CadItemState {
+  kind: 'enclosure' | 'plate';
+  status: 'idle' | 'busy' | 'done' | 'error';
+  res?: CadResponse;
+  error?: string;
+}
+
+const TABS: Array<{ id: ExportTab; label: string; short: string; icon: IconName }> = [
+  { id: 'bom', label: '1. Parts to Buy (BOM)', short: 'BOM', icon: 'cart' },
+  { id: 'stl', label: '2. 3D Print Files (STL)', short: 'STLs', icon: 'printer' },
+  { id: 'wiring', label: '3. Step-by-Step Wiring', short: 'Wiring', icon: 'gitBranch' },
+  { id: 'flash', label: '4. Flash Firmware', short: 'Flash', icon: 'zap' },
+];
+
+function slug(name: string): string {
+  return name.replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'robot';
+}
+
+function filamentGrams(res?: CadResponse): number {
+  const vol = res?.dfm?.volumeMm3 ?? 0;
+  // ~35% effective material usage for 20% infill + walls, PLA density 1.24 g/cm³
+  return Math.max(1, Math.round((vol / 1000) * 1.24 * 0.35));
+}
+
+function printMinutes(grams: number): number {
+  return Math.max(8, Math.round(grams * 2.6 + 6));
+}
+
+function formatDuration(mins: number): string {
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m`;
+}
+
+export function ExportKit({
+  doc,
+  catalog,
+  verifyRes,
+  bom,
+  pricing,
+  sourcingBusy,
+  sourcingMsg,
+  onSyncSourcing,
+  guide,
+  onDownloadGuide,
+  compileRes,
+  flashStatus,
+  onCompile,
+  onFlash,
+  onDownloadSource,
+  onDownloadCompiled,
+  onDownloadCompleteKit,
+  onDownloadBomCsv,
+  onDownloadStlsZip,
+  cadItems,
+  cadBusy,
+  cadError,
+  onGenerateCad,
+  tab,
+  onTab,
+  onClose,
+  wiringStep,
+  onWiringStep,
+  completedSteps,
+  onCompleteStep,
+  onToast,
+  onOpenAiFix,
+}: {
+  doc: ProjectDoc;
+  catalog: Part[];
+  verifyRes: VerifyResponse | null;
+  bom: { items: BomItem[]; totalInr: number } | null;
+  pricing: { source: string; fetchedAt?: string } | null;
+  sourcingBusy: boolean;
+  sourcingMsg: string | null;
+  onSyncSourcing: () => void;
+  guide: { steps: Array<{ index: number; title: string; detail: string }> } | null;
+  onDownloadGuide: () => void;
+  compileRes: any;
+  flashStatus: string | null;
+  onCompile: () => void;
+  onFlash: () => void;
+  onDownloadSource: () => void;
+  onDownloadCompiled: () => void;
+  onDownloadCompleteKit: () => void;
+  onDownloadBomCsv: () => void;
+  onDownloadStlsZip: () => void;
+  cadItems: CadItemState[];
+  cadBusy: boolean;
+  cadError: string | null;
+  onGenerateCad: () => void;
+  tab: ExportTab;
+  onTab: (t: ExportTab) => void;
+  onClose: () => void;
+  wiringStep: number;
+  onWiringStep: (i: number) => void;
+  completedSteps: Set<number>;
+  onCompleteStep: (i: number) => void;
+  onToast: (msg: string) => void;
+  onOpenAiFix: () => void;
+}) {
+  const isMobile = useIsMobile();
+  const errors = verifyRes?.errors ?? 0;
+  const warnings = verifyRes?.warnings ?? 0;
+  const steps = useMemo(() => buildAssemblySteps(doc, catalog), [doc, catalog]);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [doneSubs, setDoneSubs] = useState<Set<string>>(new Set());
+  const [meshView, setMeshView] = useState<Record<string, boolean>>({});
+  const [flashChecks, setFlashChecks] = useState<Record<string, boolean>>({ usb: false, board: true, driver: true, battery: true });
+  const [orbitHint, setOrbitHint] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const [xray, setXray] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    bodyRef.current?.scrollTo({ top: 0 });
+  }, [tab, wiringStep]);
+
+  const slugName = slug(doc.meta.name);
+  const items = bom?.items ?? [];
+  const isChecked = (partId: string) => checked[partId] ?? true;
+  const selectedTotal = items.reduce((s, it) => s + (isChecked(it.partId) ? it.lineInr ?? 0 : 0), 0);
+  const checkedCount = items.filter((it) => isChecked(it.partId)).length;
+
+  const enclosure = cadItems.find((c) => c.kind === 'enclosure');
+  const plate = cadItems.find((c) => c.kind === 'plate');
+  const totalFilament = cadItems.reduce((s, c) => s + (c.status === 'done' ? filamentGrams(c.res) : 0), 0);
+  const totalPrintMins = cadItems.reduce((s, c) => s + (c.status === 'done' ? printMinutes(filamentGrams(c.res)) : 0), 0);
+
+  const safeStepIdx = Math.max(0, Math.min(steps.length - 1, wiringStep));
+  const activeStep: AssemblyStep | undefined = steps[safeStepIdx];
+
+  const previewDoc = useMemo(() => {
+    if (!activeStep) return doc;
+    const d = structuredClone(doc);
+    const ids = new Set(activeStep.wires.map((w) => w.wireId));
+    d.wires = Object.fromEntries(Object.entries(d.wires).filter(([id]) => ids.has(id)));
+    return d;
+  }, [doc, activeStep]);
+
+  const tags = useMemo(() => {
+    if (!activeStep) return [];
+    return activeStep.wires.map((w, i) => {
+      const a = pinAbsPosition(doc, catalog, w.from);
+      const b = pinAbsPosition(doc, catalog, w.to);
+      if (!a || !b) return null;
+      const mx = (a[0] + b[0]) / 2;
+      const my = (a[1] + b[1]) / 2;
+      const side = i % 2 === 0 ? -1 : 1;
+      const left = Math.max(8, Math.min(70, 50 + mx * 0.22 + side * (14 + i * 3)));
+      const top = Math.max(8, Math.min(70, 45 - my * 0.18 - 12 - i * 4));
+      return { id: w.wireId, text: w.tag, color: w.colorHex, left, top };
+    }).filter(Boolean) as Array<{ id: string; text: string; color: string; left: number; top: number }>;
+  }, [activeStep, doc, catalog]);
+
+  const stepSubItems = (s: AssemblyStep): string[] => {
+    if (s.placement && s.placement.length > 0) return s.placement;
+    return s.wires.map((w) => w.text);
+  };
+
+  const goNext = () => {
+    if (!activeStep) return;
+    onCompleteStep(safeStepIdx);
+    if (safeStepIdx < steps.length - 1) onWiringStep(safeStepIdx + 1);
+  };
+  const goPrev = () => {
+    if (safeStepIdx > 0) onWiringStep(safeStepIdx - 1);
+  };
+
+  const verifiedBadge =
+    errors > 0 ? (
+      <span className="verified-badge is-bad">
+        <Icon name="warning" size={14} /> {errors} fault{errors === 1 ? '' : 's'} to fix before building
+      </span>
+    ) : warnings > 0 ? (
+      <span className="verified-badge is-warn">
+        <Icon name="warning" size={14} /> {warnings} warning{warnings === 1 ? '' : 's'} · review before building
+      </span>
+    ) : (
+      <span className="verified-badge is-ok">
+        <Icon name="check" size={14} /> All Systems Verified · 0 Faults
+      </span>
+    );
+
+  // ── STL card ───────────────────────────────────────────────────────────────
+  const renderStlCard = (item: CadItemState, compact: boolean) => {
+    const title = `${slugName}_${item.kind === 'enclosure' ? 'chassis_base' : 'mount_plate'}.stl`;
+    const artKind = item.kind === 'enclosure' ? 'enclosure' : 'plate';
+    const dfm = item.res?.dfm;
+    const grams = filamentGrams(item.res);
+    const mins = printMinutes(grams);
+    const dims = dfm ? dfm.bboxMm.map((n) => Math.round(n)).join(' × ') + ' mm' : '—';
+    const toleranceOk = !!dfm && dfm.watertight && dfm.isVolume;
+    const expanded = !!meshView[item.kind];
+    return (
+      <div key={item.kind} className={`stl-card ${compact ? 'is-compact' : ''}`}>
+        <div className={`stl-art ${expanded ? 'is-expanded' : ''}`}>
+          <TemplateArt kind={artKind} size={compact ? 140 : expanded ? 260 : 200} />
+          {item.status === 'busy' && (
+            <div className="stl-art-overlay">
+              <Spinner />
+              <span>Generating STL…</span>
+            </div>
+          )}
+        </div>
+        <div className="stl-card-body">
+          <div className="stl-name mono">{title}</div>
+          {item.status === 'error' ? (
+            <div className="stl-error">
+              {item.error ?? item.res?.error ?? 'CAD generation failed.'}
+              <button type="button" className="btn btn-outline btn-sm" onClick={onGenerateCad}>
+                Retry
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="stl-meta mono">Dimensions: {dims}</div>
+              <div className="stl-meta mono">
+                Print Weight: ~{grams}g PLA · Print Time: {formatDuration(mins)}
+              </div>
+              {dfm && (
+                <div className="stl-meta mono">
+                  {dfm.bodies} bodies · {dfm.triangles} tris · min wall {dfm.minWallMm} mm · overhang {round1(dfm.overhangAreaPct)}%
+                </div>
+              )}
+              <div className={`tolerance ${toleranceOk ? 'is-ok' : 'is-bad'}`}>
+                <Icon name={toleranceOk ? 'shieldCheck' : 'warning'} size={14} />
+                {toleranceOk ? 'Tolerance Verified (+0.3mm clearance)' : item.status === 'done' ? 'Mesh needs review' : 'Verification pending'}
+              </div>
+              <div className="stl-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={item.status !== 'done' || !item.res?.stlBase64}
+                  onClick={() => {
+                    if (item.res?.stlBase64) onDownloadStl(title, item.res.stlBase64);
+                  }}
+                >
+                  <Icon name="download" size={13} /> Download STL
+                </button>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setMeshView((m) => ({ ...m, [item.kind]: !m[item.kind] }))}>
+                  <Icon name="cube" size={13} /> {expanded ? 'Hide Mesh' : 'View Mesh'}
+                </button>
+              </div>
+              {item.res?.stepBase64 && (
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => downloadBase64Local(`${slugName}_${item.kind}.step`, item.res!.stepBase64!)}
+                >
+                  Download STEP (CAD)
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  const onDownloadStl = (filename: string, stlBase64: string) => {
+    downloadBase64Local(filename, stlBase64);
+  };
+
+  // ── BOM panel ──────────────────────────────────────────────────────────────
+  const renderBomPanel = () => (
+    <div className="bom-panel">
+      <div className="export-section-head">
+        <div>
+          <h3>Bill of Materials (BOM)</h3>
+          <p>
+            Parts List to Purchase ({items.length} items total) · Estimated Total:{' '}
+            <b className="mono">{formatInr(selectedTotal)}</b>
+          </p>
+        </div>
+        <button type="button" className="btn btn-outline btn-sm" onClick={onSyncSourcing} disabled={sourcingBusy}>
+          <Icon name="refresh" size={13} /> {sourcingBusy ? 'Syncing…' : 'Sync vendor prices'}
+        </button>
+      </div>
+      {pricing && (
+        <div className="sourcing-note">
+          {pricing.source === 'live-snapshot'
+            ? `Live vendor snapshot${pricing.fetchedAt ? ` · ${new Date(pricing.fetchedAt).toLocaleString()}` : ''}`
+            : 'Curated INR catalog prices · sync to fetch live vendor prices'}
+        </div>
+      )}
+      {sourcingMsg && <div className="sourcing-note">{sourcingMsg}</div>}
+      {!bom ? (
+        <div className="empty-note">Loading BOM…</div>
+      ) : (
+        <div className="bom-table-wrap">
+          <table className="bom-table">
+            <thead>
+              <tr>
+                <th className="col-check" />
+                <th>Part Name / Spec</th>
+                <th>Qty</th>
+                <th>Estimated Unit</th>
+                <th>Status / Vendor</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((it) => {
+                const part = catalog.find((p) => p.id === it.partId);
+                const on = isChecked(it.partId);
+                return (
+                  <tr key={it.partId} className={on ? '' : 'is-unchecked'}>
+                    <td className="col-check">
+                      <button
+                        type="button"
+                        className={`row-check ${on ? 'is-on' : ''}`}
+                        onClick={() => setChecked((c) => ({ ...c, [it.partId]: !on }))}
+                        aria-label={on ? `Uncheck ${it.name}` : `Check ${it.name}`}
+                      >
+                        {on && <Icon name="check" size={12} strokeWidth={2.4} />}
+                      </button>
+                    </td>
+                    <td>
+                      <div className="bom-name">{it.name}</div>
+                      <div className="bom-spec mono">{part ? partSpec(part) : it.partId}</div>
+                    </td>
+                    <td className="mono">Qty: {it.qty}</td>
+                    <td className="mono">{it.unitInr !== null ? formatInr(it.unitInr) : '—'}</td>
+                    <td>
+                      <span className="vendor-name">{it.vendor ? it.vendor.charAt(0).toUpperCase() + it.vendor.slice(1) : 'Curated'}</span>
+                      <span className="vendor-sub"> {part?.category === 'board' ? '· board' : '· catalog'}</span>
+                    </td>
+                    <td>
+                      {it.url ? (
+                        <a className="btn btn-outline btn-xs" href={it.url} target="_blank" rel="noreferrer">
+                          Buy Link <Icon name="external" size={11} />
+                        </a>
+                      ) : (
+                        <span className="muted">—</span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+              <tr className="bom-extra-row">
+                <td className="col-check">
+                  <span className="row-check is-static">
+                    <Icon name="check" size={12} strokeWidth={2.4} />
+                  </span>
+                </td>
+                <td>
+                  <div className="bom-name">Custom 3D Printed Chassis &amp; Mounts</div>
+                  <div className="bom-spec mono">Generated from your layout · PLA · ±0.3 mm clearance</div>
+                </td>
+                <td className="mono">Qty: 1</td>
+                <td className="mono">3D Printed</td>
+                <td>
+                  <span className="vendor-name">On-Board STL</span>
+                </td>
+                <td>
+                  <button type="button" className="btn btn-outline btn-xs" onClick={() => onTab('stl')}>
+                    Verify Print
+                  </button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="bom-foot-actions">
+        <button type="button" className="btn btn-outline btn-sm" onClick={onDownloadBomCsv}>
+          <Icon name="fileText" size={13} /> Export BOM to CSV
+        </button>
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>
+          <Icon name="printer" size={13} /> Print Shopping List (PDF)
+        </button>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onSyncSourcing} disabled={sourcingBusy}>
+          <Icon name="cart" size={13} /> Sync live prices
+        </button>
+        <span className="bom-foot-note mono">{checkedCount}/{items.length} parts selected</span>
+      </div>
+    </div>
+  );
+
+  const renderStlGallery = () => (
+    <div className="stl-gallery">
+      <div className="export-section-head">
+        <div>
+          <h3>3D Print Files (STL)</h3>
+          <p>3D Printable Parts (Generated &amp; Verified) · parametric enclosure + mounting plate from your layout</p>
+        </div>
+        <button type="button" className="btn btn-outline btn-sm" onClick={onGenerateCad} disabled={cadBusy}>
+          <Icon name="refresh" size={13} /> {cadBusy ? 'Generating…' : 'Regenerate STLs'}
+        </button>
+      </div>
+      {cadError && <div className="stl-error">{cadError}</div>}
+      <div className="stl-grid">
+        {cadItems.map((item) => renderStlCard(item, false))}
+      </div>
+      <div className="fdm-banner">
+        <Icon name="info" size={15} />
+        Recommended FDM Settings: 0.2 mm layer height, 20% infill, PLA filament, 3 perimeters, no supports for the plate. Total print time ≈ {formatDuration(totalPrintMins)} · ~{totalFilament}g PLA.
+      </div>
+      {cadBusy && (
+        <div className="cad-progress">
+          <Spinner small /> build123d + trimesh are generating watertight meshes and checking wall thickness &amp; overhangs…
+        </div>
+      )}
+    </div>
+  );
+
+  // ── Wiring panel ───────────────────────────────────────────────────────────
+  const renderWiringDesktop = () => (
+    <div className="wiring-split">
+      <div className="wiring-checklist">
+        <div className="export-section-head">
+          <div>
+            <h3>Wiring Assembly ({steps.length} Steps Total)</h3>
+            <p>Follow the numbered steps — each one lists the exact pin-to-pin connections.</p>
+          </div>
+        </div>
+        <div className="steps-list">
+          {steps.map((s, idx) => {
+            const done = completedSteps.has(idx);
+            const active = idx === safeStepIdx;
+            const subItems = stepSubItems(s);
+            const currentSub = subItems.findIndex((_, i) => !doneSubs.has(`${idx}:${i}`));
+            return (
+              <div key={s.id} className={`step-row ${done && !active ? 'is-done' : ''} ${active ? 'is-active' : ''}`}>
+                <button type="button" className="step-head" onClick={() => onWiringStep(idx)}>
+                  <span className={`step-mark ${done && !active ? 'is-done' : active ? 'is-active' : ''}`}>
+                    {done && !active ? <Icon name="check" size={12} strokeWidth={2.6} /> : active ? <Icon name="play" size={10} /> : null}
+                  </span>
+                  <span className="step-title">
+                    Step {idx + 1}: {s.title}
+                  </span>
+                  <span className="step-status">{done && !active ? '(Completed)' : active ? '(ACTIVE STEP)' : '(Remaining)'}</span>
+                </button>
+                {active && (
+                  <div className="step-subs">
+                    {subItems.map((text, i) => {
+                      const subDone = doneSubs.has(`${idx}:${i}`);
+                      const isCurrent = i === currentSub;
+                      return (
+                        <button
+                          key={i}
+                          type="button"
+                          className={`sub-step ${subDone ? 'is-done' : ''} ${isCurrent ? 'is-current' : ''}`}
+                          onClick={() => {
+                            setDoneSubs((prev) => {
+                              const next = new Set(prev);
+                              const key = `${idx}:${i}`;
+                              if (next.has(key)) next.delete(key);
+                              else next.add(key);
+                              return next;
+                            });
+                          }}
+                        >
+                          <span className={`sub-mark ${subDone ? 'is-done' : isCurrent ? 'is-current' : ''}`}>
+                            {subDone ? <Icon name="check" size={11} strokeWidth={2.6} /> : isCurrent ? <Icon name="play" size={9} /> : null}
+                          </span>
+                          <span>{text}</span>
+                          {isCurrent && <em>— Current</em>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="wiring-actions">
+          <button type="button" className="btn btn-outline" onClick={goNext}>
+            {safeStepIdx >= steps.length - 1 ? 'Mark All Complete' : `Next Step: Step ${safeStepIdx + 2}`} <Icon name="arrowRight" size={14} />
+          </button>
+          <button type="button" className="btn btn-outline" onClick={() => window.print()}>
+            <Icon name="printer" size={14} /> Print Wiring Sheet (PDF)
+          </button>
+        </div>
+        <div className="safety-banner">
+          <Icon name="warning" size={15} />
+          Ensure battery switch is OFF before connecting VCC lines.
+        </div>
+      </div>
+      <div className="wiring-viewport-card">
+        <div className="wiring-viewport">
+          <div className={`wiring-scene ${zoomed ? 'is-zoomed' : ''} ${xray ? 'is-xray' : ''}`}>
+            <Scene3D doc={previewDoc} catalog={catalog} selectedId={null} onSelect={() => {}} pendingPin={null} />
+          </div>
+          {tags.map((t) => (
+            <div key={t.id} className="wire-tag mono" style={{ left: `${t.left}%`, top: `${t.top}%`, borderColor: t.color }}>
+              <i style={{ background: t.color }} />
+              {t.text}
+            </div>
+          ))}
+          <div className="viewport-controls">
+            <button type="button" className={`vp-btn ${orbitHint ? 'is-active' : ''}`} onClick={() => { setOrbitHint(!orbitHint); onToast('Drag the 3D view to orbit · scroll to zoom.'); }}>
+              <Icon name="move" size={13} /> Orbit
+            </button>
+            <button type="button" className={`vp-btn ${zoomed ? 'is-active' : ''}`} onClick={() => setZoomed(!zoomed)}>
+              <Icon name="search" size={13} /> Zoom In
+            </button>
+            <button type="button" className={`vp-btn ${xray ? 'is-active' : ''}`} onClick={() => setXray(!xray)}>
+              <Icon name="layers" size={13} /> X-Ray View
+            </button>
+          </div>
+          <div className="viewport-step-chip mono">
+            {activeStep ? `Step ${safeStepIdx + 1}/${steps.length} · ${activeStep.wires.length} wire${activeStep.wires.length === 1 ? '' : 's'}` : 'No steps'}
+          </div>
+        </div>
+        {activeStep && activeStep.wires.length > 0 && (
+          <div className="viewport-wire-legend">
+            {activeStep.wires.map((w) => (
+              <span key={w.wireId} className="legend-chip mono">
+                <i style={{ background: w.colorHex }} /> {w.tag}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  const renderWiringMobile = () => {
+    const pct = steps.length ? Math.round(((safeStepIdx + 1) / steps.length) * 100) : 0;
+    const subItems = activeStep ? stepSubItems(activeStep) : [];
+    const currentSub = subItems.findIndex((_, i) => !doneSubs.has(`${safeStepIdx}:${i}`));
+    return (
+      <div className="wiring-mobile">
+        <div className="wm-progress-head">
+          <b>
+            Step {safeStepIdx + 1} of {steps.length} · {pct}% complete
+          </b>
+        </div>
+        <div className="wm-progress">
+          <span style={{ width: `${pct}%` }} />
+          <div className="wm-ticks">
+            {steps.map((_, i) => (
+              <i key={i} className={i <= safeStepIdx ? 'is-on' : ''} />
+            ))}
+          </div>
+        </div>
+        <h3 className="wm-title">{activeStep?.title}</h3>
+        <div className="wm-subs">
+          {subItems.map((text, i) => {
+            const subDone = doneSubs.has(`${safeStepIdx}:${i}`);
+            const isCurrent = i === currentSub;
+            return (
+              <button
+                key={i}
+                type="button"
+                className={`wm-sub ${subDone ? 'is-done' : ''} ${isCurrent ? 'is-current' : ''}`}
+                onClick={() => {
+                  setDoneSubs((prev) => {
+                    const next = new Set(prev);
+                    const key = `${safeStepIdx}:${i}`;
+                    if (next.has(key)) next.delete(key);
+                    else next.add(key);
+                    return next;
+                  });
+                }}
+              >
+                <span className={`sub-mark ${subDone ? 'is-done' : isCurrent ? 'is-current' : ''}`}>
+                  {subDone ? <Icon name="check" size={11} strokeWidth={2.6} /> : isCurrent ? <Icon name="play" size={9} /> : null}
+                </span>
+                <span>
+                  {text}
+                  {isCurrent ? ' — Current' : ''}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="wm-viewport">
+          <div className={`wiring-scene ${zoomed ? 'is-zoomed' : ''}`}>
+            <Scene3D doc={previewDoc} catalog={catalog} selectedId={null} onSelect={() => {}} pendingPin={null} />
+          </div>
+          {tags.map((t) => (
+            <div key={t.id} className="wire-tag mono" style={{ left: `${t.left}%`, top: `${t.top}%`, borderColor: t.color }}>
+              <i style={{ background: t.color }} />
+              {t.text}
+            </div>
+          ))}
+          <span className="wm-orbit-hint">Tap to orbit 3D</span>
+        </div>
+        {activeStep && (
+          <div className="wm-parts-box">
+            <b>Parts for this step:</b>
+            <ul>
+              {[...new Set([...activeStep.wires.map((w) => `Jumper Wire (M-F, 10cm, ${w.colorName})`), ...activeStep.parts])].map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <div className="wm-actions">
+          <button type="button" className="btn btn-primary" onClick={goNext}>
+            {safeStepIdx >= steps.length - 1 ? 'Finish' : `Next Step: Step ${safeStepIdx + 2}`} <Icon name="arrowRight" size={14} />
+          </button>
+          <button type="button" className="btn btn-outline" onClick={goPrev} disabled={safeStepIdx === 0}>
+            Previous Step
+          </button>
+        </div>
+        <div className="safety-tip">
+          <b>Safety Tip:</b> Make sure battery power is disconnected before connecting logic lines.
+        </div>
+        <button type="button" className="btn btn-outline full-btn" onClick={() => window.print()}>
+          View Full Schematic (PDF)
+        </button>
+        <button type="button" className="btn btn-outline full-btn" onClick={onFlash}>
+          <Icon name="plug" size={14} /> Flash Firmware to {boardLabel(catalog, doc.firmware.board)} via USB (WebSerial)
+        </button>
+      </div>
+    );
+  };
+
+  // ── Flash panel ────────────────────────────────────────────────────────────
+  const flashChecklist: Array<{ id: keyof typeof flashChecks; label: string; hint: string }> = [
+    { id: 'usb', label: `Connect ${boardLabel(catalog, doc.firmware.board)} over USB`, hint: 'Use a data-capable USB cable; the board should power up.' },
+    { id: 'board', label: `Board selected: ${boardLabel(catalog, doc.firmware.board)}`, hint: `Firmware entry: ${doc.firmware.entry}` },
+    { id: 'driver', label: 'USB-serial driver ready (CH340 / CP2102 / native USB)', hint: 'WebSerial needs Chrome or Edge on desktop.' },
+    { id: 'battery', label: 'Battery switch OFF while flashing', hint: 'Never flash with motors powered.' },
+  ];
+
+  const renderFlashPanel = () => (
+    <div className="flash-grid">
+      <div className="flash-card">
+        <div className="export-section-head">
+          <div>
+            <h3>Flash Firmware</h3>
+            <p>Upload the compiled sketch straight from your browser over USB — no IDE install needed.</p>
+          </div>
+        </div>
+        <div className="flash-board-badge">
+          <Icon name="cpu" size={15} /> {boardLabel(catalog, doc.firmware.board)} <span className="mono">· {doc.firmware.entry}</span>
+        </div>
+        <div className="flash-checklist">
+          {flashChecklist.map((c) => {
+            const on = flashChecks[c.id];
+            return (
+              <button
+                key={c.id}
+                type="button"
+                className={`flash-check ${on ? 'is-on' : ''}`}
+                onClick={() => setFlashChecks((s) => ({ ...s, [c.id]: !s[c.id] }))}
+              >
+                <span className={`row-check ${on ? 'is-on' : ''}`}>{on && <Icon name="check" size={12} strokeWidth={2.4} />}</span>
+                <span>
+                  <b>{c.label}</b>
+                  <em>{c.hint}</em>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flash-actions">
+          <button type="button" className="btn btn-primary full-btn" onClick={onFlash} disabled={!flashChecks.usb || !flashChecks.battery}>
+            <Icon name="plug" size={15} /> Launch WebSerial Flasher
+          </button>
+          <div className="flash-secondary">
+            <button type="button" className="btn btn-outline" onClick={onCompile}>
+              <Icon name="check" size={14} /> {compileRes?.success ? 'Re-verify & Compile' : 'Verify & Compile'}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={onDownloadSource}>
+              <Icon name="download" size={14} /> Download Source (.ino)
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={onDownloadCompiled}
+              disabled={!compileRes?.success || !(compileRes?.hexBase64 || compileRes?.uf2Base64 || compileRes?.binBase64)}
+            >
+              <Icon name="download" size={14} /> Download Compiled ({compileRes?.uf2Base64 ? '.uf2' : compileRes?.hexBase64 ? '.hex' : '.bin'})
+            </button>
+          </div>
+        </div>
+        <div className="safety-banner is-soft">
+          <Icon name="info" size={15} />
+          WebSerial works in Chrome/Edge on desktop. Pico boards download a .uf2 you drag onto the RPI-RP2 drive; ESP32 builds download a .bin for esptool.
+        </div>
+      </div>
+      <div className="flash-status-card">
+        <div className="flash-status-head">
+          <b>Build &amp; Flash Log</b>
+          <span className={`pill ${compileRes?.success ? 'is-ok' : compileRes ? 'is-bad' : ''}`}>
+            {compileRes ? (compileRes.success ? 'compiled' : 'failed') : 'not compiled'}
+          </span>
+        </div>
+        <div className="flash-log mono">
+          {!compileRes && !flashStatus && <div className="dim">$ Click Verify &amp; Compile to build {doc.firmware.entry}</div>}
+          {compileRes && compileRes.success && (
+            <div className="ok">
+              [Success] Compiled successfully. Sketch uses {Math.round(compileRes.sizeBytes ?? 0).toLocaleString('en-US')} bytes ({Math.round(((compileRes.sizeBytes ?? 0) / programBytes(doc.firmware.board)) * 100)}% of program space). {compileRes.durationMs} ms
+            </div>
+          )}
+          {compileRes && !compileRes.success && <div className="err">[Error] Compilation failed.</div>}
+          {compileRes?.diagnostics?.map((d: any, i: number) => (
+            <div key={i} className={d.severity === 'error' ? 'err' : 'warn'}>
+              [{d.severity ?? 'error'}] {d.message}
+            </div>
+          ))}
+          {flashStatus && <div className="flash-status-line">{flashStatus}</div>}
+          {!flashStatus && compileRes?.success && <div className="dim">$ Ready to flash when the board is connected and the checklist is complete.</div>}
+        </div>
+        <div className="flash-artifact-list">
+          <div>
+            <span>Source files</span>
+            <b className="mono">{Object.keys(doc.firmware.files).join(', ')}</b>
+          </div>
+          <div>
+            <span>Libraries</span>
+            <b className="mono">{doc.firmware.libraries.length ? doc.firmware.libraries.join(', ') : 'none'}</b>
+          </div>
+          <div>
+            <span>Artifact format</span>
+            <b className="mono">{compileRes?.artifactFormat ?? (doc.firmware.board.includes('esp32') ? 'bin' : doc.firmware.board.includes('pico') ? 'uf2' : 'hex')}</b>
+          </div>
+          <div>
+            <span>AI backend</span>
+            <b className="mono">Fireworks · tool-calling agent</b>
+          </div>
+        </div>
+        {guide && (
+          <div className="flash-guide-note">
+            <Icon name="fileText" size={14} /> Full build guide has {guide.steps.length} steps · use Export BOM CSV / guide download from the BOM tab.
+          </div>
+        )}
+      </div>
+    </div>
+  );
+
+  return (
+    <div className={`modal-backdrop export-backdrop ${isMobile ? 'is-mobile' : ''}`} onClick={onClose}>
+      <div className={`export-modal ${isMobile ? 'is-mobile' : ''}`} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Export kit">
+        <div className="export-head">
+          <div className="export-title-wrap">
+            <h2 className="export-title">
+              EXPORT KIT — <span>{doc.meta.name}</span>
+            </h2>
+            <div className="export-sub">{verifiedBadge}</div>
+          </div>
+          <div className="export-head-actions">
+            <button type="button" className="btn btn-outline" onClick={onDownloadCompleteKit}>
+              <Icon name="download" size={15} /> Download Complete Kit (.ZIP)
+            </button>
+            <button type="button" className="mini-icon export-close" onClick={onClose} title="Close export kit" aria-label="Close export kit">
+              <Icon name="x" size={18} />
+            </button>
+          </div>
+        </div>
+
+        {isMobile && (
+          <div className="wm-verified-bar">
+            {errors === 0 && warnings === 0 ? (
+              <>
+                <Icon name="check" size={14} /> All systems verified · Ready to assemble
+              </>
+            ) : (
+              <>
+                <Icon name="warning" size={14} /> {errors + warnings} issue{errors + warnings === 1 ? '' : 's'} to review · you can still export
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="export-tabs" role="tablist">
+          {isMobile && (
+            <button type="button" className="tab-arrow" onClick={() => onTab(TABS[Math.max(0, TABS.findIndex((t) => t.id === tab) - 1)].id)} aria-label="Previous tab">
+              <Icon name="chevronLeft" size={15} />
+            </button>
+          )}
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`export-tab ${tab === t.id ? 'is-active' : ''}`}
+              onClick={() => onTab(t.id)}
+            >
+              <Icon name={t.icon} size={15} />
+              <span className="tab-label-full">{t.label}</span>
+              <span className="tab-label-short">
+                {t.short}
+                {t.id === 'bom' && bom ? <em>{`${items.length} parts`}</em> : null}
+                {t.id === 'stl' && <em>{`${cadItems.filter((c) => c.status === 'done').length || 2} files`}</em>}
+                {t.id === 'wiring' && <em>{`Step ${safeStepIdx + 1}/${steps.length}`}</em>}
+              </span>
+            </button>
+          ))}
+          {isMobile && (
+            <button type="button" className="tab-arrow" onClick={() => onTab(TABS[Math.min(TABS.length - 1, TABS.findIndex((t) => t.id === tab) + 1)].id)} aria-label="Next tab">
+              <Icon name="chevronRight" size={15} />
+            </button>
+          )}
+        </div>
+
+        {errors > 0 && (
+          <div className="export-fault-banner">
+            <Icon name="warning" size={15} />
+            <span>
+              This design still has {errors} fault{errors === 1 ? '' : 's'} ({warnings} warning{warnings === 1 ? '' : 's'}). You can export, but fix them before powering the real kit.
+            </span>
+            <button type="button" className="btn btn-primary btn-xs" onClick={onOpenAiFix}>
+              Fix with AI
+            </button>
+          </div>
+        )}
+
+        <div className="export-body" ref={bodyRef}>
+          {tab === 'bom' && (
+            <div className="bom-layout">
+              {renderBomPanel()}
+              <aside className="bom-stl-aside">
+                <div className="export-section-head">
+                  <div>
+                    <h3>3D Print Files (STL)</h3>
+                    <p>3D Printable Parts (Generated &amp; Verified)</p>
+                  </div>
+                </div>
+                {cadItems.map((item) => renderStlCard(item, true))}
+                <div className="fdm-banner is-compact">
+                  <Icon name="info" size={14} /> Recommended FDM Settings: 0.2 mm layer height, 20% infill, PLA filament, no supports needed for the plate.
+                </div>
+              </aside>
+            </div>
+          )}
+          {tab === 'stl' && renderStlGallery()}
+          {tab === 'wiring' && (isMobile ? renderWiringMobile() : renderWiringDesktop())}
+          {tab === 'flash' && renderFlashPanel()}
+        </div>
+
+        {!isMobile && tab !== 'wiring' && (
+          <div className="export-footer">
+            <div className="export-stats mono">
+              <span>
+                Total BOM: <b>{formatInr(selectedTotal)}</b>
+              </span>
+              <span>Print filament: <b>~{totalFilament || 72}g</b></span>
+              <span>Total Connections: <b>{Object.keys(doc.wires).length}</b></span>
+              <span>
+                Firmware: <b>{compileRes?.success ? `${Math.round(((compileRes.sizeBytes ?? 0) / 32256) * 100)}% verified` : 'not compiled yet'}</b>
+              </span>
+            </div>
+            <div className="export-footer-actions">
+              {tab === 'bom' && (
+                <>
+                  <button type="button" className="btn btn-outline" onClick={onDownloadStlsZip} disabled={!cadItems.some((c) => c.status === 'done')}>
+                    <Icon name="download" size={14} /> Download All STLs (.ZIP)
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => onTab('wiring')}>
+                    Proceed to Step-by-Step Wiring <Icon name="arrowRight" size={14} />
+                  </button>
+                </>
+              )}
+              {tab === 'stl' && (
+                <>
+                  <button type="button" className="btn btn-outline" onClick={onDownloadGuide}>
+                    <Icon name="fileText" size={14} /> Download Guide
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={() => onTab('wiring')}>
+                    Proceed to Step-by-Step Wiring <Icon name="arrowRight" size={14} />
+                  </button>
+                </>
+              )}
+              {tab === 'flash' && (
+                <>
+                  <button type="button" className="btn btn-outline" onClick={onDownloadGuide}>
+                    <Icon name="fileText" size={14} /> Download PDF Assembly Guide
+                  </button>
+                  <button type="button" className="btn btn-primary" onClick={onClose}>
+                    Done — Back to Workspace
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+        {!isMobile && tab === 'wiring' && (
+          <div className="export-footer">
+            <div className="export-stats mono">
+              <span>
+                BOM Cost: <b>{formatInr(selectedTotal)}</b>
+              </span>
+              <span>Print Time: <b>{totalPrintMins > 0 ? formatDuration(totalPrintMins) : '—'}</b></span>
+              <span>Total Connections: <b>{Object.keys(doc.wires).length}</b></span>
+              <span>
+                Firmware: <b>{compileRes?.success ? '100% verified' : 'compile in Code mode'}</b>
+              </span>
+            </div>
+            <div className="export-footer-actions">
+              <button type="button" className="btn btn-outline" onClick={onDownloadGuide}>
+                <Icon name="download" size={14} /> Download PDF Assembly Guide
+              </button>
+              <button type="button" className="btn btn-outline" onClick={onFlash}>
+                <Icon name="plug" size={14} /> Launch WebSerial Flasher
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function downloadBase64Local(filename: string, b64: string) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'model/stl' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}

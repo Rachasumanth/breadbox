@@ -1,0 +1,392 @@
+import { useMemo } from 'react';
+import type { Part, ProjectDoc, VerifyResponse } from '../types';
+import type { PinRef } from '../wiring';
+import { findNetOfPin } from '../wiring';
+import { Icon } from './icons';
+import { IconButton, Kbd } from './controls';
+import {
+  buildNetGroups,
+  compShort,
+  estimateResistanceOhm,
+  netSignalType,
+  netWireColor,
+  partCurrent,
+  partSpec,
+  partVoltage,
+  pinAbsPosition,
+  powerSnapshot,
+  round1,
+  wireLengthMm,
+} from './helpers';
+
+// ── Inspector (Design / Simulate) ────────────────────────────────────────────
+
+export function InspectorPanel({
+  doc,
+  catalog,
+  selectedId,
+  readOnly,
+  onMove,
+  onDelete,
+  onAutoWire,
+  onConnectPin,
+  onDisconnectPin,
+  pendingPin,
+  onCollapse,
+}: {
+  doc: ProjectDoc;
+  catalog: Part[];
+  selectedId: string | null;
+  readOnly: boolean;
+  onMove: (axis: 0 | 1 | 2, value: number) => void;
+  onDelete: () => void;
+  onAutoWire: () => void;
+  onConnectPin: (ref: PinRef) => void;
+  onDisconnectPin: (ref: PinRef) => void;
+  pendingPin: PinRef | null;
+  onCollapse?: () => void;
+}) {
+  const comp = selectedId ? doc.components[selectedId] : undefined;
+  const part = comp ? catalog.find((p) => p.id === comp.partId) : undefined;
+
+  if (!comp || !part) {
+    return (
+      <div className="inspector-empty">
+        <div className="inspector-empty-art">
+          <Icon name="cube" size={34} />
+        </div>
+        <div className="inspector-empty-title">Nothing selected</div>
+        <p>Select a part in the 3D scene or add one from the Parts library to inspect its transform, specs and pinout.</p>
+        <div className="inspector-empty-stats">
+          <div>
+            <b className="mono">{Object.keys(doc.components).length}</b>
+            <span>components</span>
+          </div>
+          <div>
+            <b className="mono">{Object.keys(doc.nets).length}</b>
+            <span>nets</span>
+          </div>
+          <div>
+            <b className="mono">{Object.keys(doc.wires).length}</b>
+            <span>wires</span>
+          </div>
+        </div>
+        {onCollapse && (
+          <button type="button" className="btn btn-ghost" onClick={onCollapse}>
+            <Icon name="chevronRight" size={14} /> Collapse panel
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const locked = !!comp.locked || readOnly;
+  const instanceName = comp.label ?? part.name;
+
+  return (
+    <div className="inspector">
+      <div className="insp-head">
+        <div className="insp-head-text">
+          <div className="insp-name">{part.name.replace(/\s*\(.*\)\s*$/, '')}</div>
+          <div className="insp-sub mono">
+            ({comp.label ?? selectedId}) · {partSpec(part)}
+          </div>
+        </div>
+        {!readOnly && (
+          <IconButton icon="trash" label="Delete component" onClick={onDelete} className="danger-hover" />
+        )}
+      </div>
+      {part.education?.summary && <p className="insp-summary">{part.education.summary}</p>}
+
+      <section className="insp-card">
+        <div className="insp-card-title">
+          <span>Transform</span>
+          {comp.locked && (
+            <span className="insp-lock">
+              <Icon name="lock" size={12} /> locked
+            </span>
+          )}
+        </div>
+        <div className="xyz-row">
+          {(['X', 'Y', 'Z'] as const).map((label, i) => (
+            <label key={label} className="xyz-field">
+              <span>{label}:</span>
+              <input
+                type="number"
+                step={5}
+                className="mono"
+                value={comp.transform.position[i]}
+                onChange={(e) => onMove(i as 0 | 1 | 2, Number(e.target.value))}
+                disabled={locked}
+                aria-label={`${label} position in millimetres`}
+              />
+              <span className="unit">mm</span>
+            </label>
+          ))}
+        </div>
+      </section>
+
+      <section className="insp-card">
+        <div className="insp-card-title">Electrical Specs</div>
+        <div className="spec-row">
+          <span className="spec-k">Vin</span>
+          <span className="spec-v mono">{partVoltage(part)}</span>
+        </div>
+        <div className="spec-row">
+          <span className="spec-k">Current</span>
+          <span className="spec-v mono">{partCurrent(part)}</span>
+        </div>
+        <div className="spec-row">
+          <span className="spec-k">Pins</span>
+          <span className="spec-v mono">{part.electrical.pins.length} pins</span>
+        </div>
+      </section>
+
+      <section className="insp-card pinout-card">
+        <div className="insp-card-title">Pinout</div>
+        <div className="pinout">
+          {part.electrical.pins.map((pin) => {
+            const ref = { componentId: comp.id, pinId: pin.id };
+            const netId = findNetOfPin(doc, ref);
+            const net = netId ? doc.nets[netId] : undefined;
+            const others = net?.connections.filter((c) => !(c.componentId === comp.id && c.pinId === pin.id)) ?? [];
+            const isPending = pendingPin && pendingPin.componentId === comp.id && pendingPin.pinId === pin.id;
+            const target = others.length > 0 ? `${compShort(doc, catalog, others[0].componentId)} ${others[0].pinId}` : 'Unconnected';
+            return (
+              <div key={pin.id} className={`pinout-row ${net ? 'is-connected' : 'is-open'} ${isPending ? 'is-pending' : ''}`}>
+                <span className="pinout-pin mono">{pin.id}</span>
+                <span className="pinout-arrow" aria-hidden="true">→</span>
+                <span className={`pinout-target mono ${others.length ? '' : 'is-open'}`} title={others.map((o) => `${o.componentId}.${o.pinId}`).join(', ')}>
+                  {target}
+                  {others.length > 1 ? ` +${others.length - 1}` : ''}
+                </span>
+                {!readOnly && (
+                  <span className="pinout-actions">
+                    {net && (
+                      <button type="button" className="mini-icon" title="Disconnect pin" onClick={() => onDisconnectPin(ref)}>
+                        <Icon name="x" size={12} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`mini-icon ${isPending ? 'is-active' : ''}`}
+                      title={isPending ? 'Cancel wiring' : net ? 'Rewire this pin' : 'Wire this pin'}
+                      onClick={() => onConnectPin(ref)}
+                    >
+                      <Icon name="wire" size={12} />
+                    </button>
+                  </span>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        {!readOnly && (
+          <button type="button" className="btn btn-outline full-btn" onClick={onAutoWire}>
+            <Icon name="zap" size={14} /> Auto-wire to Controller
+          </button>
+        )}
+      </section>
+    </div>
+  );
+}
+
+// ── Netlist & Pins (Wire mode left panel) ────────────────────────────────────
+
+export function NetlistPanel({
+  doc,
+  catalog,
+  selectedNetId,
+  onSelectNet,
+  onSelectComponent,
+  filter,
+  onFilter,
+  onCollapse,
+}: {
+  doc: ProjectDoc;
+  catalog: Part[];
+  selectedNetId: string | null;
+  onSelectNet: (netId: string) => void;
+  onSelectComponent: (id: string) => void;
+  filter: string;
+  onFilter: (v: string) => void;
+  onCollapse?: () => void;
+}) {
+  const groups = useMemo(() => buildNetGroups(doc, catalog, selectedNetId), [doc, catalog, selectedNetId]);
+  const q = filter.trim().toLowerCase();
+  const filtered = groups
+    .map((g) => ({ ...g, rows: g.rows.filter((r) => !q || `${r.title} ${r.sub} ${r.id} ${g.title}`.toLowerCase().includes(q)) }))
+    .filter((g) => g.rows.length > 0);
+
+  return (
+    <div className="netlist">
+      <div className="search-box">
+        <Icon name="search" size={15} />
+        <input placeholder="Filter pins…" value={filter} onChange={(e) => onFilter(e.target.value)} aria-label="Filter pins" />
+        {onCollapse && (
+          <button type="button" className="mini-icon" onClick={onCollapse} title="Collapse panel">
+            <Icon name="chevronLeft" size={14} />
+          </button>
+        )}
+      </div>
+      <div className="netlist-scroll">
+        {filtered.map((g) => (
+          <div key={g.id} className="net-group">
+            <div className="net-group-title">
+              <Icon name={groupIcon(g.id)} size={13} />
+              {g.title}
+            </div>
+            {g.rows.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className={`net-row ${r.status === 'active' ? 'is-active' : ''} ${r.status === 'floating' ? 'is-floating' : ''}`}
+                onClick={() => {
+                  if (r.netId) {
+                    onSelectNet(r.netId);
+                    const net = doc.nets[r.netId];
+                    if (net?.connections[0]) onSelectComponent(net.connections[0].componentId);
+                  } else if (r.componentId) onSelectComponent(r.componentId);
+                }}
+              >
+                <span className="net-row-title">{r.title}</span>
+                <span className="net-row-foot">
+                  <span className="net-row-sub mono">{r.sub}</span>
+                  <span className={`net-status status-${r.status}`}>
+                    <Icon name={r.status === 'connected' ? 'check' : r.status === 'active' ? 'wire' : 'warning'} size={12} />
+                    {r.status === 'connected' ? 'Connected' : r.status === 'active' ? 'Active Route' : 'Floating'}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        ))}
+        {filtered.length === 0 && <div className="empty-note">No pins match “{filter}”.</div>}
+      </div>
+    </div>
+  );
+}
+
+function groupIcon(id: string): 'zap' | 'plug' | 'cpu' | 'sensor' | 'motor' | 'wire' | 'warning' {
+  if (id === 'power') return 'zap';
+  if (id === 'ground') return 'plug';
+  if (id === 'driver') return 'cpu';
+  if (id === 'sensors') return 'sensor';
+  if (id === 'io') return 'motor';
+  if (id === 'floating') return 'warning';
+  return 'wire';
+}
+
+// ── Net inspector (Wire mode right panel) ────────────────────────────────────
+
+export function NetInspector({
+  doc,
+  catalog,
+  selectedNetId,
+  verifyRes,
+  onAutoComplete,
+  onCollapse,
+}: {
+  doc: ProjectDoc;
+  catalog: Part[];
+  selectedNetId: string | null;
+  verifyRes: VerifyResponse | null;
+  onAutoComplete: () => void;
+  onCollapse?: () => void;
+}) {
+  const net = selectedNetId ? doc.nets[selectedNetId] : undefined;
+  if (!net || !selectedNetId) {
+    return (
+      <div className="inspector-empty">
+        <div className="inspector-empty-art">
+          <Icon name="wire" size={34} />
+        </div>
+        <div className="inspector-empty-title">Select a net</div>
+        <p>Pick a rail or signal from the Netlist &amp; Pins panel to inspect its wire colour, length, resistance and expected current.</p>
+        <div className="net-legend">
+          <span><i className="legend-dot" style={{ background: '#E02424' }} /> Red · +5V / VIN</span>
+          <span><i className="legend-dot" style={{ background: '#1A1A1A' }} /> Black · GND</span>
+          <span><i className="legend-dot" style={{ background: '#E8B100' }} /> Yellow · Signal</span>
+          <span><i className="legend-dot" style={{ background: '#0070F3' }} /> Blue · PWM</span>
+        </div>
+        {onCollapse && (
+          <button type="button" className="btn btn-ghost" onClick={onCollapse}>
+            <Icon name="chevronRight" size={14} /> Collapse panel
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const color = netWireColor(net, selectedNetId);
+  const wires = Object.values(doc.wires).filter((w) => w.netId === selectedNetId);
+  let lengthMm = wires.reduce((s, w) => s + wireLengthMm(doc, catalog, w), 0);
+  if (wires.length === 0 && net.connections.length >= 2) {
+    const a = pinAbsPosition(doc, catalog, net.connections[0]);
+    const b = pinAbsPosition(doc, catalog, net.connections[1]);
+    if (a && b) lengthMm = Math.round(Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) + 12);
+  }
+  const snap = powerSnapshot(verifyRes);
+  const maxCurrent =
+    net.kind === 'power' || net.kind === 'ground'
+      ? `${round1(Math.max(snap.railCurrentMa, snap.batteryCurrentA * 1000))} mA`
+      : '15 mA';
+  const resistance = estimateResistanceOhm(lengthMm);
+
+  return (
+    <div className="inspector net-inspector">
+      <div className="insp-head">
+        <div className="insp-head-text">
+          <div className="insp-kicker">Selected Net:</div>
+          <div className="insp-net-id mono">{selectedNetId.toUpperCase()}</div>
+        </div>
+        {onCollapse && <IconButton icon="chevronRight" label="Collapse panel" onClick={onCollapse} />}
+      </div>
+      <div className="net-spec">
+        <div className="net-spec-row">
+          <span className="spec-k">Color:</span>
+          <span className="net-color-val">
+            <i className="swatch-lg" style={{ background: color.hex }} />
+            <span className="mono">{color.hex.toUpperCase()}</span>
+          </span>
+        </div>
+        <div className="net-spec-row">
+          <span className="spec-k">Length:</span>
+          <span className="spec-v mono">{lengthMm} mm</span>
+        </div>
+        <div className="net-spec-row">
+          <span className="spec-k">Signal Type:</span>
+          <span className="spec-v">{netSignalType(net, doc, catalog)}</span>
+        </div>
+        <div className="net-spec-row">
+          <span className="spec-k">Estimated resistance:</span>
+          <span className="spec-v mono">{resistance.toFixed(2)} Ω</span>
+        </div>
+        <div className="net-spec-row">
+          <span className="spec-k">Expected max current:</span>
+          <span className="spec-v mono">{maxCurrent}</span>
+        </div>
+        <div className="net-spec-row">
+          <span className="spec-k">Connections:</span>
+          <span className="spec-v mono">{net.connections.length} pins</span>
+        </div>
+      </div>
+      <div className="net-connections">
+        {net.connections.map((c, i) => (
+          <div key={i} className="net-conn-row mono">
+            <span className="conn-dot" style={{ background: color.hex }} />
+            {compShort(doc, catalog, c.componentId)}.{c.pinId}
+          </div>
+        ))}
+      </div>
+      <div className="insp-divider" />
+      <div className="insp-kicker">Quick action:</div>
+      <button type="button" className="btn btn-outline full-btn" onClick={onAutoComplete}>
+        <Icon name="sparkles" size={14} /> Auto-Complete Netlist with AI
+      </button>
+      <div className="net-hint">
+        <Kbd>W</Kbd> toggles wire mode · click pins in 3D or the inspector to route point-to-point.
+      </div>
+    </div>
+  );
+}

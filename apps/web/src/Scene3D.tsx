@@ -34,7 +34,7 @@ function makeLabelSprite(text: string): THREE.Sprite {
   canvas.width = 512;
   canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = 'rgba(8, 13, 20, 0.82)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
   const r = 26;
   ctx.beginPath();
   ctx.moveTo(r, 8);
@@ -44,11 +44,11 @@ function makeLabelSprite(text: string): THREE.Sprite {
   ctx.arcTo(8, 8, 504, 8, r);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = 'rgba(120, 170, 220, 0.35)';
+  ctx.strokeStyle = 'rgba(26, 26, 26, 0.22)';
   ctx.lineWidth = 3;
   ctx.stroke();
-  ctx.fillStyle = '#dbeafe';
-  ctx.font = '600 44px Inter, system-ui, sans-serif';
+  ctx.fillStyle = '#1a1a1a';
+  ctx.font = '600 42px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const label = text.length > 24 ? text.slice(0, 23) + '…' : text;
@@ -98,14 +98,15 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
   useEffect(() => {
     const mount = mountRef.current!;
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0f16);
-    scene.fog = new THREE.Fog(0x0a0f16, 55, 110);
+    // Transparent canvas so the Tactile Hardware dot-grid shows through the 3D viewport.
+    scene.background = null;
+    scene.fog = null;
 
     const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / Math.max(1, mount.clientHeight), 0.1, 400);
     camera.position.set(0, 34, 36);
     camera.lookAt(0, 0, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.shadowMap.enabled = false;
@@ -126,18 +127,19 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
     );
     plane.rotation.x = -Math.PI / 2;
     plane.position.y = -0.02;
+    plane.visible = false;
     scene.add(plane);
 
-    const grid = new THREE.GridHelper(44, 44, 0x2c4358, 0x182836);
+    const grid = new THREE.GridHelper(44, 44, 0xd6d6cf, 0xe6e6e0);
     (grid.material as THREE.Material).transparent = true;
-    (grid.material as THREE.Material).opacity = 0.7;
+    (grid.material as THREE.Material).opacity = 0.5;
     scene.add(grid);
 
-    scene.add(new THREE.HemisphereLight(0xcfe4ff, 0x1b2836, 1.15));
-    const dir = new THREE.DirectionalLight(0xffffff, 1.9);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0xbdbdb4, 1.25));
+    const dir = new THREE.DirectionalLight(0xffffff, 1.65);
     dir.position.set(14, 30, 12);
     scene.add(dir);
-    const rim = new THREE.DirectionalLight(0x4f8dff, 0.6);
+    const rim = new THREE.DirectionalLight(0xffe2cc, 0.35);
     rim.position.set(-18, 12, -16);
     scene.add(rim);
 
@@ -279,8 +281,8 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
       });
       if (ghost) {
         material.transparent = true;
-        material.opacity = 0.55;
-        material.emissive.setHex(0x22c55e);
+        material.opacity = 0.6;
+        material.emissive.setHex(0xff5500);
         material.emissiveIntensity = 0.45;
       }
       const mesh = new THREE.Mesh(geometry, material);
@@ -291,7 +293,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
 
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(geometry),
-        new THREE.LineBasicMaterial({ color: 0xa9c6e0, transparent: true, opacity: 0.35 }),
+        new THREE.LineBasicMaterial({ color: 0x8a8a84, transparent: true, opacity: 0.32 }),
       );
       edges.position.y = ht / 2;
       edges.userData.componentId = cid;
@@ -324,7 +326,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
       const curve = new THREE.CatmullRomCurve3([p1, mid, p2], false, 'centripetal', 0.5);
       const tube = new THREE.Mesh(
         new THREE.TubeGeometry(curve, 20, 0.055, 5, false),
-        new THREE.MeshBasicMaterial({ color: ghost ? 0x86efac : netColor(doc, wire.netId), transparent: ghost, opacity: ghost ? 0.85 : 1 }),
+        new THREE.MeshBasicMaterial({ color: ghost ? 0xff8a4d : netColor(doc, wire.netId), transparent: ghost, opacity: ghost ? 0.85 : 1 }),
       );
       tube.userData.componentId = wire.from.componentId;
       h.dynamic.add(tube);
@@ -339,7 +341,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
         if (!pos) continue;
         const dot = new THREE.Mesh(
           new THREE.SphereGeometry(0.16, 10, 10),
-          new THREE.MeshBasicMaterial({ color: pin.role === 'power' ? 0xff6b6b : pin.role === 'ground' ? 0x8b98a5 : 0x63b3ff }),
+          new THREE.MeshBasicMaterial({ color: pin.role === 'power' ? 0xe02424 : pin.role === 'ground' ? 0x4b4b46 : 0x2563eb }),
         );
         dot.position.copy(pos);
         dot.userData.componentId = cid;
@@ -355,12 +357,12 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
     if (selectedId) {
       const mat = h.materials.get(selectedId);
       if (mat) {
-        mat.emissive.setHex(0x2563eb);
-        mat.emissiveIntensity = 0.55;
+        mat.emissive.setHex(0xff5500);
+        mat.emissiveIntensity = 0.32;
       }
       const comp = doc.components[selectedId];
       if (comp) {
-        const box = new THREE.BoxHelper(h.dynamic.children.find((o) => o.userData.componentId === selectedId) as THREE.Object3D, 0x60a5fa);
+        const box = new THREE.BoxHelper(h.dynamic.children.find((o) => o.userData.componentId === selectedId) as THREE.Object3D, 0xff5500);
         h.selection.add(box);
       }
       // Show this component's pin dots
@@ -375,7 +377,7 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
       if (dot) {
         dot.visible = true;
         dot.scale.setScalar(1.9);
-        (dot.material as THREE.MeshBasicMaterial).color.setHex(0xfacc15);
+        (dot.material as THREE.MeshBasicMaterial).color.setHex(0xff5500);
       }
     }
   }, [doc, catalog, selectedId, pendingPin, ghost]);
@@ -399,9 +401,9 @@ export function Scene3D({ doc, catalog, selectedId, onSelect, pendingPin, onPinC
       const geometry = new STLLoader().parse(bytes.buffer);
       geometry.computeVertexNormals();
       const material = new THREE.MeshStandardMaterial({
-        color: 0x60a5fa,
+        color: 0xff8a4d,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.38,
         roughness: 0.4,
         metalness: 0.1,
         side: THREE.DoubleSide,
