@@ -45,6 +45,8 @@
     "vitest": "^3.2.0"
   },
   "dependencies": {
-    "manifold-3d": "^4.0.0"
+    "esptool-js": "^0.7.1",
+    "manifold-3d": "^4.0.0",
+    "monaco-editor": "^0.58.0"
   }
 }

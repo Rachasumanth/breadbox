@@ -17,6 +17,7 @@ import { generateCad } from '@breadbox/cad';
 import { runCoSim } from '@breadbox/physics';
 import { attachCollab } from './collab.js';
 import { attachRlProxy, checkRlBackend } from './rlProxy.js';
+import { compileVfsProject } from '../../../backend/compiler/compiler_service.js';
 
 loadEnv();
 
@@ -245,9 +246,15 @@ app.post('/power', async (req) => {
 });
 
 app.post('/compile', async (req, reply) => {
-  const body = (req.body ?? {}) as { doc?: ProjectDoc };
+  const body = (req.body ?? {}) as { doc?: ProjectDoc; boardInstanceId?: string; language?: 'cpp' | 'python'; framework?: string };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
-  const fw = body.doc.firmware;
+  const fw = body.doc.firmware as any;
+  if (fw.vfs || Object.keys(fw.files ?? {}).some((k) => k.includes('/')) || body.language || body.framework) {
+    return compileVfsProject(
+      { doc: body.doc, boardInstanceId: body.boardInstanceId, language: body.language, framework: body.framework },
+      (id) => activeCatalog.get(id),
+    );
+  }
   const res = await compileFirmware({ board: fw.board, files: fw.files, entry: fw.entry, libraries: fw.libraries });
   return res;
 });

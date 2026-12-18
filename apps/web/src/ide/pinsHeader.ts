@@ -13,13 +13,15 @@ export interface PinDefine {
   netKind: string;
 }
 
-function shortName(name: string): string {
-  return name
-    .replace(/\s*\(.*\)\s*$/, '')
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
+function shortName(part: Part): string {
+  let s = part.id
     .toUpperCase()
-    .slice(0, 18);
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+  s = s.replace(/_(MODULE|SENSOR|SERVO|DRIVER|BREAKOUT)$/g, '');
+  s = s.replace(/_DEVKIT.*$/g, '').replace(/_V\d+$/g, '');
+  s = s.replace(/^TT_GEAR_MOTOR$/, 'TT_MOTOR');
+  return s.slice(0, 18);
 }
 
 /** Convert a board pin id (D9, GPIO21, GP5, A0) to the numeric/constant value used in code. */
@@ -72,7 +74,7 @@ export function buildPinDefines(doc: ProjectDoc, catalog: Part[], boardInstanceI
         const comp = doc.components[conn.componentId];
         const part = comp ? byId.get(comp.partId) : undefined;
         if (!part) continue;
-        let name = `PIN_${shortName(part.name)}_${conn.pinId.replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase()}`;
+        let name = `PIN_${shortName(part)}_${conn.pinId.replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase()}`;
         if (seen.has(name)) name = `${name}_${net.id.replace(/[^a-zA-Z0-9]+/g, '_').toUpperCase()}`;
         if (seen.has(name)) continue;
         seen.add(name);

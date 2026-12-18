@@ -45,7 +45,8 @@ import type { CameraMode } from './sim/render/SimRenderer';
 import { useRlStudio, rlBackendBadge } from './ui/sim/useRlStudio';
 import { fetchRlArtifact, fetchRlArtifactText, rlArtifactUrl } from './ui/sim/rlApi';
 import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, type Tool, type ViewCubeView } from './ui/CanvasOverlays';
-import { CodeView } from './ui/CodeView';
+import { CodeIDE } from './ide/CodeIDE';
+import { syncLegacyEntryFromVfs, ensureVfs } from './ide/vfs';
 import { Wire2D } from './wire2d/Wire2D';
 import { autoArrange2D, ensureLayouts, project3DTo2D } from './wire2d/layout2d';
 import { WIRE_COLORS } from './ui/helpers';
@@ -174,6 +175,7 @@ export default function App() {
 
   // ── Simulation / telemetry state ──────────────────────────────────────────
   const [compileRes, setCompileRes] = useState<any>(null);
+  const [debugSession, setDebugSession] = useState(false);
   const [simSubMode, setSimSubMode] = useState<'sandbox' | 'rl'>('sandbox');
   const [policyCompile, setPolicyCompile] = useState<{ status: 'idle' | 'busy' | 'ok' | 'error'; message?: string; sizeBytes?: number; hexBase64?: string }>({ status: 'idle' });
   const [cameraMode, setCameraMode] = useState<CameraMode>('orbit');
@@ -185,7 +187,7 @@ export default function App() {
   const hilConnRef = useRef<HilConnection | null>(null);
 
   // Real-time WebGPU physics sandbox engine (worker + MuJoCo WASM + coupled solver)
-  const simEngine = useSimEngine({ active: mode === 'simulate' && view === 'workspace', doc, catalog });
+  const simEngine = useSimEngine({ active: view === 'workspace' && (mode === 'simulate' || (mode === 'code' && debugSession)), doc, catalog });
 
   // ── AI co-pilot state ──────────────────────────────────────────────────────
   const [agentPrompt, setAgentPrompt] = useState('');
@@ -949,17 +951,19 @@ export default function App() {
 
   // ── Compile / flash ────────────────────────────────────────────────────────
   const runCompile = async () => {
-    if (!doc) return;
+    if (!doc) return null;
     setBusy('Compiling…');
     setCompileRes(null);
     try {
       const res = await compile(doc);
       setCompileRes(res);
       if (res.success) toast(`Compiled ${doc.firmware.entry} · ${res.sizeBytes ?? '?'} bytes`);
-      else toast('Compile failed — see Output Terminal.');
+      else toast('Compile failed — see Problems.');
+      return res;
     } catch (e) {
       setError((e as Error).message);
       toast('Compile failed: ' + (e as Error).message);
+      return null;
     } finally {
       setBusy(null);
     }
@@ -1540,6 +1544,13 @@ export default function App() {
       }
     }
     if (m === 'simulate') {
+      const cur = docRef.current;
+      if (cur && (cur.firmware as any).vfs) {
+        const synced = syncLegacyEntryFromVfs(cur, catalog);
+        if (JSON.stringify(synced.firmware.files) !== JSON.stringify(cur.firmware.files) || synced.firmware.entry !== cur.firmware.entry) {
+          setDoc(synced);
+        }
+      }
       setRightTab('agent');
       setRightOpen(true);
       setTelemetryOpen(true);
@@ -1633,7 +1644,7 @@ export default function App() {
     if (view !== 'workspace') return;
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
-      const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable);
+      const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable || !!target.closest('.monaco-editor'));
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'Escape') {
         setPendingPin(null);
@@ -2149,33 +2160,40 @@ export default function App() {
       )}
 
       {mode === 'code' ? (
-        <CodeView
+        <CodeIDE
           doc={doc}
           catalog={catalog}
           readOnly={readOnly}
           compileRes={compileRes}
           busy={busy}
           flashStatus={flashStatus}
-          onCompile={() => void runCompile()}
-          onFlash={() => void flashFirmware()}
-          onDownload={() => void downloadCompiled()}
-          onEditFile={(name, content) => updateDocSilent((d) => ((d.firmware.files[name] = content), d))}
-          onAskAi={(prompt) => {
-            pushMessage('user', prompt);
-            void runAgentWith(doc, prompt);
-          }}
           proposal={proposal}
           agentLog={agentLog}
           agentBusy={agentBusy}
           agentError={agentError}
+          previewProposal={previewProposal}
+          previewing={previewing}
+          sceneDoc={sceneDoc}
+          simEngine={simEngine}
+          debugSession={debugSession}
+          onSetDebugSession={setDebugSession}
+          onCompile={() => runCompile()}
+          onFlash={() => void flashFirmware()}
+          onDownload={() => void downloadCompiled()}
+          onOpenExport={() => openExportKit()}
+          onAskAi={(prompt) => {
+            pushMessage('user', prompt);
+            void runAgentWith(doc, prompt);
+          }}
           onAcceptProposal={() => void acceptProposalAction()}
           onRejectProposal={() => void rejectProposalAction()}
-          previewProposal={previewProposal}
           onPreviewProposal={setPreviewProposal}
-          onOpenExport={() => openExportKit()}
+          onRunInSim={() => changeMode('simulate')}
           onToast={toast}
-          sceneDoc={sceneDoc}
-          previewing={previewing}
+          onDocChange={(fn, opts) => {
+            if (opts?.history === false) updateDocSilent(fn);
+            else updateDoc(fn);
+          }}
         />
       ) : (
         <div

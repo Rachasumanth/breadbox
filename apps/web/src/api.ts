@@ -26,7 +26,23 @@ export const getProject = (id: string) => api<{ project: ProjectDoc }>(`/project
 export const saveProject = (id: string, doc: ProjectDoc) => api<{ project: ProjectDoc }>(`/projects/${id}`, { method: 'PUT', body: { doc, rev: doc.meta.rev } });
 export const verify = (doc: ProjectDoc) => api<VerifyResponse>('/verify', { body: { doc } });
 export const compile = (doc: ProjectDoc) =>
-  api<{ success: boolean; sizeBytes?: number; diagnostics: any[]; durationMs: number; cached: boolean; hexBase64?: string; binBase64?: string; uf2Base64?: string; artifactFormat?: string }>('/compile', { body: { doc } });
+  api<{
+    success: boolean;
+    sizeBytes?: number;
+    diagnostics: any[];
+    durationMs: number;
+    cached: boolean;
+    hexBase64?: string;
+    binBase64?: string;
+    uf2Base64?: string;
+    pyBase64?: string;
+    artifactFormat?: string;
+    memory?: { flashUsed: number; flashMax: number; flashPct: number; sramUsed: number; sramMax: number; sramPct: number; sections?: Record<string, number> };
+    language?: string;
+    framework?: string;
+    artifacts?: Array<{ name: string; format: string; sizeBytes: number; base64: string }>;
+    buildLog?: string[];
+  }>('/compile', { body: { doc } });
 export const simulate = (doc: ProjectDoc, durationMs: number, inputs: Array<{ atMs: number; componentId: string; pinId: string; value: number }>) =>
   api<{ ok: boolean; data?: any; error?: string }>('/simulate', { body: { doc, durationMs, inputs } });
 export const getBom = (doc: ProjectDoc) =>

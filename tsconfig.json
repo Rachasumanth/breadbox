@@ -58,6 +58,7 @@
     "packages/*/scripts/**/*.ts",
     "apps/api/src/**/*.ts",
     "apps/worker/src/**/*.ts",
+    "backend/compiler/**/*.ts",
     "cloud/*/src/**/*.ts",
     "bench/**/*.ts",
     "scripts/**/*.ts"

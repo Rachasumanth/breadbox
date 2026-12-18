@@ -802,6 +802,7 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
     try {
       const st = mcu.snapshot();
       mcuSnap = {
+        pins: st.pins,
         leds: st.leds,
         buzzers: st.buzzers,
         servos: st.servos,

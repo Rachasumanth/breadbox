@@ -96,6 +96,7 @@ export interface SimFrame {
   serial: string[];
   telemetry: TelemetrySample[];
   mcu?: {
+    pins?: Record<string, number>;
     leds?: Record<string, number>;
     buzzers?: Record<string, { on: boolean; freqHz: number }>;
     servos?: Record<string, number>;
