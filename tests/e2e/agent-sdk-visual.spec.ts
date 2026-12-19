@@ -36,7 +36,7 @@ async function setDial(page: Page, label: 'Guide' | 'Co-Build' | 'Auto-Pilot') {
 }
 
 async function sendPrompt(page: Page, text: string) {
-  const input = page.locator('input[aria-label="Message Breadbox Agent"]');
+  const input = page.locator('[aria-label="Message Breadbox Agent"]');
   await input.fill(text);
   await page.locator('[data-testid="agent-send-btn"]').click();
 }
@@ -65,7 +65,7 @@ test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
     await setEngineLocal(page);
     await setDial(page, 'Guide');
     // Mention autocomplete opens on @ and lists real project entities.
-    const input = page.locator('input[aria-label="Message Breadbox Agent"]');
+    const input = page.locator('[aria-label="Message Breadbox Agent"]');
     await input.fill('Explain a printable mount for @');
     await expect(page.locator('[data-testid="agent-mention-pop"]')).toBeVisible();
     await expect(page.locator('[data-testid="agent-mention-pop"]')).toContainText('@net:');

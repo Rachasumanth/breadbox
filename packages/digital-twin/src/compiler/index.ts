@@ -31,6 +31,7 @@ export function compileDigitalTwin(doc: ProjectDoc, catalog: PartLookup, opts: C
   const robot: DigitalTwinManifest['robot'] = {
     kind: mechanical.kind,
     mobile: mechanical.mobile,
+    ...(mechanical.hasCustomCad ? { hasCustomCad: true } : {}),
     rootBodyId: mechanical.rootBodyId,
     bodies: mechanical.bodies,
     joints: mechanical.joints,

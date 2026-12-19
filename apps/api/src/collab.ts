@@ -32,7 +32,7 @@ export interface CollabHubOptions {
   getProject: (projectId: string) => ProjectDoc | undefined;
   saveProject: (projectId: string, doc: ProjectDoc) => void;
   saveDebounceMs?: number;
-  /** Server-side WebSocket auth: verified email + project membership. Return null to reject. */
+  /** Server-side WebSocket auth: project membership (guest sessions allowed). Return null to reject. */
   authenticate?: (req: IncomingMessage, projectId: string) => { user?: { id: string; email?: string | null; name?: string | null }; role: 'owner' | 'editor' | 'viewer' } | null;
   onSaveYState?: (projectId: string, stateBase64: string) => void;
 }

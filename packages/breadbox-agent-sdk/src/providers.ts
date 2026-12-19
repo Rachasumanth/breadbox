@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { ModelProvider, ModelRequest, ModelResponse, TokenUsage } from './types.js';
+import type { AgentAttachment, ModelMessage, ModelProvider, ModelRequest, ModelResponse, TokenUsage } from './types.js';
 import { withExponentialBackoff } from './Guards.js';
 
 export interface FireworksProviderConfig {
@@ -7,19 +7,197 @@ export interface FireworksProviderConfig {
   baseUrl?: string;
   model: string;
   reasoningModel?: string;
+  visionModel?: string;
   projectId?: string;
 }
 
-function estimateUsage(req: ModelRequest, content: string, toolCalls: unknown): TokenUsage {
-  const promptTokens = Math.ceil((req.messages.reduce((s, m) => s + (m.content?.length ?? 0) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) + JSON.stringify(req.tools).length) / 4);
+function attachmentFileText(attachments: AgentAttachment[] | undefined): string {
+  return (attachments ?? [])
+    .filter((a) => a.kind === 'file')
+    .map((a) => `--- FILE: ${a.name} ---\n${a.text ?? ''}`)
+    .join('\n\n');
+}
+
+function imageAttachments(attachments: AgentAttachment[] | undefined): AgentAttachment[] {
+  return (attachments ?? []).filter((a) => a.kind === 'image' && typeof a.dataUrl === 'string' && a.dataUrl.length > 0);
+}
+
+function parseImageDataUrl(dataUrl: string | undefined): { mediaType: string; data: string } | null {
+  if (!dataUrl) return null;
+  const m = /^data:([^;,]+);base64,([\s\S]+)$/.exec(dataUrl);
+  if (!m) return null;
+  return { mediaType: m[1], data: m[2] };
+}
+
+function hasImageAttachment(messages: ModelMessage[]): boolean {
+  return messages.some((m) => imageAttachments(m.attachments).length > 0);
+}
+
+/** Map SDK messages to OpenAI-compatible payloads, turning attachment messages into multimodal content arrays. */
+function serializeOpenAiMessages(messages: ModelMessage[]): Array<Record<string, unknown>> {
+  return messages.map((m) => {
+    const { attachments, ...rest } = m;
+    if (!attachments || attachments.length === 0) return rest as Record<string, unknown>;
+    const images = imageAttachments(attachments);
+    const fileText = attachmentFileText(attachments);
+    const text = [m.content ?? '', fileText].filter((s) => s.length > 0).join('\n\n');
+    const content: unknown[] = [{ type: 'text', text }];
+    for (const img of images) content.push({ type: 'image_url', image_url: { url: img.dataUrl } });
+    return { ...rest, content };
+  });
+}
+
+/** USD per 1M tokens fallback rates used when a provider omits `usage.cost`. */
+const MODEL_COST_RATES: Array<{ match: RegExp; promptPerM: number; completionPerM: number }> = [
+  { match: /deepseek-v4p1-flash/i, promptPerM: 0.15, completionPerM: 0.6 },
+];
+const DEFAULT_COST_RATE = { promptPerM: 0.5, completionPerM: 1.5 };
+
+function estimateCostUsd(model: string | undefined, promptTokens: number, completionTokens: number): number {
+  const id = (model ?? '').toLowerCase();
+  const rate = MODEL_COST_RATES.find((r) => r.match.test(id)) ?? DEFAULT_COST_RATE;
+  return (promptTokens * rate.promptPerM + completionTokens * rate.completionPerM) / 1_000_000;
+}
+
+function estimateAttachmentTokens(m: ModelMessage): number {
+  return (m.attachments ?? []).reduce((s, a) => s + (a.kind === 'image' ? 1500 : Math.ceil((a.text?.length ?? 0) / 4)), 0);
+}
+
+function estimateUsage(req: ModelRequest, content: string, toolCalls: unknown, model?: string): TokenUsage {
+  const promptTokens =
+    Math.ceil((req.messages.reduce((s, m) => s + (m.content?.length ?? 0) + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0) + JSON.stringify(req.tools).length) / 4) +
+    req.messages.reduce((s, m) => s + estimateAttachmentTokens(m), 0);
   const completionTokens = Math.ceil((content.length + JSON.stringify(toolCalls).length) / 4);
-  return { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens, costUsd: 0 };
+  return {
+    promptTokens,
+    completionTokens,
+    totalTokens: promptTokens + completionTokens,
+    costUsd: estimateCostUsd(model ?? req.model, promptTokens, completionTokens),
+  };
+}
+
+function combineTimeoutSignal(caller?: AbortSignal, timeoutMs = 120_000): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return caller ? AbortSignal.any([caller, timeout]) : timeout;
+}
+
+function nextSseBoundary(buf: string): { index: number; length: number } | null {
+  const m = /\r?\n\r?\n/.exec(buf);
+  return m ? { index: m.index, length: m[0].length } : null;
+}
+
+/** Parse an OpenAI-compatible SSE chat-completions stream, forwarding content deltas via req.onDelta. */
+async function parseOpenAiStream(res: Response, req: ModelRequest, model: string): Promise<ModelResponse> {
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let content = '';
+  let reasoning = '';
+  let finishReason = 'stop';
+  let responseModel = model;
+  let usageRaw: any = null;
+  const toolAcc = new Map<number, { id?: string; name: string; arguments: string }>();
+
+  const handleFrame = (frame: string) => {
+    const dataLines = frame
+      .split(/\r?\n/)
+      .filter((l) => l.startsWith('data:'))
+      .map((l) => l.slice(5).trimStart());
+    if (dataLines.length === 0) return;
+    const payload = dataLines.join('\n').trim();
+    if (!payload || payload === '[DONE]') return;
+    let json: any;
+    try {
+      json = JSON.parse(payload);
+    } catch {
+      return;
+    }
+    if (typeof json.model === 'string' && json.model) responseModel = json.model;
+    if (json.usage) usageRaw = json.usage;
+    const choice = json.choices?.[0];
+    if (!choice) return;
+    const delta = choice.delta ?? {};
+    if (typeof delta.content === 'string' && delta.content.length > 0) {
+      content += delta.content;
+      req.onDelta?.(delta.content);
+    }
+    if (typeof delta.reasoning_content === 'string' && delta.reasoning_content.length > 0) {
+      reasoning += delta.reasoning_content;
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const tc of delta.tool_calls) {
+        const idx = typeof tc.index === 'number' ? tc.index : 0;
+        let acc = toolAcc.get(idx);
+        if (!acc) {
+          acc = { name: '', arguments: '' };
+          toolAcc.set(idx, acc);
+        }
+        if (typeof tc.id === 'string' && tc.id) acc.id = tc.id;
+        if (typeof tc.function?.name === 'string') acc.name += tc.function.name;
+        if (typeof tc.function?.arguments === 'string') acc.arguments += tc.function.arguments;
+      }
+    }
+    if (typeof choice.finish_reason === 'string' && choice.finish_reason) finishReason = choice.finish_reason;
+  };
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      for (let b = nextSseBoundary(buffer); b; b = nextSseBoundary(buffer)) {
+        const frame = buffer.slice(0, b.index);
+        buffer = buffer.slice(b.index + b.length);
+        handleFrame(frame);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) handleFrame(buffer);
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const toolCalls = [...toolAcc.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .filter(([, v]) => v.name.length > 0)
+    .map(([i, v]) => ({
+      // Unique fallback id per turn — a constant `call_${i}` would collide across turns in history.
+      id: v.id ?? `call_${Date.now().toString(36)}_${i}_${Math.floor(Math.random() * 1e6)}`,
+      type: 'function' as const,
+      function: { name: v.name, arguments: v.arguments || '{}' },
+    }));
+
+  const promptTokens = usageRaw?.prompt_tokens ?? 0;
+  const completionTokens = usageRaw?.completion_tokens ?? 0;
+  const totalTokens = usageRaw?.total_tokens ?? promptTokens + completionTokens;
+  const usage: TokenUsage =
+    totalTokens > 0
+      ? {
+          promptTokens,
+          completionTokens,
+          totalTokens,
+          costUsd: typeof usageRaw?.cost === 'number' ? usageRaw.cost : estimateCostUsd(responseModel, promptTokens, completionTokens),
+        }
+      : estimateUsage(req, content, toolCalls, responseModel);
+
+  return {
+    model: responseModel,
+    content,
+    reasoning: reasoning || undefined,
+    toolCalls,
+    finishReason,
+    usage,
+  };
 }
 
 /** OpenAI-compatible adapter — works with Fireworks, OpenAI, DeepSeek and local vLLM/Ollama endpoints. */
 export class OpenAICompatibleProvider implements ModelProvider {
   readonly name: string;
-  constructor(private cfg: { name?: string; apiKey: string; baseUrl: string; defaultModel: string; reasoningModel?: string; extraHeaders?: Record<string, string> }) {
+  constructor(private cfg: { name?: string; apiKey: string; baseUrl: string; defaultModel: string; reasoningModel?: string; visionModel?: string; extraHeaders?: Record<string, string> }) {
     this.name = cfg.name ?? 'openai-compatible';
   }
 
@@ -31,44 +209,65 @@ export class OpenAICompatibleProvider implements ModelProvider {
   async complete(req: ModelRequest): Promise<ModelResponse> {
     return withExponentialBackoff(
       async () => {
+        const baseModel = req.model || this.cfg.defaultModel;
+        const model = hasImageAttachment(req.messages) ? this.cfg.visionModel ?? baseModel : baseModel;
         const body: Record<string, unknown> = {
-          model: req.model || this.cfg.defaultModel,
-          messages: req.messages,
+          model,
+          messages: serializeOpenAiMessages(req.messages),
           temperature: req.temperature ?? 0.1,
-          max_tokens: req.maxTokens ?? 4096,
+          max_tokens: req.maxTokens ?? 16384,
         };
         if (req.tools.length > 0) {
           body.tools = req.tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
           body.tool_choice = 'auto';
         }
+        const wantsStream = typeof req.onDelta === 'function';
+        if (wantsStream) {
+          body.stream = true;
+          body.stream_options = { include_usage: true };
+        }
+        const signal = combineTimeoutSignal(req.signal, 120_000);
         const res = await fetch(`${this.cfg.baseUrl.replace(/\/$/, '')}/chat/completions`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${this.cfg.apiKey}`, 'Content-Type': 'application/json', ...(this.cfg.extraHeaders ?? {}) },
           body: JSON.stringify(body),
-          signal: req.signal ?? AbortSignal.timeout(120_000),
+          signal,
         });
         if (!res.ok) {
           const text = await res.text().catch(() => '');
           throw new Error(`${this.name} API error ${res.status}: ${text.slice(0, 400)}`);
+        }
+        if (wantsStream) {
+          const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+          if (res.body && contentType.includes('text/event-stream')) {
+            return await parseOpenAiStream(res, req, model);
+          }
         }
         const json: any = await res.json();
         const choice = json.choices?.[0];
         const msg = choice?.message ?? {};
         const content = typeof msg.content === 'string' ? msg.content : '';
         const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
-        const usage = {
-          promptTokens: json.usage?.prompt_tokens ?? 0,
-          completionTokens: json.usage?.completion_tokens ?? 0,
-          totalTokens: json.usage?.total_tokens ?? 0,
-          costUsd: typeof json.usage?.cost === 'number' ? json.usage.cost : 0,
+        const responseModel = json.model ?? req.model;
+        const promptTokens = json.usage?.prompt_tokens ?? 0;
+        const completionTokens = json.usage?.completion_tokens ?? 0;
+        const totalTokens = json.usage?.total_tokens ?? 0;
+        const usage: TokenUsage = {
+          promptTokens,
+          completionTokens,
+          totalTokens,
+          costUsd:
+            typeof json.usage?.cost === 'number'
+              ? json.usage.cost
+              : estimateCostUsd(responseModel ?? model, promptTokens, completionTokens),
         };
         return {
-          model: json.model ?? req.model,
+          model: responseModel,
           content,
           reasoning: typeof msg.reasoning_content === 'string' ? msg.reasoning_content : undefined,
           toolCalls,
           finishReason: choice?.finish_reason ?? 'stop',
-          usage: usage.totalTokens > 0 ? usage : estimateUsage(req, content, toolCalls),
+          usage: usage.totalTokens > 0 ? usage : estimateUsage(req, content, toolCalls, responseModel),
         };
       },
       { maxAttempts: 4, baseMs: 600, signal: req.signal, onRetry: () => {} },
@@ -83,8 +282,98 @@ export function createFireworksProvider(cfg: FireworksProviderConfig, tier: 'fas
     baseUrl: cfg.baseUrl ?? 'https://api.fireworks.ai/inference/v1',
     defaultModel: cfg.model,
     reasoningModel: cfg.reasoningModel,
+    visionModel: cfg.visionModel ?? cfg.model,
     extraHeaders: { 'X-Title': 'Breadbox Agent SDK' },
   });
+}
+
+// ── Arena AI (OpenAI-compatible fallback provider) ───────────────────────────
+
+export const ARENA_DEFAULT_BASE_URL = 'https://api.arena.ai/v1';
+export const ARENA_DEFAULT_MODEL = 'deepseek-v4p1-flash-1214';
+
+export interface ArenaProviderConfig {
+  apiKey: string;
+  baseUrl?: string;
+  model?: string;
+  reasoningModel?: string;
+  visionModel?: string;
+}
+
+/**
+ * Arena AI provider (https://api.arena.ai/v1, OpenAI-compatible chat completions with
+ * tool calling + SSE streaming). Used as a fallback behind Fireworks for the agent backend.
+ */
+export function createArenaProvider(cfg: ArenaProviderConfig, tier: 'fast' | 'reasoning' = 'fast'): ModelProvider {
+  const model = cfg.model?.trim() || ARENA_DEFAULT_MODEL;
+  return new OpenAICompatibleProvider({
+    name: 'arena',
+    apiKey: cfg.apiKey,
+    baseUrl: cfg.baseUrl?.trim() || ARENA_DEFAULT_BASE_URL,
+    defaultModel: model,
+    reasoningModel: cfg.reasoningModel?.trim() || model,
+    visionModel: cfg.visionModel?.trim() || model,
+    extraHeaders: { 'X-Title': 'Breadbox Agent SDK' },
+  });
+}
+
+/**
+ * Parse configured Arena API keys, in priority order, de-duplicated:
+ * `ARENA_API_KEYS` (comma/whitespace separated) → `ARENA_API_KEY` → `ARENA_API_KEY_2..5`.
+ */
+export function parseArenaApiKeys(env: NodeJS.ProcessEnv = process.env): string[] {
+  const keys: string[] = [];
+  const push = (raw: unknown) => {
+    if (typeof raw !== 'string') return;
+    for (const part of raw.split(/[\s,;]+/)) {
+      const key = part.trim();
+      if (key && !keys.includes(key)) keys.push(key);
+    }
+  };
+  push(env.ARENA_API_KEYS);
+  push(env.ARENA_API_KEY);
+  for (let i = 2; i <= 5; i++) push(env[`ARENA_API_KEY_${i}` as keyof NodeJS.ProcessEnv]);
+  return keys;
+}
+
+/** Build one Arena provider per configured API key (tried in order). */
+export function createArenaProviders(env: NodeJS.ProcessEnv = process.env): ModelProvider[] {
+  return parseArenaApiKeys(env).map((apiKey) =>
+    createArenaProvider({
+      apiKey,
+      baseUrl: env.ARENA_BASE_URL,
+      model: env.ARENA_MODEL,
+      reasoningModel: env.ARENA_MODEL_REASONING ?? env.ARENA_MODEL,
+      visionModel: env.ARENA_MODEL_VISION ?? env.ARENA_MODEL,
+    }),
+  );
+}
+
+/** Tries providers in order (e.g. one per API key); aborts propagate, all-fail throws the last error. */
+export class SequentialProvider implements ModelProvider {
+  readonly name: string;
+  constructor(private readonly providers: ModelProvider[]) {
+    if (providers.length === 0) throw new Error('SequentialProvider requires at least one provider.');
+    this.name = providers[0].name;
+  }
+
+  resolveModel(tier: 'fast' | 'reasoning'): string {
+    for (const p of this.providers) if (p.resolveModel) return p.resolveModel(tier);
+    return this.name;
+  }
+
+  async complete(req: ModelRequest): Promise<ModelResponse> {
+    let lastErr: Error | undefined;
+    for (const provider of this.providers) {
+      try {
+        return await provider.complete(req);
+      } catch (e) {
+        if (req.signal?.aborted) throw e;
+        lastErr = e as Error;
+      }
+    }
+    throw lastErr ?? new Error('All providers failed');
+  }
 }
 
 export class AnthropicProvider implements ModelProvider {
@@ -93,14 +382,59 @@ export class AnthropicProvider implements ModelProvider {
   async complete(req: ModelRequest): Promise<ModelResponse> {
     return withExponentialBackoff(async () => {
       const system = req.messages.filter((m) => m.role === 'system').map((m) => m.content ?? '').join('\n');
-      const messages = req.messages
-        .filter((m) => m.role !== 'system')
-        .map((m) => ({ role: m.role === 'tool' ? 'user' : m.role, content: m.role === 'tool' ? `TOOL RESULT (${m.name}): ${m.content}` : m.content ?? '' }));
+      const messages: Array<{ role: 'user' | 'assistant'; content: Array<Record<string, unknown>> }> = [];
+      const pushAnthropicMessage = (role: 'user' | 'assistant', blocks: Array<Record<string, unknown>>) => {
+        const prev = messages[messages.length - 1];
+        if (prev && prev.role === role) prev.content.push(...blocks);
+        else messages.push({ role, content: blocks });
+      };
+      const emittedToolUseIds = new Set<string>();
+      for (const m of req.messages) {
+        if (m.role === 'system') continue;
+        if (m.role === 'tool') {
+          if (m.tool_call_id && emittedToolUseIds.has(m.tool_call_id)) {
+            pushAnthropicMessage('user', [
+              { type: 'tool_result', tool_use_id: m.tool_call_id, content: m.content ?? '' },
+            ]);
+          } else {
+            pushAnthropicMessage('user', [{ type: 'text', text: `TOOL RESULT (${m.name ?? 'tool'}): ${m.content ?? ''}` }]);
+          }
+          continue;
+        }
+        if (m.role === 'assistant') {
+          const blocks: Array<Record<string, unknown>> = [];
+          if (m.content) blocks.push({ type: 'text', text: m.content });
+          for (const tc of m.tool_calls ?? []) {
+            let input: unknown = {};
+            try {
+              input = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
+            } catch {
+              input = { raw: tc.function.arguments };
+            }
+            if (!input || typeof input !== 'object' || Array.isArray(input)) input = { value: input };
+            emittedToolUseIds.add(tc.id);
+            blocks.push({ type: 'tool_use', id: tc.id, name: tc.function.name, input });
+          }
+          pushAnthropicMessage('assistant', blocks.length > 0 ? blocks : [{ type: 'text', text: '' }]);
+          continue;
+        }
+        const attachments = m.attachments ?? [];
+        const blocks: Array<Record<string, unknown>> = [];
+        const fileText = attachmentFileText(attachments);
+        const text = [m.content ?? '', fileText].filter((s) => s.length > 0).join('\n\n');
+        if (text) blocks.push({ type: 'text', text });
+        for (const a of imageAttachments(attachments)) {
+          const parsed = parseImageDataUrl(a.dataUrl);
+          if (!parsed) continue;
+          blocks.push({ type: 'image', source: { type: 'base64', media_type: a.mime || parsed.mediaType, data: parsed.data } });
+        }
+        pushAnthropicMessage('user', blocks.length > 0 ? blocks : [{ type: 'text', text: '' }]);
+      }
       const res = await fetch(`${(this.cfg.baseUrl ?? 'https://api.anthropic.com/v1').replace(/\/$/, '')}/messages`, {
         method: 'POST',
         headers: { 'x-api-key': this.cfg.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: req.model || this.cfg.model, max_tokens: req.maxTokens ?? 4096, system, messages, tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
-        signal: req.signal,
+        body: JSON.stringify({ model: req.model || this.cfg.model, max_tokens: req.maxTokens ?? 16384, system, messages, tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
+        signal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(120_000)]) : undefined,
       });
       if (!res.ok) throw new Error(`Anthropic API error ${res.status}: ${(await res.text()).slice(0, 300)}`);
       const json: any = await res.json();
@@ -108,12 +442,20 @@ export class AnthropicProvider implements ModelProvider {
       const toolCalls = (json.content ?? [])
         .filter((b: any) => b.type === 'tool_use')
         .map((b: any) => ({ id: b.id, type: 'function' as const, function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
+      const responseModel = json.model ?? req.model;
+      const promptTokens = json.usage?.input_tokens ?? 0;
+      const completionTokens = json.usage?.output_tokens ?? 0;
       return {
-        model: json.model ?? req.model,
+        model: responseModel,
         content,
         toolCalls,
         finishReason: json.stop_reason ?? 'stop',
-        usage: { promptTokens: json.usage?.input_tokens ?? 0, completionTokens: json.usage?.output_tokens ?? 0, totalTokens: (json.usage?.input_tokens ?? 0) + (json.usage?.output_tokens ?? 0), costUsd: 0 },
+        usage: {
+          promptTokens,
+          completionTokens,
+          totalTokens: promptTokens + completionTokens,
+          costUsd: estimateCostUsd(responseModel, promptTokens, completionTokens),
+        },
       };
     }, { maxAttempts: 3, signal: req.signal });
   }
@@ -126,9 +468,64 @@ export class GeminiProvider implements ModelProvider {
     return withExponentialBackoff(async () => {
       const base = (this.cfg.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
       const model = req.model || this.cfg.model;
-      const contents = req.messages
-        .filter((m) => m.role !== 'system')
-        .map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.role === 'tool' ? `TOOL ${m.name}: ${m.content}` : m.content ?? '' }] }));
+      const contents: Array<{ role: 'user' | 'model'; parts: Array<Record<string, unknown>> }> = [];
+      const pushGeminiContent = (role: 'user' | 'model', parts: Array<Record<string, unknown>>) => {
+        const prev = contents[contents.length - 1];
+        if (prev && prev.role === role) prev.parts.push(...parts);
+        else contents.push({ role, parts });
+      };
+      const toolNameByCallId = new Map<string, string>();
+      for (const m of req.messages) {
+        if (m.role === 'system') continue;
+        if (m.role === 'tool') {
+          const fnName = (m.tool_call_id && toolNameByCallId.get(m.tool_call_id)) || m.name;
+          if (fnName) {
+            let responseObj: Record<string, unknown>;
+            try {
+              const parsed = m.content ? JSON.parse(m.content) : {};
+              responseObj = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+                ? (parsed as Record<string, unknown>)
+                : { result: parsed };
+            } catch {
+              responseObj = { result: m.content ?? '' };
+            }
+            pushGeminiContent('user', [{ functionResponse: { name: fnName, response: responseObj } }]);
+          } else {
+            pushGeminiContent('user', [{ text: `TOOL ${m.name ?? 'tool'}: ${m.content ?? ''}` }]);
+          }
+          continue;
+        }
+        if (m.role === 'assistant') {
+          const parts: Array<Record<string, unknown>> = [];
+          if (m.content) parts.push({ text: m.content });
+          for (const tc of m.tool_calls ?? []) {
+            let callArgs: Record<string, unknown>;
+            try {
+              const parsed = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
+              callArgs = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+                ? (parsed as Record<string, unknown>)
+                : { value: parsed };
+            } catch {
+              callArgs = { raw: tc.function.arguments };
+            }
+            toolNameByCallId.set(tc.id, tc.function.name);
+            parts.push({ functionCall: { name: tc.function.name, args: callArgs } });
+          }
+          pushGeminiContent('model', parts.length > 0 ? parts : [{ text: '' }]);
+          continue;
+        }
+        const attachments = m.attachments ?? [];
+        const parts: Array<Record<string, unknown>> = [];
+        const fileText = attachmentFileText(attachments);
+        const text = [m.content ?? '', fileText].filter((s) => s.length > 0).join('\n\n');
+        if (text) parts.push({ text });
+        for (const a of imageAttachments(attachments)) {
+          const parsed = parseImageDataUrl(a.dataUrl);
+          if (!parsed) continue;
+          parts.push({ inline_data: { mime_type: a.mime || parsed.mediaType, data: parsed.data } });
+        }
+        pushGeminiContent('user', parts.length > 0 ? parts : [{ text: '' }]);
+      }
       const res = await fetch(`${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(this.cfg.apiKey)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -137,7 +534,7 @@ export class GeminiProvider implements ModelProvider {
           contents,
           tools: [{ functionDeclarations: req.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }],
         }),
-        signal: req.signal,
+        signal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(120_000)]) : undefined,
       });
       if (!res.ok) throw new Error(`Gemini API error ${res.status}: ${(await res.text()).slice(0, 300)}`);
       const json: any = await res.json();
@@ -147,12 +544,19 @@ export class GeminiProvider implements ModelProvider {
         .filter((p: any) => p.functionCall)
         .map((p: any, i: number) => ({ id: `gem_${i}_${Date.now()}`, type: 'function' as const, function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args ?? {}) } }));
       const u = json.usageMetadata ?? {};
+      const promptTokens = u.promptTokenCount ?? 0;
+      const completionTokens = u.candidatesTokenCount ?? 0;
       return {
         model,
         content,
         toolCalls,
         finishReason: json.candidates?.[0]?.finishReason ?? 'stop',
-        usage: { promptTokens: u.promptTokenCount ?? 0, completionTokens: u.candidatesTokenCount ?? 0, totalTokens: u.totalTokenCount ?? 0, costUsd: 0 },
+        usage: {
+          promptTokens,
+          completionTokens,
+          totalTokens: u.totalTokenCount ?? promptTokens + completionTokens,
+          costUsd: estimateCostUsd(model, promptTokens, completionTokens),
+        },
       };
     }, { maxAttempts: 3, signal: req.signal });
   }
@@ -162,8 +566,14 @@ export class GeminiProvider implements ModelProvider {
 export class LocalFallbackProvider implements ModelProvider {
   readonly name = 'local-fallback';
   async complete(req: ModelRequest): Promise<ModelResponse> {
+    if (req.signal?.aborted) throw new Error('Aborted');
     const toolNames = new Set(req.tools.map((t) => t.name));
-    const lastUser = req.messages.find((m) => m.role === 'user')?.content ?? '';
+    // Use the latest real user prompt (history may contain earlier turns; ignore mid-run
+    // feedback/steer messages injected by the runner) so follow-up requests route correctly.
+    const INJECTED_USER = /^(DETERMINISTIC VERIFIER GATES FAILED|LOOP DETECTED:|USER STEER \(mid-run correction\):)/;
+    const userMessages = req.messages.filter((m) => m.role === 'user');
+    const lastUser =
+      ([...userMessages].reverse().find((m) => !INJECTED_USER.test((m.content ?? '').trim())) ?? userMessages[userMessages.length - 1])?.content ?? '';
     const toolMessages = req.messages.filter((m) => m.role === 'tool');
     const parsedResults: Array<{ name: string; json: any }> = [];
     for (const m of toolMessages) {
@@ -274,12 +684,9 @@ export class LocalFallbackProvider implements ModelProvider {
           'Email verification is required before I can launch or monitor RL Studio training on the backend VM. Your project, plan and prompt are preserved — verify your email and I will resume the RL job submission immediately.',
         );
       }
-      if (sub?.ok && toolNames.has('export_rl_mcu_weights')) {
-        if (!has('export_rl_mcu_weights') && toolNames.has('export_rl_mcu_weights')) {
-          calls.push(mk('export_rl_mcu_weights', { jobId: 'pending-job' }, calls.length));
-          return finish('');
-        }
-      }
+      // submit_rl_job is a staged client action: the job does not exist yet in this run, so do
+      // NOT attempt to export policy_weights.h with a fabricated job id here. Export happens in
+      // a later turn once a real completed job id is available.
       if (count('update_plan') < 2 && toolNames.has('update_plan')) {
         calls.push(mk('update_plan', { steps: planSteps(true) }, calls.length));
         return finish('');

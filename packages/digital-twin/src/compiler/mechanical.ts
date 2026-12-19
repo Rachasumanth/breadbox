@@ -1,5 +1,6 @@
 import type { PartLookup, ProjectDoc } from '@breadbox/schema';
 import type { ElectricalBuildResult } from './electrical.js';
+import { quatConj, quatMul, quatRotate } from './raycast.js';
 import type {
   ActuatorDef,
   BodyDef,
@@ -15,6 +16,11 @@ import type {
 } from './schema.js';
 
 const Q_ID: Quat = [1, 0, 0, 0];
+// Basis change matching apps/web/src/sim/render/robotAssembly.ts:
+// physics (X forward, Y left, Z up) -> Three.js (X right, Y up, Z back):
+// (x, y, z)_phys -> (x, z, -y)_three == Rx(-90 deg).
+const BASIS_WXYZ: Quat = [Math.SQRT1_2, -Math.SQRT1_2, 0, 0];
+const BASIS_INV_WXYZ: Quat = quatConj(BASIS_WXYZ);
 const DECK_TOP_Z = 0.022; // chassis plate top relative to root origin (wheel axle height)
 const PLATE_HALF_T = 0.002;
 const PLATE_CENTER_Z = DECK_TOP_Z - PLATE_HALF_T;
@@ -38,6 +44,7 @@ export interface MountInfo {
 export interface MechanicalBuildResult {
   kind: 'mobile_rover' | 'static_bench';
   mobile: boolean;
+  hasCustomCad: boolean;
   rootBodyId: string;
   bodies: BodyDef[];
   joints: JointDef[];
@@ -63,6 +70,37 @@ interface PackItem {
 
 function r4(n: number): number {
   return Math.round(n * 10000) / 10000;
+}
+
+/**
+ * Convert a Three.js world-space quaternion [x, y, z, w] (used by Scene3D and
+ * ProjectDoc.components[].transform.rotation) into the physics frame [w, x, y, z].
+ */
+function threeQuatToPhys(t: readonly [number, number, number, number]): Quat {
+  const norm = Math.hypot(t[0], t[1], t[2], t[3]);
+  const tq: Quat = norm > 1e-9 ? [t[3] / norm, t[0] / norm, t[1] / norm, t[2] / norm] : Q_ID;
+  const pq = quatMul(quatMul(BASIS_INV_WXYZ, tq), BASIS_WXYZ);
+  const pnorm = Math.hypot(pq[0], pq[1], pq[2], pq[3]) || 1;
+  return [r4(pq[0] / pnorm), r4(pq[1] / pnorm), r4(pq[2] / pnorm), r4(pq[3] / pnorm)];
+}
+
+/**
+ * Convert an authored component transform (bottom-center in mm, Three.js quat
+ * [x, y, z, w]) into the physics placement frame (bbox center in meters,
+ * physics quat [w, x, y, z]).
+ */
+function authoredTransformToPhys(
+  transform: { position: readonly [number, number, number]; rotation: readonly [number, number, number, number] },
+  heightM: number,
+): { pos: Vec3; quat: Quat } {
+  const quat = threeQuatToPhys(transform.rotation);
+  const up = quatRotate(quat, [0, 0, heightM / 2]);
+  const pos: Vec3 = [
+    r4(transform.position[0] / 1000 + up[0]),
+    r4(transform.position[1] / 1000 + up[1]),
+    r4(transform.position[2] / 1000 + up[2]),
+  ];
+  return { pos, quat };
 }
 
 function boxInertia(m: number, sx: number, sy: number, sz: number): Vec3 {
@@ -114,6 +152,16 @@ export function buildMechanical(
   const servos = electrical.servos;
   const hasMotors = motors.length > 0;
   const mobile = hasMotors;
+  const hasCustomCad = Array.isArray(doc.build?.cad) && doc.build.cad.length > 0;
+  const hasAuthored3D = comps.some(([, c]) => {
+    const z = c.transform.position[2] ?? 0;
+    const [rx, ry, rz, rw] = c.transform.rotation;
+    const nonFlatZ = Math.abs(z) > 1;
+    const nonIdentityRot = Math.abs(rx) > 1e-3 || Math.abs(ry) > 1e-3 || Math.abs(rz) > 1e-3 || Math.abs(Math.abs(rw) - 1) > 1e-3;
+    return nonFlatZ || nonIdentityRot;
+  });
+  const useAuthoredLayout = !mobile || hasCustomCad;
+  const hidePlaceholderPlate = hasCustomCad || (!mobile && hasAuthored3D);
 
   // ── Wheels / track ─────────────────────────────────────────────────────────
   const leftMotor = motors.find((m) => m.side === 'left');
@@ -172,6 +220,8 @@ export function buildMechanical(
   }
 
   let packed: Record<string, { x: number; y: number }> = {};
+  let deckCenterY = 0;
+  let plateCenterZ = PLATE_CENTER_Z;
   if (mobile) {
     let fitted = false;
     outer: for (const extraLen of [0, 0.02, 0.04, 0.06]) {
@@ -199,6 +249,33 @@ export function buildMechanical(
       packed = shelfPack(packItems, deckCenterX - deckHalfLen + 0.004, deckCenterX + deckHalfLen - 0.004 - reserveFront, -deckHalfW + 0.004, deckHalfW - 0.004).placements;
       warnings.push({ code: 'DECK_OVERFLOW', message: 'Some components did not fit on the virtual chassis deck; consider a larger chassis kit.' });
     }
+  } else if (useAuthoredLayout) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const it of packItems) {
+      const comp = doc.components[it.cid];
+      if (!comp) continue;
+      const cx = comp.transform.position[0] / 1000;
+      const cy = comp.transform.position[1] / 1000;
+      minX = Math.min(minX, cx - it.fx / 2);
+      maxX = Math.max(maxX, cx + it.fx / 2);
+      minY = Math.min(minY, cy - it.fy / 2);
+      maxY = Math.max(maxY, cy + it.fy / 2);
+    }
+    if (Number.isFinite(minX)) {
+      deckCenterX = (minX + maxX) / 2;
+      deckCenterY = (minY + maxY) / 2;
+      deckHalfLen = Math.max(0.06, (maxX - minX) / 2 + 0.008);
+      deckHalfW = Math.max(0.05, (maxY - minY) / 2 + 0.008);
+    } else {
+      deckCenterX = 0;
+      deckHalfLen = 0.11;
+      deckHalfW = 0.085;
+    }
+    // Keep the static placeholder support flush at world Z=0..2*PLATE_HALF_T.
+    plateCenterZ = hidePlaceholderPlate ? PLATE_HALF_T : PLATE_CENTER_Z;
   } else {
     deckCenterX = 0;
     deckHalfLen = 0.11;
@@ -234,16 +311,16 @@ export function buildMechanical(
   const rootPos: Vec3 = mobile ? [0, 0, r4(spawnZ)] : [0, 0, 0];
 
   const chassisGeoms: GeomDef[] = [];
-  // chassis plate collision geom
+  // chassis plate collision geom (placeholder when custom CAD / 3D layout replaces the flat deck)
   chassisGeoms.push({
     name: 'chassis_plate',
     type: 'box',
-    pos: [r4(deckCenterX), 0, r4(PLATE_CENTER_Z)],
+    pos: [r4(deckCenterX), r4(deckCenterY), r4(plateCenterZ)],
     quat: Q_ID,
     size: [r4(deckHalfLen), r4(deckHalfW), PLATE_HALF_T],
     friction: 0.6,
     priority: 0,
-    role: 'chassis',
+    role: hidePlaceholderPlate ? 'chassis_placeholder' : 'chassis',
     contype: 2,
     conaffinity: 1,
     group: 3,
@@ -263,35 +340,47 @@ export function buildMechanical(
   }
   const massPoints: MassPoint[] = []; // rigidly attached to the chassis body
   const childMassPoints: MassPoint[] = []; // wheel / caster / servo / ultrasonic bodies
-  massPoints.push({ mass: plateMassKg, pos: [r4(deckCenterX), 0, r4(PLATE_CENTER_Z)], inertia: boxInertia(plateMassKg, deckHalfLen * 2, deckHalfW * 2, PLATE_HALF_T * 2) });
+  massPoints.push({ mass: plateMassKg, pos: [r4(deckCenterX), r4(deckCenterY), r4(plateCenterZ)], inertia: boxInertia(plateMassKg, deckHalfLen * 2, deckHalfW * 2, PLATE_HALF_T * 2) });
 
-  // deck-packed components
+  // deck-packed or authored-3D components
   for (const it of packItems) {
     const part = partOf(it.cid);
-    if (!part) continue;
-    const p = packed[it.cid] ?? { x: 0, y: 0 };
-    const pos: Vec3 = [r4(p.x), r4(p.y), r4(DECK_TOP_Z + it.fz / 2)];
+    const comp = doc.components[it.cid];
+    if (!part || !comp) continue;
+    let pos: Vec3;
+    let quat: Quat;
+    if (useAuthoredLayout) {
+      const a = authoredTransformToPhys(comp.transform, it.fz);
+      pos = a.pos;
+      quat = a.quat;
+    } else {
+      const p = packed[it.cid] ?? { x: 0, y: 0 };
+      pos = [r4(p.x), r4(p.y), r4(DECK_TOP_Z + it.fz / 2)];
+      quat = Q_ID;
+    }
     placements[it.cid] = {
       componentId: it.cid,
       partId: part.id,
       bodyId: rootBodyId,
       pos,
-      quat: Q_ID,
+      quat,
       ...(part.mechanical.model ? { model: part.mechanical.model } : {}),
       bboxMm: [part.mechanical.bbox[0], part.mechanical.bbox[1], part.mechanical.bbox[2]],
       role: 'component',
     };
-    mounts[it.cid] = { bodyId: rootBodyId, pos, quat: Q_ID, rootPos: pos };
+    mounts[it.cid] = { bodyId: rootBodyId, pos, quat, rootPos: pos };
     if (it.cid === ultrasonicComp) {
-      // static bench ultrasonic: site at front face, +X forward
-      addSite(rootBodyId, { name: `site_ultrasonic_${it.cid}`, pos: [r4(pos[0] + it.fx / 2 + 0.002), pos[1], pos[2]], quat: Q_ID });
-      mounts[it.cid] = { bodyId: rootBodyId, pos: [r4(pos[0] + it.fx / 2 + 0.002), pos[1], pos[2]], quat: Q_ID, rootPos: pos };
+      // static bench ultrasonic: site at front face (+X rotated by component orientation)
+      const fwd = quatRotate(quat, [it.fx / 2 + 0.002, 0, 0]);
+      const sitePos: Vec3 = [r4(pos[0] + fwd[0]), r4(pos[1] + fwd[1]), r4(pos[2] + fwd[2])];
+      addSite(rootBodyId, { name: `site_ultrasonic_${it.cid}`, pos: sitePos, quat });
+      mounts[it.cid] = { bodyId: rootBodyId, pos: sitePos, quat, rootPos: pos };
     }
     chassisGeoms.push({
       name: `comp_${it.cid}`,
       type: 'box',
       pos,
-      quat: Q_ID,
+      quat,
       size: [r4(it.fx / 2), r4(it.fy / 2), r4(it.fz / 2)],
       role: 'component',
       componentId: it.cid,
@@ -412,10 +501,17 @@ export function buildMechanical(
     const s = servos[0];
     const part = partOf(servoComp)!;
     const [sx, sy, sz] = partBboxM(servoComp);
+    const servoCompDoc = doc.components[servoComp];
+    const authoredServo = !mobile && useAuthoredLayout && servoCompDoc ? authoredTransformToPhys(servoCompDoc.transform, sz) : null;
     const p = mobile
       ? { x: r4(deckCenterX + deckHalfLen - 0.006 - sx / 2), y: 0 }
-      : (packed[servoComp] ?? { x: deckCenterX, y: 0 });
-    const servoPos: Vec3 = mobile ? [r4(p.x), r4(p.y), r4(DECK_TOP_Z + sz / 2)] : [r4(p.x), r4(p.y), r4(PLATE_CENTER_Z + PLATE_HALF_T + sz / 2)];
+      : (packed[servoComp] ?? { x: deckCenterX, y: deckCenterY });
+    const servoPos: Vec3 = authoredServo
+      ? authoredServo.pos
+      : mobile
+        ? [r4(p.x), r4(p.y), r4(DECK_TOP_Z + sz / 2)]
+        : [r4(p.x), r4(p.y), r4(plateCenterZ + PLATE_HALF_T + sz / 2)];
+    const servoQuat: Quat = authoredServo ? authoredServo.quat : Q_ID;
     const bodyId = `servo_${servoComp}`;
     const jointId = `servo_${servoComp}_joint`;
     const halfRange = ((s.electrical.angleRangeDeg / 2) * Math.PI) / 180;
@@ -487,7 +583,7 @@ export function buildMechanical(
       childMassPoints.push({ mass: partMass(ultrasonicComp) || 0.008, pos: rootP, inertia: boxInertia(partMass(ultrasonicComp) || 0.008, ux, uy, uz) });
     }
 
-    bodies.push({ id: bodyId, parent: rootBodyId, pos: servoPos, quat: Q_ID, massKg, geoms, sites });
+    bodies.push({ id: bodyId, parent: rootBodyId, pos: servoPos, quat: servoQuat, massKg, geoms, sites });
     if (ultraBody) bodies.push(ultraBody);
     joints.push({ id: jointId, bodyId, type: 'hinge', axis: [0, 0, 1], range: [-halfRange, halfRange], damping: 0.01, frictionloss: 0.002, armature: 0.002 });
     actuators.push({
@@ -515,12 +611,12 @@ export function buildMechanical(
       partId: part.id,
       bodyId,
       pos: servoPos,
-      quat: Q_ID,
+      quat: servoQuat,
       ...(part.mechanical.model ? { model: part.mechanical.model } : {}),
       bboxMm: [part.mechanical.bbox[0], part.mechanical.bbox[1], part.mechanical.bbox[2]],
       role: 'servo',
     };
-    mounts[servoComp] = { bodyId, pos: servoPos, quat: Q_ID, rootPos: servoPos, jointId };
+    mounts[servoComp] = { bodyId, pos: servoPos, quat: servoQuat, rootPos: servoPos, jointId };
     childMassPoints.push({ mass: massKg, pos: servoPos, inertia: boxInertia(massKg, sx, sy, sz) });
   }
 
@@ -599,9 +695,11 @@ export function buildMechanical(
   // ── IMU site on chassis ────────────────────────────────────────────────────
   const imuComp = comps.find(([cid]) => kindOf(cid) === 'analog_sensor' && /mpu6050/.test(String(partOf(cid)?.behavioral?.params?.sensor ?? '')))?.[0];
   if (imuComp) {
-    const imuPos: Vec3 = [0, 0, 0.05];
-    addSite(rootBodyId, { name: `site_imu_${imuComp}`, pos: imuPos, quat: Q_ID });
-    mounts[imuComp] = { bodyId: rootBodyId, pos: imuPos, quat: Q_ID, rootPos: imuPos };
+    const existing = mounts[imuComp];
+    const imuPos: Vec3 = existing?.pos ?? [0, 0, 0.05];
+    const imuQuat: Quat = existing?.quat ?? Q_ID;
+    addSite(rootBodyId, { name: `site_imu_${imuComp}`, pos: imuPos, quat: imuQuat });
+    mounts[imuComp] = { bodyId: rootBodyId, pos: imuPos, quat: imuQuat, rootPos: existing?.rootPos ?? imuPos };
   }
 
   // ── Composite inertial ─────────────────────────────────────────────────────
@@ -672,23 +770,27 @@ export function buildMechanical(
   for (const [cid, comp] of comps) {
     if (placements[cid]) continue;
     const part = partOf(cid);
-    const pos: Vec3 = [r4(deckCenterX), 0, r4(DECK_TOP_Z + 0.02)];
+    const fz = (part?.mechanical.bbox[2] ?? 10) / 1000;
+    const fallback = useAuthoredLayout
+      ? authoredTransformToPhys(comp.transform, fz)
+      : { pos: [r4(deckCenterX), 0, r4(DECK_TOP_Z + 0.02)] as Vec3, quat: Q_ID };
     placements[cid] = {
       componentId: cid,
       partId: comp.partId,
       bodyId: rootBodyId,
-      pos,
-      quat: Q_ID,
+      pos: fallback.pos,
+      quat: fallback.quat,
       ...(part?.mechanical.model ? { model: part.mechanical.model } : {}),
       bboxMm: part ? [part.mechanical.bbox[0], part.mechanical.bbox[1], part.mechanical.bbox[2]] : [20, 20, 10],
       role: 'component',
     };
-    mounts[cid] = { bodyId: rootBodyId, pos, quat: Q_ID, rootPos: pos };
+    mounts[cid] = { bodyId: rootBodyId, pos: fallback.pos, quat: fallback.quat, rootPos: fallback.pos };
   }
 
   return {
     kind: mobile ? 'mobile_rover' : 'static_bench',
     mobile,
+    hasCustomCad,
     rootBodyId,
     bodies,
     joints,

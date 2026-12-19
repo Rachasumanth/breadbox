@@ -1,7 +1,17 @@
-import { useMemo, type RefObject } from 'react';
+import { useMemo, useState, type RefObject } from 'react';
+import type { Part, ProjectDoc } from '../../types';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
-import { useSimTick } from '../../sim/useSimEngine';
+import { useSimState, useSimTick } from '../../sim/useSimEngine';
 import { Icon } from '../icons';
+import {
+  extractRgbFromPins,
+  formatRgbCss,
+  getComponentMeta,
+  getSimCapabilities,
+  type SimFrameExt,
+} from './simHelpers';
+
+type TeleTab = 'power' | 'pins' | 'motion' | 'serial';
 
 function linePath(points: number[], w: number, h: number, lo: number, hi: number): string {
   if (points.length === 0) return '';
@@ -31,7 +41,10 @@ function Scope({
   tag: string;
 }) {
   const path = useMemo(() => linePath(points, 130, 44, lo, hi), [points, lo, hi]);
-  const markerY = marker !== undefined ? 44 - 4 - Math.max(0, Math.min(1, (marker - lo) / Math.max(1e-6, hi - lo))) * 34 : null;
+  const markerY =
+    marker !== undefined
+      ? 44 - 4 - Math.max(0, Math.min(1, (marker - lo) / Math.max(1e-6, hi - lo))) * 34
+      : null;
   return (
     <div className="scope">
       <svg viewBox="0 0 130 44" preserveAspectRatio="none" aria-hidden="true">
@@ -57,25 +70,36 @@ export function TelemetryPanel({
   hilConnected,
   onHilConnect,
   serialRef,
+  doc = null,
+  catalog = [],
+  onSelectComponent,
 }: {
   engine: SimEngineClient;
   hilStatus: string;
   hilConnected: boolean;
   onHilConnect: () => void;
   serialRef?: RefObject<HTMLDivElement | null>;
+  doc?: ProjectDoc | null;
+  catalog?: Part[];
+  onSelectComponent?: (id: string | null) => void;
 }) {
   useSimTick(engine);
-  const frame = engine.latestFrame;
+  const state = useSimState(engine);
+  const frame = engine.latestFrame as SimFrameExt | null;
+  const caps = useMemo(() => getSimCapabilities(state.manifest, doc, catalog), [state.manifest, doc, catalog]);
+  const [tab, setTab] = useState<TeleTab>('power');
+  const [serialFilter, setSerialFilter] = useState('');
+
   const tel = engine.telemetry;
   const tail = useMemo(() => tel.slice(-240), [tel.length, engine.tick]);
   const railPts = useMemo(() => tail.map((s) => s.railV), [tail]);
-  const curPts = useMemo(() => tail.map((s) => Math.abs(s.batteryA)), [tail]);
+  const curPts = useMemo(() => tail.map((s) => Math.abs(caps.hasBattery ? s.batteryA : s.railA)), [tail, caps.hasBattery]);
   const last = tel.length ? tel[tel.length - 1] : null;
 
   const rails = frame?.electrical.rails ?? {};
   const mainRail = Object.values(rails)[0];
-  const railV = last?.railV ?? 0;
-  const railA = last?.railA ?? 0;
+  const railV = last?.railV ?? mainRail?.voltageV ?? 0;
+  const railA = last?.railA ?? mainRail?.currentA ?? 0;
   const railMax = mainRail?.maxCurrentA ?? 0.5;
   const brownoutV = mainRail?.brownoutV ?? 4.3;
   const railOver = railA > railMax;
@@ -83,92 +107,312 @@ export function TelemetryPanel({
   const peakA = Math.max(0.1, ...curPts.map((v) => Math.abs(v)));
   const worstV = railPts.length ? Math.min(...railPts) : railV;
   const maxV = railPts.length ? Math.max(...railPts) : railV;
-  const serialLines = engine.serial.slice(-9);
 
   const motors = frame?.electrical.motors ?? {};
   const motorEntries = Object.entries(motors);
+  const servos = frame?.electrical.servos ?? {};
+  const servoEntries = Object.entries(servos);
   const stalled = frame?.faults.stalledMotors ?? [];
   const socPct = Math.round((last?.soc ?? 0) * 100);
+  const hasRealBattery = caps.hasBattery && !!frame && frame.electrical.batteryV > 0;
+  const batteryLine = hasRealBattery
+    ? `Battery ${frame!.electrical.batteryV.toFixed(2)} V @ ${frame!.electrical.batteryA.toFixed(2)} A · SoC ${socPct}%`
+    : 'USB 5V regulated supply · No battery wired';
 
-  const batteryLine =
-    frame && frame.electrical.batteryV > 0
-      ? `Battery ${frame.electrical.batteryV.toFixed(2)} V @ ${frame.electrical.batteryA.toFixed(2)} A`
-      : 'No battery source';
+  const deviceCurrentEntries = useMemo(() => {
+    const map = frame?.electrical?.deviceCurrentsMa ?? {};
+    return Object.entries(map)
+      .filter(([, ma]) => Number.isFinite(ma) && ma > 0.05)
+      .sort((a, b) => b[1] - a[1]);
+  }, [frame?.electrical?.deviceCurrentsMa]);
+  const maxDeviceMa = Math.max(10, ...deviceCurrentEntries.map(([, ma]) => ma));
+
+  const serialLines = useMemo(() => {
+    const all = engine.serial;
+    const f = serialFilter.trim().toLowerCase();
+    const filtered = f ? all.filter((l) => l.text.toLowerCase().includes(f)) : all;
+    return filtered.slice(-40);
+  }, [engine.serial.length, engine.tick, serialFilter]);
+
+  const pinEntries = useMemo(() => {
+    return Object.entries(frame?.mcu?.pins ?? {}).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+  }, [frame?.mcu?.pins]);
+
+  const rgbIds = useMemo(() => {
+    if (!doc) return Object.keys(frame?.mcu?.rgbLeds ?? {});
+    return Object.keys(doc.components).filter((cid) => getComponentMeta(doc, catalog, cid).isRgbLed);
+  }, [doc, catalog, frame?.mcu?.rgbLeds]);
+
+  const ledEntries = Object.entries(frame?.mcu?.leds ?? {});
+  const relayEntries = Object.entries(frame?.mcu?.relays ?? {});
+  const buzzerEntries = Object.entries(frame?.mcu?.buzzers ?? {});
+  const displayEntries = Object.entries(frame?.mcu?.displays ?? {});
+  const injectedFaultEntries = Object.entries(frame?.injectedFaults ?? state.injectedFaults ?? {});
+
+  const effectiveTab: TeleTab = tab === 'motion' && !caps.hasMotionOrRange ? 'power' : tab;
+
+  const footerBits = [
+    `HIL: ${hilStatus}`,
+    `physics ${frame?.engine.stepHz ?? 240} Hz (${(frame?.simFps ?? 0).toFixed(0)} steps/s)`,
+    frame ? `t=${frame.simTime.toFixed(2)}s` : 'idle',
+  ];
+  if (caps.hasUltrasonic && last) footerBits.push(`ultrasonic ${last.ultrasonicM.toFixed(2)} m`);
+  if (caps.hasMotors && last) footerBits.push(`${Math.round(last.wheelRpm)} rpm`);
 
   return (
-    <div className="telemetry-grid sim-telemetry">
-      <section className="tele-card power-card">
-        <div className="tele-card-title">Power Budget · live solver</div>
-        <div className="power-line">
-          Rail {(mainRail ? (frame ? railV : 0) : 0).toFixed(2)} V / {railMax.toFixed(2)} A · Draw:{' '}
-          <b className={railOver || brownout ? 'bad-text' : ''}>
-            {railA.toFixed(2)} A ({Math.round((railA / Math.max(0.01, railMax)) * 100)}% of limit)
-          </b>
-        </div>
-        <div className={`budget-bar ${railOver || brownout ? 'is-over' : 'is-ok'}`}>
-          <span style={{ width: `${Math.max(4, Math.min(100, (railA / Math.max(0.01, railMax)) * 100))}%` }} />
-        </div>
-        <div className="power-sub mono">
-          {batteryLine} · SoC {socPct}% · Brownouts {frame?.controller.brownoutResets ?? 0}
-        </div>
-        <div className="sim-fault-chips">
-          {brownout && <span className="sim-chip is-bad">BROWNOUT {railV.toFixed(2)}V</span>}
-          {stalled.length > 0 && <span className="sim-chip is-warn">STALL {stalled.join(', ')}</span>}
-          {frame?.faults.collision && <span className="sim-chip is-warn">COLLISION</span>}
-          {motorEntries.some(([, m]) => Math.abs(m.currentA) > 0.85 * 0.8) && !stalled.length && <span className="sim-chip is-warn">HIGH CURRENT</span>}
-          {!brownout && !stalled.length && !frame?.faults.collision && <span className="sim-chip is-ok">ALL RAILS OK</span>}
-        </div>
-      </section>
+    <div className="sim-tele-wrap" data-testid="sim-telemetry-panel">
+      <div className="sim-tele-tabs" role="tablist" aria-label="Telemetry views">
+        <button type="button" role="tab" aria-selected={effectiveTab === 'power'} className={effectiveTab === 'power' ? 'is-active' : ''} onClick={() => setTab('power')}>
+          Power &amp; Rails
+        </button>
+        <button type="button" role="tab" aria-selected={effectiveTab === 'pins'} className={effectiveTab === 'pins' ? 'is-active' : ''} onClick={() => setTab('pins')}>
+          Pins &amp; Logic
+        </button>
+        {caps.hasMotionOrRange && (
+          <button type="button" role="tab" aria-selected={effectiveTab === 'motion'} className={effectiveTab === 'motion' ? 'is-active' : ''} onClick={() => setTab('motion')}>
+            Motion &amp; Sensors
+          </button>
+        )}
+        <button type="button" role="tab" aria-selected={effectiveTab === 'serial'} className={effectiveTab === 'serial' ? 'is-active' : ''} onClick={() => setTab('serial')}>
+          Serial / UART
+        </button>
 
-      <section className="tele-card scope-card">
-        <div className="tele-card-head">
-          <span className="tele-card-title">Logic Rail ({brownoutV.toFixed(1)}V brownout)</span>
-          <span className={`scope-status ${brownout ? 'is-bad' : railV < 4.7 ? 'is-warn' : 'is-ok'}`}>
-            {brownout ? `sag ${railV.toFixed(2)}V` : 'stable'}
-          </span>
-        </div>
-        <Scope points={railPts} color={brownout ? '#FF8A5C' : '#F5C542'} lo={3.4} hi={5.3} marker={brownoutV} tag="V" />
-        <div className="scope-foot mono">
-          min {worstV.toFixed(2)} V · max {maxV.toFixed(2)} V · threshold {brownoutV.toFixed(2)} V
-        </div>
-      </section>
+        <span className="sim-tele-spacer" />
+        <span className="sim-tele-meta mono">{footerBits.join(' · ')}</span>
+        <button type="button" className="mini-btn" onClick={() => engine.stepOnce(4)} disabled={!frame || !engine.state.paused} title="Advance one 60 Hz frame while paused">
+          <Icon name="play" size={11} /> Step
+        </button>
+        <button type="button" className={`mini-btn ${hilConnected ? 'is-on' : ''}`} onClick={onHilConnect} title="Connect a real board over USB WebSerial for HIL telemetry">
+          <Icon name="plug" size={12} /> {hilConnected ? 'HIL on' : 'HIL'}
+        </button>
+      </div>
 
-      <section className="tele-card scope-card">
-        <div className="tele-card-head">
-          <span className="tele-card-title">Battery Current ({peakA.toFixed(2)}A peak)</span>
-          <span className={`scope-status ${railOver || brownout ? 'is-bad' : 'is-ok'}`}>{railOver ? 'over limit' : 'in range'}</span>
-        </div>
-        <Scope points={curPts} color={railOver ? '#FF8A5C' : '#F5C542'} lo={0} hi={Math.max(1.2, peakA * 1.15)} tag="A" />
-        <div className="scope-foot mono">
-          motor {(last?.motorA ?? 0).toFixed(2)}A / {(last?.motorA2 ?? 0).toFixed(2)}A · torque {(last?.torqueNm ?? 0).toFixed(3)} N·m · {last?.speedMps.toFixed(2) ?? '0.00'} m/s
-        </div>
-      </section>
-
-      <section className="tele-card serial-card">
-        <div className="tele-card-head">
-          <span className="tele-card-title">Serial Monitor · MCU UART</span>
-          <span className="serial-actions">
-            <button type="button" className="mini-btn" onClick={() => engine.stepOnce(4)} disabled={!frame || !engine.state.paused} title="Advance one 60 Hz frame while paused">
-              <Icon name="play" size={11} /> Step
-            </button>
-            <button type="button" className={`mini-btn ${hilConnected ? 'is-on' : ''}`} onClick={onHilConnect} title="Connect a real board over USB WebSerial for HIL telemetry">
-              <Icon name="plug" size={12} /> {hilConnected ? 'HIL on' : 'HIL'}
-            </button>
-          </span>
-        </div>
-        <div className="serial-well" ref={serialRef}>
-          {serialLines.length === 0 && <div className="serial-line dim">[sandbox] waiting for serial output from {frame?.controller.firmwareLoaded ? 'firmware' : 'the controller'}…</div>}
-          {serialLines.map((l, i) => (
-            <div key={`${i}-${l.t}`} className={`serial-line ${l.tone ? `is-${l.tone}` : ''}`}>
-              <span className="serial-time">[{l.t.toFixed(2)}s]</span> {l.text}
+      {effectiveTab === 'power' && (
+        <div className="telemetry-grid sim-telemetry sim-tele-power">
+          <section className="tele-card power-card">
+            <div className="tele-card-title">Power Budget · live solver</div>
+            <div className="power-line">
+              Rail {(mainRail ? (frame ? railV : 0) : 0).toFixed(2)} V / {railMax.toFixed(2)} A · Draw:{' '}
+              <b className={railOver || brownout ? 'bad-text' : ''}>
+                {railA.toFixed(2)} A ({Math.round((railA / Math.max(0.01, railMax)) * 100)}% of limit)
+              </b>
             </div>
-          ))}
+            <div className={`budget-bar ${railOver || brownout ? 'is-over' : 'is-ok'}`}>
+              <span style={{ width: `${Math.max(4, Math.min(100, (railA / Math.max(0.01, railMax)) * 100))}%` }} />
+            </div>
+            <div className="power-sub mono">
+              {batteryLine} · Brownouts {frame?.controller.brownoutResets ?? 0}
+            </div>
+            <div className="sim-fault-chips">
+              {brownout && <span className="sim-chip is-bad">BROWNOUT {railV.toFixed(2)}V</span>}
+              {stalled.length > 0 && <span className="sim-chip is-warn">STALL {stalled.join(', ')}</span>}
+              {injectedFaultEntries.length > 0 && <span className="sim-chip is-bad">{injectedFaultEntries.length} INJECTED FAULT{injectedFaultEntries.length === 1 ? '' : 'S'}</span>}
+              {frame?.faults.collision && <span className="sim-chip is-warn">COLLISION</span>}
+              {!brownout && !stalled.length && injectedFaultEntries.length === 0 && !frame?.faults.collision && (
+                <span className="sim-chip is-ok">ALL RAILS OK</span>
+              )}
+            </div>
+          </section>
+
+          <section className="tele-card scope-card">
+            <div className="tele-card-head">
+              <span className="tele-card-title">Logic Rail ({brownoutV.toFixed(1)}V brownout)</span>
+              <span className={`scope-status ${brownout ? 'is-bad' : railV < 4.7 ? 'is-warn' : 'is-ok'}`}>
+                {brownout ? `sag ${railV.toFixed(2)}V` : 'stable'}
+              </span>
+            </div>
+            <Scope points={railPts} color={brownout ? '#FF8A5C' : '#F5C542'} lo={3.4} hi={5.3} marker={brownoutV} tag="V" />
+            <div className="scope-foot mono">
+              min {worstV.toFixed(2)} V · max {maxV.toFixed(2)} V · threshold {brownoutV.toFixed(2)} V
+            </div>
+          </section>
+
+          <section className="tele-card scope-card">
+            <div className="tele-card-head">
+              <span className="tele-card-title">{hasRealBattery ? 'Battery' : 'Rail'} Current ({peakA.toFixed(2)}A peak)</span>
+              <span className={`scope-status ${railOver || brownout ? 'is-bad' : 'is-ok'}`}>{railOver ? 'over limit' : 'in range'}</span>
+            </div>
+            <Scope points={curPts} color={railOver ? '#FF8A5C' : '#F5C542'} lo={0} hi={Math.max(0.5, peakA * 1.15)} tag="A" />
+            <div className="scope-foot mono">
+              {caps.hasMotors
+                ? `motor ${(last?.motorA ?? 0).toFixed(2)}A / ${(last?.motorA2 ?? 0).toFixed(2)}A · ${(last?.torqueNm ?? 0).toFixed(3)} N·m`
+                : `active draw ${(railA * 1000).toFixed(0)} mA · ${(railA * railV * 1000).toFixed(0)} mW`}
+            </div>
+          </section>
+
+          <section className="tele-card sim-multimeter-card">
+            <div className="tele-card-title">Per-Device Current Multimeter</div>
+            <div className="sim-multimeter-list mono">
+              {deviceCurrentEntries.length === 0 ? (
+                <div className="serial-line dim">Total rail: {(railA * 1000).toFixed(1)} mA (no per-part breakdown reported yet)</div>
+              ) : (
+                deviceCurrentEntries.slice(0, 6).map(([cid, ma]) => (
+                  <button
+                    key={cid}
+                    type="button"
+                    className="sim-mm-row"
+                    onClick={() => onSelectComponent?.(cid)}
+                    title={`Probe ${cid}`}
+                  >
+                    <span className="sim-mm-name">{cid}</span>
+                    <span className="sim-mm-bar"><b style={{ width: `${Math.max(4, Math.min(100, (ma / maxDeviceMa) * 100))}%` }} /></span>
+                    <span className="sim-mm-val">{ma.toFixed(1)} mA</span>
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
         </div>
-        <div className="serial-hil mono">
-          HIL: {hilStatus} · physics {frame?.engine.stepHz ?? 240} Hz ({(frame?.simFps ?? 0).toFixed(0)} steps/s) · {frame ? `t=${frame.simTime.toFixed(2)}s` : 'idle'}
-          {last ? ` · ultrasonic ${last.ultrasonicM.toFixed(2)} m · ${Math.round(last.wheelRpm)} rpm` : ''}
+      )}
+
+      {effectiveTab === 'pins' && (
+        <div className="sim-tele-pins-grid">
+          <section className="tele-card">
+            <div className="tele-card-title">Actuators &amp; Indicators</div>
+            <div className="sim-logic-row">
+              {rgbIds.map((cid) => {
+                const rgb = extractRgbFromPins(frame, doc, cid) ?? { r: 0, g: 0, b: 0 };
+                const active = rgb.r + rgb.g + rgb.b > 0.08;
+                return (
+                  <button key={cid} type="button" className="sim-logic-chip" onClick={() => onSelectComponent?.(cid)}>
+                    <span className="sim-logic-swatch" style={{ background: active ? formatRgbCss(rgb) : '#2a2a2a', boxShadow: active ? `0 0 8px ${formatRgbCss(rgb)}` : 'none' }} />
+                    <span className="mono">{cid}</span>
+                    <em className="mono">R{Math.round(rgb.r * 100)} G{Math.round(rgb.g * 100)} B{Math.round(rgb.b * 100)}</em>
+                  </button>
+                );
+              })}
+              {ledEntries.map(([cid, duty]) => (
+                <button key={cid} type="button" className="sim-logic-chip" onClick={() => onSelectComponent?.(cid)}>
+                  <span className={`sim-logic-dot ${duty > 0.05 ? 'is-on' : ''}`} />
+                  <span className="mono">{cid}</span>
+                  <em className="mono">{Math.round(duty * 100)}%</em>
+                </button>
+              ))}
+              {relayEntries.map(([cid, r]) => (
+                <button key={cid} type="button" className="sim-logic-chip" onClick={() => onSelectComponent?.(cid)}>
+                  <span className={`sim-logic-dot ${r.on ? 'is-on' : ''}`} />
+                  <span className="mono">{cid}</span>
+                  <em className="mono">{r.on ? 'ON' : 'OFF'}</em>
+                </button>
+              ))}
+              {buzzerEntries.map(([cid, b]) => (
+                <button key={cid} type="button" className="sim-logic-chip" onClick={() => onSelectComponent?.(cid)}>
+                  <span className={`sim-logic-dot ${b.on ? 'is-warn' : ''}`} />
+                  <span className="mono">{cid}</span>
+                  <em className="mono">{b.on ? `${Math.round(b.freqHz)}Hz` : 'OFF'}</em>
+                </button>
+              ))}
+              {rgbIds.length === 0 && ledEntries.length === 0 && relayEntries.length === 0 && buzzerEntries.length === 0 && (
+                <div className="serial-line dim">No LEDs, RGB lamps, relays, or buzzers active yet.</div>
+              )}
+            </div>
+            {displayEntries.length > 0 && (
+              <div className="sim-display-row">
+                {displayEntries.map(([cid, d]) => (
+                  <pre key={cid} className="sim-display-mini mono">
+                    <b>{cid}</b>{'\n'}{Array.isArray(d?.lines) ? d.lines.join('\n') : Array.isArray(d?.text) ? d.text.join('\n') : String(d?.text ?? '—')}
+                  </pre>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className="tele-card">
+            <div className="tele-card-title">Live MCU Pins ({pinEntries.length})</div>
+            <div className="sim-pin-chips mono">
+              {pinEntries.length === 0 ? (
+                <div className="serial-line dim">Waiting for MCU pin telemetry…</div>
+              ) : (
+                pinEntries.map(([pin, v]) => {
+                  const isHigh = v > 0.5;
+                  const isPwm = v > 0.01 && v < 0.99;
+                  return (
+                    <span key={pin} className={`sim-mcu-pin ${isHigh ? 'is-high' : isPwm ? 'is-pwm' : ''}`}>
+                      <b>{pin}</b> {isPwm ? `${Math.round(v * 100)}%` : isHigh ? 'HI' : 'LO'}
+                    </span>
+                  );
+                })
+              )}
+            </div>
+          </section>
         </div>
-      </section>
+      )}
+
+      {effectiveTab === 'motion' && caps.hasMotionOrRange && (
+        <div className="sim-tele-pins-grid">
+          {motorEntries.length > 0 && (
+            <section className="tele-card">
+              <div className="tele-card-title">Motors ({motorEntries.length})</div>
+              <div className="sim-multimeter-list mono">
+                {motorEntries.map(([cid, m]) => (
+                  <div key={cid} className="sim-mm-row">
+                    <span className="sim-mm-name">{cid}</span>
+                    <span>{Math.round(m.duty * 100)}% · {m.currentA.toFixed(2)}A</span>
+                    <span className={m.stalled ? 'bad-text' : ''}>{m.torqueNm.toFixed(3)} N·m{m.stalled ? ' STALL' : ''}</span>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+          <section className="tele-card">
+            <div className="tele-card-title">Servos &amp; Range / Motion Sensors</div>
+            <div className="sim-multimeter-list mono">
+              {servoEntries.map(([cid, s]) => (
+                <div key={cid} className="sim-mm-row">
+                  <span className="sim-mm-name">{cid}</span>
+                  <span>target {Math.round(s.targetDeg)}°</span>
+                  <span>actual {Math.round(s.actualDeg)}°</span>
+                </div>
+              ))}
+              {caps.hasUltrasonic && last && (
+                <div className="sim-mm-row">
+                  <span className="sim-mm-name">ultrasonic</span>
+                  <span>{last.ultrasonicM.toFixed(2)} m</span>
+                  <span>{last.speedMps.toFixed(2)} m/s</span>
+                </div>
+              )}
+              {caps.hasMotors && last && (
+                <div className="sim-mm-row">
+                  <span className="sim-mm-name">chassis</span>
+                  <span>{Math.round(last.wheelRpm)} rpm</span>
+                  <span>{last.speedMps.toFixed(2)} m/s</span>
+                </div>
+              )}
+              {servoEntries.length === 0 && !caps.hasUltrasonic && !caps.hasMotors && (
+                <div className="serial-line dim">Range / IMU readings appear once physics ticks.</div>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {effectiveTab === 'serial' && (
+        <section className="tele-card serial-card sim-serial-full">
+          <div className="tele-card-head">
+            <span className="tele-card-title">Serial Monitor · MCU UART</span>
+            <input
+              type="text"
+              className="sim-serial-filter mono"
+              placeholder="Filter output…"
+              value={serialFilter}
+              onChange={(e) => setSerialFilter(e.target.value)}
+              aria-label="Filter serial output"
+            />
+          </div>
+          <div className="serial-well sim-serial-tall" ref={serialRef}>
+            {serialLines.length === 0 && (
+              <div className="serial-line dim">
+                [sandbox] waiting for serial output from {frame?.controller.firmwareLoaded ? 'firmware' : 'the controller'}…
+              </div>
+            )}
+            {serialLines.map((l, i) => (
+              <div key={`${i}-${l.t}`} className={`serial-line ${l.tone ? `is-${l.tone}` : ''}`}>
+                <span className="serial-time">[{l.t.toFixed(2)}s]</span> {l.text}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

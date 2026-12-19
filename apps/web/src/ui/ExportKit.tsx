@@ -33,10 +33,12 @@ export interface PolicyKitInfo {
 
 export interface CadItemState {
   kind: CadKind;
+  /** Stable identity for multiple custom models (defaults to kind). */
+  id?: string;
   status: 'idle' | 'busy' | 'done' | 'error';
   res?: CadResponse;
   error?: string;
-  options?: Record<string, number | string>;
+  options?: Record<string, any>;
   hidden?: boolean;
 }
 
@@ -49,8 +51,27 @@ const CAD_FILE_NAMES: Record<string, string> = {
   'bracket-ultrasonic': 'hc_sr04_bracket',
 };
 
-export function cadFileName(kind: string): string {
+export function cadFileName(kind: string, customName?: string): string {
+  if (kind === 'custom') {
+    const name = slug(customName ?? 'model');
+    return `custom_${name}`;
+  }
   return CAD_FILE_NAMES[kind] ?? kind.replace(/[^a-z0-9]+/gi, '_');
+}
+
+export function cadItemKey(item: { kind: string; id?: string; options?: Record<string, any> }): string {
+  if (item.id) return item.id;
+  if (item.kind === 'custom') {
+    return `custom:${String(item.options?.name ?? item.options?.custom?.name ?? 'custom')}`;
+  }
+  return item.kind;
+}
+
+export function cadItemLabel(item: { kind: string; options?: Record<string, any> }): string {
+  if (item.kind === 'custom') {
+    return `Custom: ${String(item.options?.name ?? item.options?.custom?.name ?? 'custom')}`;
+  }
+  return item.kind;
 }
 
 const TABS: Array<{ id: ExportTab; label: string; short: string; icon: IconName }> = [
@@ -234,16 +255,19 @@ export function ExportKit({
 
   // ── STL card ───────────────────────────────────────────────────────────────
   const renderStlCard = (item: CadItemState, compact: boolean) => {
-    const title = `${slugName}_${cadFileName(item.kind)}.stl`;
+    const itemKey = cadItemKey(item);
+    const customName = item.kind === 'custom' ? String(item.options?.name ?? item.options?.custom?.name ?? 'custom') : undefined;
+    const fileStem = cadFileName(item.kind, customName);
+    const title = `${slugName}_${fileStem}.stl`;
     const artKind = item.kind === 'enclosure' ? 'enclosure' : 'plate';
     const dfm = item.res?.dfm;
     const grams = filamentGrams(item.res);
     const mins = printMinutes(grams);
     const dims = dfm ? dfm.bboxMm.map((n) => Math.round(n)).join(' × ') + ' mm' : '—';
     const toleranceOk = !!dfm && dfm.watertight && dfm.isVolume;
-    const expanded = !!meshView[item.kind];
+    const expanded = !!meshView[itemKey];
     return (
-      <div key={item.kind} className={`stl-card ${compact ? 'is-compact' : ''}`}>
+      <div key={itemKey} className={`stl-card ${compact ? 'is-compact' : ''}`}>
         <div className={`stl-art ${expanded ? 'is-expanded' : ''}`}>
           <TemplateArt kind={artKind} size={compact ? 140 : expanded ? 260 : 200} />
           {item.status === 'busy' && (
@@ -254,6 +278,7 @@ export function ExportKit({
           )}
         </div>
         <div className="stl-card-body">
+          {item.kind === 'custom' && <div className="stl-meta mono" data-cad-label="custom">{cadItemLabel(item)}</div>}
           <div className="stl-name mono">{title}</div>
           {item.status === 'error' ? (
             <div className="stl-error">
@@ -298,12 +323,12 @@ export function ExportKit({
                   className="btn btn-outline btn-sm"
                   disabled={item.status !== 'done' || !item.res?.threeMfBase64}
                   onClick={() => {
-                    if (item.res?.threeMfBase64) downloadBase64Local(`${slugName}_${cadFileName(item.kind)}.3mf`, item.res.threeMfBase64);
+                    if (item.res?.threeMfBase64) downloadBase64Local(`${slugName}_${fileStem}.3mf`, item.res.threeMfBase64);
                   }}
                 >
                   <Icon name="download" size={13} /> 3MF
                 </button>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => setMeshView((m) => ({ ...m, [item.kind]: !m[item.kind] }))}>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setMeshView((m) => ({ ...m, [itemKey]: !m[itemKey] }))}>
                   <Icon name="cube" size={13} /> {expanded ? 'Hide Mesh' : 'View Mesh'}
                 </button>
               </div>
@@ -311,7 +336,7 @@ export function ExportKit({
                 <button
                   type="button"
                   className="link-btn"
-                  onClick={() => downloadBase64Local(`${slugName}_${item.kind}.step`, item.res!.stepBase64!)}
+                  onClick={() => downloadBase64Local(`${slugName}_${fileStem}.step`, item.res!.stepBase64!)}
                 >
                   Download STEP (CAD)
                 </button>

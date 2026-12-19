@@ -27,6 +27,8 @@ export const arenaObstacleSchema = z.object({
   yaw: z.number().default(0),
   /** Ramp pitch about local Y (radians, positive rises toward local +X). */
   tilt: z.number().default(0),
+  /** Optional roll about local X (radians) for 3D obstacle orientation. */
+  roll: z.number().default(0).optional(),
   friction: z.number().positive().optional(),
   reflectance: z.number().min(0).max(1).optional(),
   color: z.string().optional(),
@@ -48,13 +50,54 @@ export const arenaPatchSchema = z.object({
 });
 export type ArenaPatch = z.infer<typeof arenaPatchSchema>;
 
+export const arenaEnvironmentSchema = z.object({
+  /** Ambient/solar light level 0 (night) .. 1 (bright sunlight). Feeds LDR/light/solar sensors and scene lighting. */
+  light: z.number().min(0).max(1).optional(),
+  /** Ambient temperature in Celsius. Feeds temperature sensors. */
+  temperatureC: z.number().min(-40).max(85).optional(),
+  /** Wind vector & gustiness applied to the robot body in physics and shown as airflow streaks. */
+  wind: z
+    .object({
+      speedMps: z.number().min(0).max(40).default(0),
+      /** Heading in degrees (0 = +X, 90 = +Y). */
+      dirDeg: z.number().min(-360).max(360).default(0),
+      /** 0..1 turbulence/gust amplitude. */
+      gustiness: z.number().min(0).max(1).default(0),
+    })
+    .optional(),
+  /** Water plane, buoyancy/drag, current flow and rain intensity. */
+  water: z
+    .object({
+      enabled: z.boolean().default(false),
+      /** Water surface elevation in meters (world Z). */
+      levelM: z.number().min(0).max(5).default(0.12),
+      /** Rain intensity 0..1 (visual streaks + moisture/water sensor coupling). */
+      rain: z.number().min(0).max(1).default(0),
+      /** Surface current flow velocity in m/s along world X/Y. */
+      flowX: z.number().min(-5).max(5).default(0),
+      flowY: z.number().min(-5).max(5).default(0),
+    })
+    .optional(),
+});
+export type ArenaEnvironment = z.infer<typeof arenaEnvironmentSchema>;
+
 export const arenaSpecSchema = z.object({
   version: z.literal('0.1'),
   gravity: vec3Schema,
   ground: z.object({ friction: z.number().positive(), reflectance: z.number().min(0).max(1), color: z.string() }),
-  spawn: z.object({ x: z.number(), y: z.number(), yaw: z.number() }),
+  /** 3D robot spawn pose: x/y (m), optional elevation z (m above resting height), yaw/pitch/roll (rad). */
+  spawn: z.object({
+    x: z.number(),
+    y: z.number(),
+    yaw: z.number(),
+    z: z.number().min(0).max(10).optional(),
+    pitch: z.number().min(-Math.PI).max(Math.PI).optional(),
+    roll: z.number().min(-Math.PI).max(Math.PI).optional(),
+  }),
   obstacles: z.array(arenaObstacleSchema),
   patches: z.array(arenaPatchSchema),
+  /** Optional physical environment effects (light, water, wind, temperature). */
+  environment: arenaEnvironmentSchema.optional(),
 });
 export type ArenaSpec = z.infer<typeof arenaSpecSchema>;
 
@@ -70,7 +113,7 @@ export const geomDefSchema = z.object({
   massKg: z.number().nonnegative().optional(),
   friction: z.number().positive().optional(),
   priority: z.number().int().optional(),
-  role: z.enum(['chassis', 'component', 'wheel', 'caster', 'servo', 'sensor']),
+  role: z.enum(['chassis', 'chassis_placeholder', 'component', 'wheel', 'caster', 'servo', 'sensor']),
   componentId: z.string().optional(),
   contype: z.number().int().optional(),
   conaffinity: z.number().int().optional(),
@@ -186,7 +229,7 @@ export const placementSchema = z.object({
   quat: quatSchema,
   model: z.string().optional(),
   bboxMm: vec3Schema,
-  role: z.enum(['chassis', 'component', 'wheel', 'caster', 'servo', 'sensor']),
+  role: z.enum(['chassis', 'chassis_placeholder', 'component', 'wheel', 'caster', 'servo', 'sensor']),
 });
 export type Placement = z.infer<typeof placementSchema>;
 
@@ -390,6 +433,7 @@ export const digitalTwinManifestSchema = z.object({
   robot: z.object({
     kind: z.enum(['mobile_rover', 'static_bench']),
     mobile: z.boolean(),
+    hasCustomCad: z.boolean().optional(),
     rootBodyId: z.string(),
     bodies: z.array(bodyDefSchema),
     joints: z.array(jointDefSchema),

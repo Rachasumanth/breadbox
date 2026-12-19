@@ -90,8 +90,8 @@ export async function runAgent(opts: AgentRunOptions): Promise<AgentProposal> {
       /* listener errors must not break the run */
     }
   };
-  const maxTurns = opts.maxTurns ?? 20;
-  const maxTotalTokens = opts.maxTotalTokens ?? 200_000;
+  const maxTurns = opts.maxTurns ?? Number.POSITIVE_INFINITY;
+  const maxTotalTokens = opts.maxTotalTokens ?? Number.POSITIVE_INFINITY;
   const model = opts.modelTier === 'frontier' ? config.modelFrontier : config.model;
 
   const original = structuredClone(opts.doc);

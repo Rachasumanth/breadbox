@@ -67,9 +67,13 @@ function normalize(value: unknown): string {
 }
 
 export interface BudgetLimits {
+  /** Max agent turns per run. `Infinity` (the default) = unlimited. */
   maxTurns: number;
+  /** @deprecated Token budget enforcement was removed. Kept for backwards compatibility; never stops a run. */
   maxTotalTokens: number;
+  /** Cost ceiling in USD. `Infinity` (the default) = unlimited. */
   maxCostUsd: number;
+  /** Per-tool-call timeout in ms. `Infinity` (the default) = no timeout (still abortable). */
   toolTimeoutMs: number;
 }
 
@@ -85,10 +89,12 @@ export class BudgetGuard {
 
   constructor(limits: Partial<BudgetLimits> = {}) {
     this.limits = {
-      maxTurns: limits.maxTurns ?? 20,
-      maxTotalTokens: limits.maxTotalTokens ?? 200_000,
-      maxCostUsd: limits.maxCostUsd ?? 1.0,
-      toolTimeoutMs: limits.toolTimeoutMs ?? 60_000,
+      // Unlimited by default: the agent runs until it finishes, asks a question,
+      // errors out, or the user stops it. Explicit finite values still enforce caps.
+      maxTurns: limits.maxTurns ?? Number.POSITIVE_INFINITY,
+      maxTotalTokens: limits.maxTotalTokens ?? Number.POSITIVE_INFINITY,
+      maxCostUsd: limits.maxCostUsd ?? Number.POSITIVE_INFINITY,
+      toolTimeoutMs: limits.toolTimeoutMs ?? Number.POSITIVE_INFINITY,
     };
     this.state = { turns: 0, usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0, costUsd: 0 }, startedAt: Date.now() };
   }
@@ -106,9 +112,11 @@ export class BudgetGuard {
 
   check(signal?: AbortSignal): { ok: boolean; reason?: 'aborted' | 'max_turns' | 'token_budget' | 'cost_budget'; message?: string } {
     if (signal?.aborted) return { ok: false, reason: 'aborted', message: 'Run cancelled by user.' };
-    if (this.state.turns > this.limits.maxTurns) return { ok: false, reason: 'max_turns', message: `Reached max turns (${this.limits.maxTurns}).` };
-    if (this.state.usage.totalTokens > this.limits.maxTotalTokens) return { ok: false, reason: 'token_budget', message: `Token budget exceeded (${this.state.usage.totalTokens} > ${this.limits.maxTotalTokens}).` };
-    if (this.state.usage.costUsd > this.limits.maxCostUsd) return { ok: false, reason: 'cost_budget', message: `Cost budget exceeded ($${this.state.usage.costUsd.toFixed(4)} > $${this.limits.maxCostUsd}).` };
+    // Explicit finite limits still stop a run; Infinity (the default) never does.
+    if (Number.isFinite(this.limits.maxTurns) && this.state.turns >= this.limits.maxTurns) return { ok: false, reason: 'max_turns', message: `Reached max turns (${this.limits.maxTurns}).` };
+    // Token budget enforcement is intentionally removed: token usage is still tracked via addUsage(),
+    // but nothing token-related may ever stop a run.
+    if (Number.isFinite(this.limits.maxCostUsd) && this.state.usage.costUsd >= this.limits.maxCostUsd) return { ok: false, reason: 'cost_budget', message: `Cost budget exceeded ($${this.state.usage.costUsd.toFixed(4)} >= $${this.limits.maxCostUsd}).` };
     return { ok: true };
   }
 
@@ -122,6 +130,16 @@ export class BudgetGuard {
 
 export async function withTimeout<T>(promise: Promise<T>, ms: number, label: string, signal?: AbortSignal): Promise<T> {
   if (signal?.aborted) throw new Error(`Aborted before ${label}`);
+  // No timeout (Infinity / 0 / NaN): the call runs until it settles or the run is aborted.
+  if (!Number.isFinite(ms) || ms <= 0) {
+    if (!signal) return promise;
+    return Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        signal.addEventListener('abort', () => reject(new Error(`Tool "${label}" aborted`)), { once: true });
+      }),
+    ]);
+  }
   let timer: ReturnType<typeof setTimeout> | undefined;
   let abortHandler: (() => void) | undefined;
   try {

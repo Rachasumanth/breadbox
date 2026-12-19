@@ -64,24 +64,41 @@ describe('AVR compile + simulation (T1)', () => {
       expect(lcd.text[0]).toContain('Smart Plant');
       expect(lcd.text[1]).toContain('Waterer ready');
     }
-    // Wet soil → pump off
-    sim.setAnalogInput('soil', 'AO', 4.0);
+    // Wet soil → AO voltage low → pump off
+    sim.setAnalogInput('soil', 'AO', 1.0);
     sim.clearSerial();
     sim.runMs(800);
     expect(sim.state().serial).toContain('PUMP OFF');
     expect(sim.state().motors['pump'].speed).toBe(0);
-    // Dry soil → pump on
-    sim.setAnalogInput('soil', 'AO', 1.0);
+    // Dry soil → AO voltage high → pump on
+    sim.setAnalogInput('soil', 'AO', 4.0);
     sim.clearSerial();
     sim.runMs(600);
     expect(sim.state().serial).toContain('PUMP ON');
     expect(sim.state().motors['pump'].speed).toBe(1);
     // Manual button while wet → pump on
-    sim.setAnalogInput('soil', 'AO', 4.0);
+    sim.setAnalogInput('soil', 'AO', 1.0);
     sim.clearSerial();
     sim.pressButton('button', true);
     sim.runMs(600);
     expect(sim.state().serial).toContain('PUMP ON');
+  }, 30_000);
+
+  it('plant waterer: normalized environment overrides drive soil moisture with correct polarity', async () => {
+    const { sim } = await boot('plant-waterer');
+    sim.runMs(1200);
+    // 0.9 = wet soil → AO voltage low → pump off
+    sim.setEnvironmentValue('soil', 0.9);
+    sim.clearSerial();
+    sim.runMs(700);
+    expect(sim.state().serial).toContain('PUMP OFF');
+    expect(sim.state().motors['pump'].speed).toBe(0);
+    // 0.1 = dry soil → AO voltage high → pump on
+    sim.setEnvironmentValue('soil', 0.1);
+    sim.clearSerial();
+    sim.runMs(700);
+    expect(sim.state().serial).toContain('PUMP ON');
+    expect(sim.state().motors['pump'].speed).toBe(1);
   }, 30_000);
 
   it('smart dustbin: ultrasonic distance opens the servo lid', async () => {
@@ -124,6 +141,20 @@ describe('AVR compile + simulation (T1)', () => {
     const st = sim.state();
     expect(st.sensors['ultrasonic']?.value).toBe(12);
     expect(st.sensors['ultrasonic']?.unit).toBe('cm');
+  }, 30_000);
+
+  it('resolves VFS include headers from firmware/<board>/include even when boardInstanceId is omitted', async () => {
+    clearCompileCache();
+    const res = await compileFirmware({
+      board: 'arduino-uno-r3',
+      entry: 'sketch.ino',
+      vfs: true,
+      files: {
+        'sketch.ino': '#include "firmware/uno/include/breadbox_pins.h"\nvoid setup() { pinMode(PIN_TEST, OUTPUT); }\nvoid loop() { digitalWrite(PIN_TEST, HIGH); }\n',
+        'firmware/uno/include/breadbox_pins.h': '#pragma once\n#define PIN_TEST 13\n',
+      },
+    });
+    expect(res.success, res.diagnostics.map((d) => d.message).join('\n')).toBe(true);
   }, 30_000);
 
   it('reports compile errors with structured diagnostics', async () => {

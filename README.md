@@ -38,6 +38,12 @@ npm run dev:web             # Vite on :5173 (proxies API routes to :4311)
 | `FIREWORKS_BASE_URL` | `https://api.fireworks.ai/inference/v1` |
 | `FIREWORKS_MODEL` | Default model, e.g. `accounts/fireworks/models/deepseek-v4p1-flash-1214` |
 | `FIREWORKS_MODEL_FRONTIER` | Escalation model (`auto`) |
+| `ARENA_API_KEY` / `ARENA_API_KEYS` | Arena AI fallback key(s) for the agent backend (`https://api.arena.ai/v1`, OpenAI-compatible). Auto chain: Fireworks → Arena (per key, in order) → local deterministic |
+| `ARENA_API_KEY_2..5` | Additional Arena keys, tried in order |
+| `ARENA_BASE_URL` | `https://api.arena.ai/v1` |
+| `ARENA_MODEL` | Arena model, e.g. `deepseek-v4p1-flash-1214` |
+| `AGENT_PROVIDER` | Pin the agent backend provider: `auto` \| `fireworks` \| `arena` \| `local` (default `auto`) |
+| `TAVILY_API_KEY` / `BRAVE_API_KEY` / `SERPER_API_KEY` | Optional web-search API keys for the agent's `research_web` tool (used first, in that order; without keys it falls back to DuckDuckGo/Bing/Wikipedia) |
 | `API_PORT` | API port (default `4311`) |
 | `RL_ENGINE_URL` | Detached RL engine URL proxied by the API at `/api/rl/*` (default `http://127.0.0.1:8000`) |
 

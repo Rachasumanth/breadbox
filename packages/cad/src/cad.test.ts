@@ -33,12 +33,19 @@ describe('parametric CAD + DFM (build123d + trimesh)', () => {
     expect(res.dfm!.watertight).toBe(true);
     expect(res.dfm!.isVolume).toBe(true);
     expect(res.dfm!.bodies).toBe(2); // body + lid
-    expect(res.dfm!.minWallMm).toBe(2.4);
+    expect(res.dfm!.multiPart).toBe(true);
+    // Honest STL-measured min wall (screw boss radial wall ~1.87 mm, not echoed input 2.4 mm).
+    expect(res.dfm!.minWallMm).toBeGreaterThanOrEqual(1.6);
+    expect(res.dfm!.minWallMm).toBeLessThanOrEqual(2.4);
     expect(res.dfm!.overhangAreaPct).toBeLessThanOrEqual(5);
+    expect(res.dfm!.floatingShells).toBe(0);
     const extra = res.extra as any;
+    expect(extra.multiPart).toBe(true);
     expect(extra.cutouts.some((c: any) => c.name === 'usb')).toBe(true);
     expect(extra.bossCenters.length).toBe(4);
-    expect(res.diagnostics.filter((d) => d.severity === 'error' || d.severity === 'warning')).toEqual([]);
+    expect(res.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
+    // Lid laid flat beside body gives 137×245 mm footprint, honestly flagged for a 220×220 bed.
+    expect(res.diagnostics.filter((d) => d.code === 'DFM_OVERHANG' || d.code === 'DFM_NOT_ON_BED')).toEqual([]);
   }, 60_000);
 
   it('flags thin walls and tight clearance through DFM diagnostics', () => {

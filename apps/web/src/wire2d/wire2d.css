@@ -85,14 +85,66 @@
   display: flex;
   gap: 10px;
   align-items: center;
-  height: 28px;
+  height: 34px;
   padding: 0 10px;
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 9px;
   font-size: 10.5px;
   color: var(--ink-2);
   box-shadow: 0 2px 8px rgba(26, 26, 26, 0.06);
+  backdrop-filter: blur(6px);
+}
+.w2d-hud-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border);
+}
+.w2d-side-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  background: #efefeb;
+  border: 1px solid #e2e2dc;
+  border-radius: 7px;
+}
+.w2d-side-toggle button {
+  height: 22px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #57534e;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+.w2d-side-toggle button:hover:not(.is-active) {
+  color: #1c1917;
+  background: rgba(255, 255, 255, 0.65);
+}
+.w2d-side-toggle button.is-active {
+  background: #1a1a1a;
+  color: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.w2d-side-toggle button:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: 1px;
+}
+.w2d-hud-side {
+  color: #1a1a1a;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.w2d-part-img {
+  user-select: none;
+  -webkit-user-drag: none;
+  filter: drop-shadow(0 1.5px 2px rgba(15, 23, 42, 0.16));
 }
 .w2d-zoom {
   position: absolute;

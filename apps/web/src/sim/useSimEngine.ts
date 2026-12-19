@@ -36,7 +36,12 @@ export function useSimEngine(opts: { active: boolean; doc: ProjectDoc | null; ca
   const manifest = useMemo<DigitalTwinManifest | null>(() => {
     if (!opts.active || !opts.doc || opts.catalog.length === 0) return null;
     try {
-      return compileDigitalTwin(opts.doc as any, lookup as any);
+      const initialArena = (opts.doc as any)?.build?.arena;
+      return compileDigitalTwin(
+        opts.doc as any,
+        lookup as any,
+        initialArena ? { arena: initialArena } : undefined,
+      );
     } catch {
       return null;
     }

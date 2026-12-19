@@ -177,7 +177,10 @@ def prompt_to_reward(prompt: str, preset: str = "obstacle_avoidance") -> dict[st
         "model": model,
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "temperature": 0.2,
-        "max_tokens": 500,
+        "max_tokens": 900,
+        # The default Fireworks model is a reasoning model; without this it can spend the
+        # whole completion budget on reasoning and return empty/truncated JSON.
+        "reasoning_effort": "none",
         "response_format": {"type": "json_object"},
     }).encode("utf-8")
     req = urllib.request.Request(f"{base_url}/chat/completions", data=body, headers={
@@ -189,12 +192,20 @@ def prompt_to_reward(prompt: str, preset: str = "obstacle_avoidance") -> dict[st
             data = json.loads(resp.read().decode("utf-8"))
     except Exception as e:  # noqa: BLE001
         raise RuntimeError(f"Fireworks reward prompt failed: {e}") from e
-    content = data["choices"][0]["message"]["content"]
-    # tolerate markdown fences
+    content = data["choices"][0]["message"].get("content") or ""
+    # Tolerate markdown fences / leading prose and extract the JSON object.
     text = content.strip()
     if text.startswith("```"):
-        text = text.strip("`")
-        text = text[text.find("{"):]
+        text = text.strip("`").strip()
+        if text.lower().startswith("json"):
+            text = text[4:].strip()
+    if not text.startswith("{"):
+        start = text.find("{")
+        end = text.rfind("}")
+        if start >= 0 and end > start:
+            text = text[start : end + 1]
+    if not text:
+        raise RuntimeError("Fireworks reward prompt returned empty content")
     parsed = json.loads(text)
     weights = base["weights"].copy()
     for k, v in (parsed.get("weights") or {}).items():

@@ -230,6 +230,15 @@ class TrainingCallback:
                     tmp = self.store.rollout_path(self.job_id).with_suffix(".tmp")
                     tmp.write_text(json.dumps(rollout), encoding="utf-8")
                     os.replace(tmp, self.store.rollout_path(self.job_id))
+                    # Surface the deterministic evaluation rollout in the job summary so
+                    # clients/agents that only read job status see real reward/success.
+                    self.store.update_job(
+                        self.job_id,
+                        latest_reward=float(rollout["meta"]["reward"]),
+                        success_rate=1.0 if rollout["meta"]["success"] else 0.0,
+                        collision_rate=1.0 if int(rollout["meta"].get("collision_count", 0)) > 0 else 0.0,
+                        brownout_rate=1.0 if int(rollout["meta"].get("brownout_count", 0)) > 0 else 0.0,
+                    )
                     self.store.add_log(self.job_id, f"eval @ {step}: reward {rollout['meta']['reward']} success={rollout['meta']['success']} x={rollout['meta']['x']} goal_dist={rollout['meta']['goal_dist']}")
                 except Exception as e:  # noqa: BLE001
                     self.store.add_log(self.job_id, f"eval failed at {step}: {e}")

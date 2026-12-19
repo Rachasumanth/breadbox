@@ -38,7 +38,7 @@ async function openAgent(page: Page) {
 }
 
 async function sendAgent(page: Page, text: string) {
-  await page.locator('input[aria-label="Message Breadbox Agent"]').fill(text);
+  await page.locator('[aria-label="Message Breadbox Agent"]').fill(text);
   await page.locator('[data-testid="agent-send-btn"]').click();
 }
 
@@ -124,7 +124,7 @@ test.describe('QA — AI Agent personas, safety gates, interruption and stress',
     // Steer while active
     await sendAgent(page, 'Fix the brownout and motor stall with a simulation rollout');
     await page.locator('[data-testid="agent-stop-btn"]').waitFor({ timeout: 10_000 });
-    const input = page.locator('input[aria-label="Message Breadbox Agent"]');
+    const input = page.locator('[aria-label="Message Breadbox Agent"]');
     await input.fill('Keep the 5V logic rail stable for sensors');
     await page.locator('[data-testid="agent-send-btn"]').click();
     await expect(page.locator('.agent-panel')).toContainText('Steer: Keep the 5V logic rail stable', { timeout: 15_000 });
@@ -265,7 +265,7 @@ test.describe('QA — cross-mode state integrity, rapid fuzz & malformed input',
     await page.locator('.ide-side-tab', { hasText: /AI Agent/i }).first().click();
     await page.locator('[data-testid="agent-panel"]').waitFor({ timeout: 10_000 });
     await page.locator('select[aria-label="Agent engine"]').selectOption('local');
-    await page.locator('input[aria-label="Message Breadbox Agent"]').fill('<script>window.__xss=2</script> hello');
+    await page.locator('[aria-label="Message Breadbox Agent"]').fill('<script>window.__xss=2</script> hello');
     await page.locator('[data-testid="agent-send-btn"]').click();
     await page.waitForTimeout(1200);
     expect(await page.evaluate(() => (window as any).__xss)).toBeUndefined();

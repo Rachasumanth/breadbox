@@ -405,7 +405,7 @@ export const EXTRA_PARTS: ComponentPackage[] = [
   part({
     id: 'ws2812b-led-strip', name: "WS2812B Addressable RGB Strip", category: 'display', bbox: [100.0, 12.0, 5.4], color: '#17191D', price: 249,
     summary: "8 individually addressable RGB LEDs (WS2812B, 5 V) on a flexible strip with a single-wire data input. Used for status bars and ambient IoT feedback.",
-    behavior: 'display_generic', params: {"displayType": "strip", "pixels": 8, "currentMa": 480},
+    behavior: 'ws2812b', params: {"displayType": "strip", "pixels": 8, "currentMa": 480},
     pins: { layout: 'edge', specs: [P('5V', 'power', 'power', { v: 5, rail: '5V' }), P('DIN', 'gpio', 'in', { v: 5 }), P('GND', 'ground', 'power', { v: 0 })] },
     typicalMa: 480,
     mistakes: ["Driving from a GPIO pin (needs 5 V and up to ~480 mA)", "No 330-470 Ohm series resistor on DIN", "No 470-1000 uF bulk capacitor across 5 V/GND"],
@@ -413,7 +413,7 @@ export const EXTRA_PARTS: ComponentPackage[] = [
   part({
     id: 'rgb-led-module', name: "RGB LED Module", category: 'display', bbox: [15.0, 15.0, 8.0], color: '#17191D', price: 39,
     summary: "Common-cathode RGB LED breakout with current-limiting resistors. Three PWM inputs (R, G, B) mix any colour.",
-    behavior: 'display_generic', params: {"displayType": "rgb", "currentMa": 60},
+    behavior: 'display_generic', params: {"displayType": "rgb", "currentMa": 60, "commonAnode": false},
     pins: { layout: 'edge', specs: [P('R', 'pwm', 'in', { v: 5 }), P('G', 'pwm', 'in', { v: 5 }), P('B', 'pwm', 'in', { v: 5 }), P('GND', 'ground', 'power', { v: 0 })] },
     typicalMa: 60,
     mistakes: ["Connecting the LED directly to 5 V without resistors", "Assuming common cathode (some modules are common anode)", "Driving all three channels at full current from one pin"],

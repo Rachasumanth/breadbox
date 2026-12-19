@@ -2,12 +2,14 @@
 /**
  * Multiplayer collaboration platform APIs: one-link invites, project members,
  * real-time team chat, explicit commit snapshots with structured diffs and
- * non-destructive rollback. All routes enforce verified email + membership roles.
+ * non-destructive rollback. Routes enforce session + membership roles —
+ * anonymous guests joining via a direct invite link are allowed; a verified
+ * email is NOT required here.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import type { ProjectDoc } from '@breadbox/schema';
-import { authUserFromRequest, isVerified, requireVerified } from './auth.js';
+import { authUserFromRequest, requireSession } from './auth.js';
 import {
   acceptProjectInvite,
   addChatMessage,
@@ -263,13 +265,10 @@ function publicCommit(c: any) {
 function checkAccess(req: FastifyRequest, reply: FastifyReply, projectId: string, minRole: 'viewer' | 'editor' | 'owner' = 'viewer'): { user: DbUser; role: 'owner' | 'editor' | 'viewer' } | null {
   const user = authUserFromRequest(req);
   if (!user) {
-    reply.code(401).send({ error: 'Sign in with a verified email to access this project', code: 'AUTH_REQUIRED' });
+    reply.code(401).send({ error: 'A session is required to collaborate on this project', code: 'AUTH_REQUIRED' });
     return null;
   }
-  if (!isVerified(user)) {
-    reply.code(403).send({ error: 'Verify your email to collaborate, chat and commit', code: 'EMAIL_VERIFIED_REQUIRED' });
-    return null;
-  }
+  // Guests are welcome: no verified-email check. Membership + role still apply.
   let role = getMemberRole(projectId, user.id);
   if (!role) {
     const meta = getProjectMeta(projectId);
@@ -316,7 +315,8 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
   });
 
   app.post('/api/invites/:token/accept', async (req, reply) => {
-    const user = requireVerified(req, reply);
+    // Direct-link multiplayer: any session may accept an invite — guests included.
+    const user = requireSession(req, reply);
     if (!user) return;
     const { token } = req.params as { token: string };
     const invite = findInviteByToken(token);

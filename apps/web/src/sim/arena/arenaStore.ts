@@ -114,7 +114,7 @@ export function moveEntity(arena: ArenaSpec, id: string, x: number, y: number, o
   return next;
 }
 
-export function updateObstacle(arena: ArenaSpec, id: string, patch: Partial<Pick<ArenaObstacle, 'yaw' | 'tilt' | 'size' | 'position' | 'friction' | 'color' | 'label'>>): ArenaSpec {
+export function updateObstacle(arena: ArenaSpec, id: string, patch: Partial<Pick<ArenaObstacle, 'yaw' | 'tilt' | 'roll' | 'size' | 'position' | 'friction' | 'color' | 'label'>>): ArenaSpec {
   const next = structuredClone(arena);
   const o = next.obstacles.find((it) => it.id === id);
   if (o) Object.assign(o, patch);

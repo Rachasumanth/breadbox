@@ -40,6 +40,7 @@ function geomAttrs(g: GeomDef, includeMass: boolean): string {
   if (g.contype !== undefined) parts.push(`contype="${g.contype}"`);
   if (g.conaffinity !== undefined) parts.push(`conaffinity="${g.conaffinity}"`);
   if (g.group !== undefined) parts.push(`group="${g.group}"`);
+  if (g.role === 'chassis_placeholder') parts.push(`rgba="0 0 0 0"`);
   parts.push(`condim="3"`, `solimp="0.9 0.95 0.001"`, `solref="0.02 1"`);
   return parts.join(' ');
 }

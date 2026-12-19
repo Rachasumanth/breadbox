@@ -1,0 +1,4079 @@
+{
+  "version": 1,
+  "canvasMax": 512,
+  "marginPct": 6,
+  "generation": {
+    "primary": "local agy CLI (Nano Banana / gemini-nano-banana-3), 10 parallel workers across eligible local profiles",
+    "quotaFallback": "Blender 5.2 headless orthographic top/bottom renders of the catalog GLB models (transparent film) for parts whose Nano Banana quota was exhausted",
+    "nanoBananaParts": [
+      "arduino-nano-v3",
+      "arduino-uno-r3",
+      "battery-2s-18650",
+      "battery-4xaa",
+      "dht11",
+      "dht22",
+      "esp32-devkit-v1",
+      "hc-sr04",
+      "ir-line-sensor",
+      "l298n-module",
+      "lcd-16x2-i2c",
+      "ldr-module",
+      "piezo-buzzer",
+      "push-button",
+      "raspberry-pi-pico",
+      "relay-module-5v",
+      "sg90-servo",
+      "soil-moisture-sensor",
+      "ssd1306-oled-i2c",
+      "tb6612fng-module",
+      "tt-gear-motor"
+    ],
+    "blenderParts": [
+      "28byj-48-stepper",
+      "a4988-stepper-driver",
+      "acs712-current",
+      "active-buzzer-5v",
+      "arduino-mega-2560",
+      "arduino-uno-r4-wifi",
+      "battery-9v-pp3",
+      "bh1750-light",
+      "bme280-environmental",
+      "bmp280-barometer",
+      "breadboard-830-points",
+      "breadboard-power-module",
+      "capacitor-100nf-ceramic",
+      "capacitor-470uf",
+      "caster-wheel",
+      "diode-1n4007",
+      "drv8833-motor-driver",
+      "ds18b20-temperature",
+      "esp-01-wifi",
+      "esp32-cam",
+      "esp32-s3-devkitc-1",
+      "esp8266-nodemcu-v3",
+      "fingerprint-r503",
+      "flame-sensor",
+      "hall-sensor-a3144",
+      "hc-05-bluetooth",
+      "hc-sr501-pir",
+      "hx711-load-cell",
+      "ili9341-tft-spi",
+      "ir-obstacle-sensor",
+      "irf520-mosfet-module",
+      "joystick-module",
+      "jumper-wires-dupont",
+      "l9110s-motor-driver",
+      "lcd-20x4-i2c",
+      "led-5mm",
+      "level-shifter-4ch",
+      "lipo-battery-3v7",
+      "lm2596-buck-converter",
+      "lm35-temperature",
+      "lora-sx1278-module",
+      "max7219-led-matrix",
+      "mg996r-servo",
+      "mini-breadboard",
+      "mpu6050-imu",
+      "mq-135-air-quality",
+      "mq-2-gas",
+      "mt3608-boost-converter",
+      "nema17-stepper",
+      "neo-6m-gps",
+      "nrf24l01-module",
+      "pca9685-servo-driver",
+      "potentiometer-10k",
+      "pulse-heart-sensor",
+      "pump-5v-mini",
+      "raspberry-pi-4-model-b",
+      "raspberry-pi-5",
+      "rc522-rfid",
+      "resistor-10k",
+      "resistor-1k",
+      "resistor-220",
+      "rgb-led-module",
+      "robot-chassis-2wd-kit",
+      "rotary-encoder-module",
+      "sim800l-gsm-module",
+      "solar-panel-5v",
+      "solenoid-lock-12v",
+      "sound-sensor-ky038",
+      "tm1637-7seg-display",
+      "tp4056-charger-module",
+      "transistor-bc547",
+      "ttp223-touch",
+      "uln2003-stepper-driver",
+      "usb-power-5v",
+      "usb-ttl-ch340-adapter",
+      "vl53l0x-tof",
+      "water-level-sensor",
+      "wheel-65mm-rubber",
+      "ws2812b-led-strip"
+    ]
+  },
+  "parts": {
+    "arduino-uno-r3": {
+      "name": "Arduino Uno R3",
+      "category": "board",
+      "footprint": {
+        "w": 200,
+        "h": 150
+      },
+      "ports": {
+        "top": [
+          "D0",
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "D10",
+          "D11",
+          "D12",
+          "D13"
+        ],
+        "bottom": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "VIN",
+          "GND1",
+          "GND2",
+          "5V",
+          "3V3"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 384,
+          "bytes": 33808,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 384,
+          "bytes": 43044,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        }
+      }
+    },
+    "arduino-nano-v3": {
+      "name": "Arduino Nano V3",
+      "category": "board",
+      "footprint": {
+        "w": 210,
+        "h": 96
+      },
+      "ports": {
+        "top": [
+          "D0",
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "D10",
+          "D11",
+          "D12",
+          "D13"
+        ],
+        "bottom": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "A7",
+          "5V",
+          "3V3",
+          "VIN",
+          "GND1",
+          "GND2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 234,
+          "bytes": 29108,
+          "sourceWidth": 1257,
+          "sourceHeight": 566
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 234,
+          "bytes": 26016,
+          "sourceWidth": 1344,
+          "sourceHeight": 756
+        }
+      }
+    },
+    "esp32-devkit-v1": {
+      "name": "ESP32 DevKit V1 (30-pin)",
+      "category": "board",
+      "footprint": {
+        "w": 150,
+        "h": 230
+      },
+      "ports": {
+        "left": [
+          "3V3",
+          "GND1",
+          "GPIO15",
+          "GPIO2",
+          "GPIO4",
+          "GPIO16",
+          "GPIO17",
+          "GPIO5",
+          "GPIO18",
+          "GPIO19",
+          "GPIO21",
+          "RX0",
+          "TX0",
+          "GPIO22",
+          "GPIO23"
+        ],
+        "right": [
+          "GND2",
+          "VIN",
+          "GPIO13",
+          "GPIO12",
+          "GPIO14",
+          "GPIO27",
+          "GPIO26",
+          "GPIO25",
+          "GPIO33",
+          "GPIO32",
+          "GPIO35",
+          "GPIO34",
+          "GPIO39",
+          "GPIO36",
+          "GPIO0",
+          "GPIO6",
+          "GPIO7",
+          "GPIO8",
+          "GPIO9",
+          "GPIO10",
+          "GPIO11"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 334,
+          "height": 512,
+          "bytes": 28960,
+          "sourceWidth": 832,
+          "sourceHeight": 1248
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 334,
+          "height": 512,
+          "bytes": 14404,
+          "sourceWidth": 832,
+          "sourceHeight": 1248
+        }
+      }
+    },
+    "raspberry-pi-pico": {
+      "name": "Raspberry Pi Pico (RP2040)",
+      "category": "board",
+      "footprint": {
+        "w": 230,
+        "h": 100
+      },
+      "ports": {
+        "top": [
+          "3V3",
+          "VSYS",
+          "VBUS",
+          "GND1",
+          "GND2",
+          "GND3",
+          "GP0",
+          "GP1",
+          "GP2",
+          "GP3",
+          "GP4",
+          "GP5",
+          "GP6",
+          "GP7",
+          "GP8",
+          "GP9",
+          "GP10",
+          "GP11",
+          "GP12",
+          "GP13"
+        ],
+        "bottom": [
+          "GP14",
+          "GP15",
+          "GP16",
+          "GP17",
+          "GP18",
+          "GP19",
+          "GP20",
+          "GP21",
+          "GP22",
+          "GP26",
+          "GP27",
+          "GP28"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 223,
+          "bytes": 39100,
+          "sourceWidth": 1344,
+          "sourceHeight": 756
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 223,
+          "bytes": 36260,
+          "sourceWidth": 1344,
+          "sourceHeight": 756
+        }
+      }
+    },
+    "sg90-servo": {
+      "name": "SG90 Micro Servo",
+      "category": "actuator",
+      "footprint": {
+        "w": 130,
+        "h": 130
+      },
+      "ports": {
+        "bottom": [
+          "SIG",
+          "VCC",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 512,
+          "bytes": 19542,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 512,
+          "bytes": 26684,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        }
+      }
+    },
+    "tt-gear-motor": {
+      "name": "TT Yellow Gear Motor (with wheel)",
+      "category": "actuator",
+      "footprint": {
+        "w": 200,
+        "h": 110
+      },
+      "ports": {
+        "right": [
+          "M+",
+          "M-"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 282,
+          "bytes": 16682,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 282,
+          "bytes": 18386,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        }
+      }
+    },
+    "l298n-module": {
+      "name": "L298N Motor Driver Module",
+      "category": "driver",
+      "footprint": {
+        "w": 180,
+        "h": 180
+      },
+      "ports": {
+        "top": [
+          "12V",
+          "GND",
+          "5V"
+        ],
+        "left": [
+          "IN1",
+          "IN2",
+          "IN3",
+          "IN4",
+          "ENA",
+          "ENB"
+        ],
+        "right": [
+          "OUT1",
+          "OUT2",
+          "OUT3",
+          "OUT4"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 512,
+          "bytes": 37870,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 512,
+          "bytes": 34448,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        }
+      }
+    },
+    "tb6612fng-module": {
+      "name": "TB6612FNG Motor Driver Module",
+      "category": "driver",
+      "footprint": {
+        "w": 160,
+        "h": 130
+      },
+      "ports": {
+        "left": [
+          "PWMA",
+          "AIN1",
+          "AIN2",
+          "STBY",
+          "BIN1",
+          "BIN2",
+          "PWMB"
+        ],
+        "right": [
+          "GND",
+          "VCC",
+          "VM",
+          "AO1",
+          "AO2",
+          "BO1",
+          "BO2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 416,
+          "bytes": 33462,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 416,
+          "bytes": 20546,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        }
+      }
+    },
+    "relay-module-5v": {
+      "name": "5V Relay Module (1-channel)",
+      "category": "actuator",
+      "footprint": {
+        "w": 170,
+        "h": 100
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "IN",
+          "COM",
+          "NO",
+          "NC"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 301,
+          "bytes": 15156,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 301,
+          "bytes": 15374,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        }
+      }
+    },
+    "piezo-buzzer": {
+      "name": "Piezo Buzzer",
+      "category": "actuator",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 8856,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12060,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        }
+      }
+    },
+    "pump-5v-mini": {
+      "name": "Mini Submersible Pump (5V)",
+      "category": "actuator",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "right": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 6520,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 7778,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "hc-sr04": {
+      "name": "HC-SR04 Ultrasonic Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 190,
+        "h": 100
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "TRIG",
+          "ECHO",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 269,
+          "bytes": 34540,
+          "sourceWidth": 1248,
+          "sourceHeight": 832
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 269,
+          "bytes": 20020,
+          "sourceWidth": 1248,
+          "sourceHeight": 832
+        }
+      }
+    },
+    "ir-line-sensor": {
+      "name": "IR Line Tracking Sensor (TCRT5000)",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "OUT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13176,
+          "sourceWidth": 756,
+          "sourceHeight": 1344
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 8786,
+          "sourceWidth": 832,
+          "sourceHeight": 1248
+        }
+      }
+    },
+    "dht11": {
+      "name": "DHT11 Temperature & Humidity Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "DATA",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 8304,
+          "sourceWidth": 864,
+          "sourceHeight": 1152
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 6888,
+          "sourceWidth": 864,
+          "sourceHeight": 1152
+        }
+      }
+    },
+    "dht22": {
+      "name": "DHT22 / AM2302 Temperature & Humidity Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "DATA",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 8842,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 9318,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        }
+      }
+    },
+    "soil-moisture-sensor": {
+      "name": "Soil Moisture Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 220,
+        "h": 90
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO",
+          "DO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 209,
+          "bytes": 13498,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 209,
+          "bytes": 10148,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        }
+      }
+    },
+    "ldr-module": {
+      "name": "LDR Light Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO",
+          "DO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19700,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 21024,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        }
+      }
+    },
+    "push-button": {
+      "name": "Push Button (tactile)",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "A",
+          "B"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 9198,
+          "sourceWidth": 864,
+          "sourceHeight": 1152
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 8220,
+          "sourceWidth": 864,
+          "sourceHeight": 1152
+        }
+      }
+    },
+    "ssd1306-oled-i2c": {
+      "name": "0.96\" OLED Display (SSD1306, I2C)",
+      "category": "display",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "top": [
+          "GND",
+          "VCC",
+          "SCL",
+          "SDA"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13230,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 22050,
+          "sourceWidth": 1024,
+          "sourceHeight": 1024
+        }
+      }
+    },
+    "lcd-16x2-i2c": {
+      "name": "16\u00d72 LCD with I2C Backpack",
+      "category": "display",
+      "footprint": {
+        "w": 240,
+        "h": 110
+      },
+      "ports": {
+        "top": [
+          "GND",
+          "VCC",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 235,
+          "bytes": 9026,
+          "sourceWidth": 1248,
+          "sourceHeight": 832
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 235,
+          "bytes": 26946,
+          "sourceWidth": 1344,
+          "sourceHeight": 756
+        }
+      }
+    },
+    "led-5mm": {
+      "name": "LED 5mm (Red)",
+      "category": "display",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "A",
+          "K"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 14832,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 10252,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "resistor-220": {
+      "name": "Resistor 220\u03a9 (1/4W)",
+      "category": "passive",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "left": [
+          "1"
+        ],
+        "right": [
+          "2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 6174,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 6002,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "capacitor-470uf": {
+      "name": "Electrolytic Capacitor 470\u00b5F 16V",
+      "category": "passive",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 11876,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 12102,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "battery-9v-pp3": {
+      "name": "9V PP3 Battery + Clip",
+      "category": "power",
+      "footprint": {
+        "w": 150,
+        "h": 84
+      },
+      "ports": {
+        "right": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 287,
+          "bytes": 5944,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 287,
+          "bytes": 3076,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "battery-2s-18650": {
+      "name": "2S 18650 Li-ion Pack (7.4V) with Holder",
+      "category": "power",
+      "footprint": {
+        "w": 200,
+        "h": 106
+      },
+      "ports": {
+        "right": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 271,
+          "bytes": 6154,
+          "sourceWidth": 1344,
+          "sourceHeight": 756
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 271,
+          "bytes": 9958,
+          "sourceWidth": 1344,
+          "sourceHeight": 756
+        }
+      }
+    },
+    "battery-4xaa": {
+      "name": "4\u00d7AA Battery Holder (6V)",
+      "category": "power",
+      "footprint": {
+        "w": 150,
+        "h": 138
+      },
+      "ports": {
+        "right": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 471,
+          "bytes": 9564,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 471,
+          "bytes": 7100,
+          "sourceWidth": 1152,
+          "sourceHeight": 864
+        }
+      }
+    },
+    "usb-power-5v": {
+      "name": "USB 5V Power Source",
+      "category": "power",
+      "footprint": {
+        "w": 120,
+        "h": 120
+      },
+      "ports": {
+        "right": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 512,
+          "bytes": 9300,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 512,
+          "bytes": 4462,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "mini-breadboard": {
+      "name": "Mini Breadboard (400 tie-point)",
+      "category": "mechanical",
+      "footprint": {
+        "w": 200,
+        "h": 134
+      },
+      "ports": {},
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 343,
+          "bytes": 11784,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 343,
+          "bytes": 798,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "caster-wheel": {
+      "name": "Caster Wheel / Ball Caster",
+      "category": "mechanical",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {},
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 4760,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 6486,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "esp8266-nodemcu-v3": {
+      "name": "NodeMCU ESP8266 V3",
+      "category": "board",
+      "footprint": {
+        "w": 150,
+        "h": 230
+      },
+      "ports": {
+        "left": [
+          "GPIO0",
+          "GPIO1",
+          "GPIO2",
+          "GPIO3",
+          "GPIO4",
+          "GPIO5",
+          "GPIO6",
+          "GPIO7",
+          "GPIO8",
+          "GPIO9",
+          "GPIO10"
+        ],
+        "right": [
+          "GPIO11",
+          "GPIO12",
+          "GPIO13",
+          "GPIO14",
+          "GPIO15",
+          "GPIO16",
+          "A0",
+          "3V3",
+          "VIN",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 334,
+          "height": 512,
+          "bytes": 7402,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 334,
+          "height": 512,
+          "bytes": 1696,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "raspberry-pi-5": {
+      "name": "Raspberry Pi 5",
+      "category": "board",
+      "footprint": {
+        "w": 260,
+        "h": 190
+      },
+      "ports": {
+        "top": [
+          "GPIO2",
+          "GPIO3",
+          "GPIO4",
+          "GPIO5",
+          "GPIO6",
+          "GPIO7",
+          "GPIO8",
+          "GPIO9",
+          "GPIO10",
+          "GPIO11",
+          "GPIO12",
+          "GPIO13",
+          "GPIO14",
+          "GPIO15",
+          "GPIO16",
+          "GPIO17",
+          "GPIO18",
+          "GPIO19",
+          "GPIO20",
+          "GPIO21",
+          "GPIO22",
+          "GPIO23",
+          "GPIO24",
+          "GPIO25",
+          "GPIO26",
+          "GPIO27",
+          "5V",
+          "3V3",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 374,
+          "bytes": 10016,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 374,
+          "bytes": 2904,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "arduino-mega-2560": {
+      "name": "Arduino Mega 2560 R3",
+      "category": "board",
+      "footprint": {
+        "w": 280,
+        "h": 170
+      },
+      "ports": {
+        "top": [
+          "D0",
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "D10",
+          "D11",
+          "D12",
+          "D13",
+          "D14",
+          "D15",
+          "D16",
+          "D17",
+          "D18",
+          "D19",
+          "D20",
+          "D21",
+          "D22",
+          "D23",
+          "D24",
+          "D25",
+          "D26",
+          "D27",
+          "D28",
+          "D29",
+          "D30",
+          "D31"
+        ],
+        "bottom": [
+          "D32",
+          "D33",
+          "D34",
+          "D35",
+          "D36",
+          "D37",
+          "D38",
+          "D39",
+          "D40",
+          "D41",
+          "D42",
+          "D43",
+          "D44",
+          "D45",
+          "D46",
+          "D47",
+          "D48",
+          "D49",
+          "D50",
+          "D51",
+          "D52",
+          "D53"
+        ],
+        "left": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "A6",
+          "A7",
+          "A8",
+          "A9",
+          "A10",
+          "A11",
+          "A12",
+          "A13",
+          "A14",
+          "A15"
+        ],
+        "right": [
+          "5V",
+          "3V3",
+          "VIN",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 311,
+          "bytes": 12472,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 311,
+          "bytes": 2130,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "raspberry-pi-4-model-b": {
+      "name": "Raspberry Pi 4 Model B",
+      "category": "board",
+      "footprint": {
+        "w": 260,
+        "h": 190
+      },
+      "ports": {
+        "top": [
+          "GPIO2",
+          "GPIO3",
+          "GPIO4",
+          "GPIO5",
+          "GPIO6",
+          "GPIO7",
+          "GPIO8",
+          "GPIO9",
+          "GPIO10",
+          "GPIO11",
+          "GPIO12",
+          "GPIO13",
+          "GPIO14",
+          "GPIO15",
+          "GPIO16",
+          "GPIO17",
+          "GPIO18",
+          "GPIO19",
+          "GPIO20",
+          "GPIO21",
+          "GPIO22",
+          "GPIO23",
+          "GPIO24",
+          "GPIO25",
+          "GPIO26",
+          "GPIO27",
+          "5V",
+          "3V3",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 374,
+          "bytes": 10562,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 374,
+          "bytes": 2754,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "arduino-uno-r4-wifi": {
+      "name": "Arduino Uno R4 WiFi",
+      "category": "board",
+      "footprint": {
+        "w": 200,
+        "h": 150
+      },
+      "ports": {
+        "top": [
+          "D0",
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8",
+          "D9",
+          "D10",
+          "D11",
+          "D12",
+          "D13"
+        ],
+        "bottom": [
+          "A0",
+          "A1",
+          "A2",
+          "A3",
+          "A4",
+          "A5",
+          "5V",
+          "3V3",
+          "VIN",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 384,
+          "bytes": 15416,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 384,
+          "bytes": 3692,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "esp32-cam": {
+      "name": "ESP32-CAM (OV2640)",
+      "category": "board",
+      "footprint": {
+        "w": 170,
+        "h": 120
+      },
+      "ports": {
+        "left": [
+          "GPIO0",
+          "GPIO1",
+          "GPIO3",
+          "GPIO16",
+          "GPIO2",
+          "GPIO4",
+          "GPIO12",
+          "GPIO13",
+          "GPIO14",
+          "GPIO15"
+        ],
+        "right": [
+          "3V3",
+          "VIN",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 361,
+          "bytes": 11306,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 361,
+          "bytes": 2280,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "esp32-s3-devkitc-1": {
+      "name": "ESP32-S3 DevKitC-1",
+      "category": "board",
+      "footprint": {
+        "w": 140,
+        "h": 230
+      },
+      "ports": {
+        "left": [
+          "GPIO0",
+          "GPIO35",
+          "GPIO36",
+          "GPIO37",
+          "GPIO38",
+          "GPIO39",
+          "GPIO40",
+          "GPIO41",
+          "GPIO42",
+          "GPIO43",
+          "GPIO44",
+          "GPIO45",
+          "GPIO46",
+          "GPIO47",
+          "GPIO48",
+          "GPIO1",
+          "GPIO2",
+          "GPIO3",
+          "GPIO4",
+          "GPIO5",
+          "GPIO6",
+          "GPIO7",
+          "GPIO8"
+        ],
+        "right": [
+          "GPIO9",
+          "GPIO10",
+          "GPIO11",
+          "GPIO12",
+          "GPIO13",
+          "GPIO14",
+          "GPIO15",
+          "GPIO16",
+          "GPIO17",
+          "GPIO18",
+          "GPIO19",
+          "GPIO20",
+          "GPIO21",
+          "3V3",
+          "VIN",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 312,
+          "height": 512,
+          "bytes": 6612,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 312,
+          "height": 512,
+          "bytes": 1872,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "mpu6050-imu": {
+      "name": "MPU6050 6-Axis IMU (GY-521)",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL",
+          "XDA",
+          "XCL",
+          "AD0",
+          "INT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 13364,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2906,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "hc-sr501-pir": {
+      "name": "HC-SR501 PIR Motion Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "OUT",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 12474,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2096,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "bmp280-barometer": {
+      "name": "BMP280 Barometric Pressure Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL",
+          "CS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 14572,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2744,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "bme280-environmental": {
+      "name": "BME280 Temp / Humidity / Pressure",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL",
+          "CS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 15116,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2744,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "rc522-rfid": {
+      "name": "RC522 RFID Reader 13.56 MHz",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 80
+      },
+      "ports": {
+        "bottom": [
+          "3V3",
+          "GND",
+          "SDA",
+          "SCK",
+          "MOSI",
+          "MISO",
+          "IRQ",
+          "RST"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 427,
+          "bytes": 12676,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 427,
+          "bytes": 2698,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "ds18b20-temperature": {
+      "name": "DS18B20 Waterproof Temperature Probe",
+      "category": "sensor",
+      "footprint": {
+        "w": 200,
+        "h": 76
+      },
+      "ports": {
+        "right": [
+          "VCC",
+          "GND",
+          "DQ"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 195,
+          "bytes": 7166,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 195,
+          "bytes": 6734,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "neo-6m-gps": {
+      "name": "NEO-6M GPS Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 10370,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 1870,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "mq-2-gas": {
+      "name": "MQ-2 Gas & Smoke Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 15794,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2518,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "ttp223-touch": {
+      "name": "TTP223 Capacitive Touch Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "OUT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 10152,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2496,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "ir-obstacle-sensor": {
+      "name": "IR Obstacle Avoidance Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "OUT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 15066,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2486,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "flame-sensor": {
+      "name": "Flame Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 13610,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2486,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "sound-sensor-ky038": {
+      "name": "Sound Sensor KY-038",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 14800,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2486,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "rotary-encoder-module": {
+      "name": "KY-040 Rotary Encoder Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "GND",
+          "VCC",
+          "SW",
+          "DT",
+          "CLK"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 13504,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2686,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "joystick-module": {
+      "name": "KY-023 2-Axis Joystick Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 76
+      },
+      "ports": {
+        "bottom": [
+          "GND",
+          "VCC",
+          "VRX",
+          "VRY",
+          "SW"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 405,
+          "bytes": 10412,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 405,
+          "bytes": 2514,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "potentiometer-10k": {
+      "name": "10k Potentiometer with Knob",
+      "category": "passive",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "OUT",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 9940,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 12392,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "bh1750-light": {
+      "name": "BH1750 Digital Light Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL",
+          "ADDR"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 14492,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2744,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "vl53l0x-tof": {
+      "name": "VL53L0X Time-of-Flight Distance Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL",
+          "XSHUT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 17470,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2820,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "hx711-load-cell": {
+      "name": "HX711 + 5kg Load Cell Kit",
+      "category": "sensor",
+      "footprint": {
+        "w": 220,
+        "h": 96
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DT",
+          "SCK"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 223,
+          "bytes": 9322,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 223,
+          "bytes": 3068,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "acs712-current": {
+      "name": "ACS712 20A Current Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "OUT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 16658,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2806,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "water-level-sensor": {
+      "name": "Water Level Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "top": [
+          "VCC",
+          "GND",
+          "S"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 8870,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 1992,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "lm35-temperature": {
+      "name": "LM35 Analog Temperature Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "OUT",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 6902,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 7372,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "mq-135-air-quality": {
+      "name": "MQ-135 Air Quality Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 21700,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2518,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "hall-sensor-a3144": {
+      "name": "A3144 Hall Effect Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "OUT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 13900,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2664,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "pulse-heart-sensor": {
+      "name": "MAX30102 Pulse / Heart-Rate Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL",
+          "INT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 10208,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2080,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "fingerprint-r503": {
+      "name": "R503 Fingerprint Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 160,
+        "h": 110
+      },
+      "ports": {
+        "right": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 352,
+          "bytes": 15586,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 352,
+          "bytes": 3704,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "mg996r-servo": {
+      "name": "MG996R Metal-Gear Servo",
+      "category": "actuator",
+      "footprint": {
+        "w": 150,
+        "h": 150
+      },
+      "ports": {
+        "bottom": [
+          "SIG",
+          "VCC",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 512,
+          "bytes": 14796,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 512,
+          "bytes": 10492,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "ws2812b-led-strip": {
+      "name": "WS2812B Addressable RGB Strip",
+      "category": "display",
+      "footprint": {
+        "w": 260,
+        "h": 50
+      },
+      "ports": {
+        "left": [
+          "5V",
+          "DIN",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 98,
+          "bytes": 3688,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 98,
+          "bytes": 1028,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "rgb-led-module": {
+      "name": "RGB LED Module",
+      "category": "display",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "R",
+          "G",
+          "B",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 6406,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2024,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "active-buzzer-5v": {
+      "name": "5V Active Buzzer",
+      "category": "actuator",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 9644,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 8422,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "28byj-48-stepper": {
+      "name": "28BYJ-48 Geared Stepper Motor",
+      "category": "actuator",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "right": [
+          "C1",
+          "C2",
+          "C3",
+          "C4",
+          "COM"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 15214,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 10770,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "nema17-stepper": {
+      "name": "NEMA 17 Stepper Motor",
+      "category": "actuator",
+      "footprint": {
+        "w": 124,
+        "h": 83
+      },
+      "ports": {
+        "bottom": [
+          "A+",
+          "A-",
+          "B+",
+          "B-"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 343,
+          "bytes": 4726,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 343,
+          "bytes": 2826,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "solenoid-lock-12v": {
+      "name": "12V Solenoid Cabinet Lock",
+      "category": "actuator",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "right": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 8254,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 9102,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "uln2003-stepper-driver": {
+      "name": "ULN2003 Stepper Driver Board",
+      "category": "driver",
+      "footprint": {
+        "w": 140,
+        "h": 92
+      },
+      "ports": {
+        "top": [
+          "VCC",
+          "GND"
+        ],
+        "left": [
+          "IN1",
+          "IN2",
+          "IN3",
+          "IN4"
+        ],
+        "right": [
+          "OUT1",
+          "OUT2",
+          "OUT3",
+          "OUT4"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 336,
+          "bytes": 11562,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 336,
+          "bytes": 2546,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "drv8833-motor-driver": {
+      "name": "DRV8833 Dual Motor Driver",
+      "category": "driver",
+      "footprint": {
+        "w": 140,
+        "h": 92
+      },
+      "ports": {
+        "left": [
+          "VCC",
+          "GND",
+          "AIN1",
+          "AIN2",
+          "BIN1",
+          "BIN2",
+          "STBY"
+        ],
+        "right": [
+          "AOUT1",
+          "AOUT2",
+          "BOUT1",
+          "BOUT2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 336,
+          "bytes": 12076,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 336,
+          "bytes": 2690,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "l9110s-motor-driver": {
+      "name": "L9110S Dual Motor Driver",
+      "category": "driver",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "left": [
+          "VCC",
+          "GND",
+          "IA",
+          "IB"
+        ],
+        "right": [
+          "OA",
+          "OB"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 16002,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2696,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "a4988-stepper-driver": {
+      "name": "A4988 Stepper Driver (StepStick)",
+      "category": "driver",
+      "footprint": {
+        "w": 140,
+        "h": 92
+      },
+      "ports": {
+        "left": [
+          "VDD",
+          "GND",
+          "STEP",
+          "DIR",
+          "EN",
+          "MS1",
+          "MS2",
+          "MS3"
+        ],
+        "right": [
+          "RST",
+          "SLP",
+          "VMOT",
+          "1A",
+          "1B",
+          "2A",
+          "2B"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 336,
+          "bytes": 15198,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 336,
+          "bytes": 2878,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "pca9685-servo-driver": {
+      "name": "PCA9685 16-Channel PWM Driver",
+      "category": "driver",
+      "footprint": {
+        "w": 124,
+        "h": 68
+      },
+      "ports": {
+        "left": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL",
+          "OE",
+          "V+"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 281,
+          "bytes": 10918,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 281,
+          "bytes": 2016,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "irf520-mosfet-module": {
+      "name": "IRF520 MOSFET Switch Module",
+      "category": "driver",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "left": [
+          "IN",
+          "VIN",
+          "GND"
+        ],
+        "right": [
+          "V+",
+          "V-"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 12748,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2514,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "tm1637-7seg-display": {
+      "name": "TM1637 4-Digit 7-Segment Display",
+      "category": "display",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DIO",
+          "CLK"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 11160,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2084,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "max7219-led-matrix": {
+      "name": "MAX7219 8x8 LED Matrix Module",
+      "category": "display",
+      "footprint": {
+        "w": 140,
+        "h": 140
+      },
+      "ports": {
+        "left": [
+          "VCC",
+          "GND",
+          "DIN",
+          "CS",
+          "CLK"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 512,
+          "bytes": 19734,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 512,
+          "bytes": 2732,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "ili9341-tft-spi": {
+      "name": "ILI9341 2.4 inch TFT SPI Display",
+      "category": "display",
+      "footprint": {
+        "w": 190,
+        "h": 140
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "CS",
+          "RST",
+          "DC",
+          "MOSI",
+          "SCK",
+          "LED"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 377,
+          "bytes": 6878,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 377,
+          "bytes": 2508,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "lcd-20x4-i2c": {
+      "name": "20x4 LCD with I2C Backpack",
+      "category": "display",
+      "footprint": {
+        "w": 270,
+        "h": 110
+      },
+      "ports": {
+        "top": [
+          "GND",
+          "VCC",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 209,
+          "bytes": 6848,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 209,
+          "bytes": 1642,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "hc-05-bluetooth": {
+      "name": "HC-05 Bluetooth SPP Module",
+      "category": "connectivity",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TXD",
+          "RXD",
+          "STATE",
+          "KEY"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 11372,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2388,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "sim800l-gsm-module": {
+      "name": "SIM800L GSM/GPRS Module",
+      "category": "connectivity",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TXD",
+          "RXD",
+          "RST",
+          "DTR"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 13158,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2710,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "nrf24l01-module": {
+      "name": "nRF24L01+ 2.4GHz Transceiver",
+      "category": "connectivity",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "CSN",
+          "CE",
+          "SCK",
+          "MOSI",
+          "MISO",
+          "IRQ"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 9714,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2636,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "lora-sx1278-module": {
+      "name": "LoRa SX1278 Ra-02 433MHz",
+      "category": "connectivity",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "3V3",
+          "GND",
+          "NSS",
+          "SCK",
+          "MOSI",
+          "MISO",
+          "DIO0",
+          "RST"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 9072,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2780,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "esp-01-wifi": {
+      "name": "ESP-01 ESP8266 Wi-Fi Module",
+      "category": "connectivity",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX",
+          "CH_PD",
+          "RST",
+          "GPIO0",
+          "GPIO2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 9760,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2030,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "usb-ttl-ch340-adapter": {
+      "name": "USB-to-TTL CH340 Adapter",
+      "category": "connectivity",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "right": [
+          "5V",
+          "3V3",
+          "TXD",
+          "RXD",
+          "GND"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 13004,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 2688,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "tp4056-charger-module": {
+      "name": "TP4056 Li-ion Charger Module",
+      "category": "power",
+      "footprint": {
+        "w": 96,
+        "h": 68
+      },
+      "ports": {
+        "left": [
+          "IN+",
+          "IN-"
+        ],
+        "right": [
+          "B+",
+          "B-",
+          "OUT+",
+          "OUT-"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 16440,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 363,
+          "bytes": 3392,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "lm2596-buck-converter": {
+      "name": "LM2596 Buck Converter",
+      "category": "power",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "left": [
+          "IN+",
+          "IN-"
+        ],
+        "right": [
+          "OUT+",
+          "OUT-"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 14274,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2732,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "mt3608-boost-converter": {
+      "name": "MT3608 Boost Converter",
+      "category": "power",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "left": [
+          "IN+",
+          "IN-"
+        ],
+        "right": [
+          "OUT+",
+          "OUT-"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 18312,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2610,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "lipo-battery-3v7": {
+      "name": "3.7V LiPo Battery 2000mAh",
+      "category": "power",
+      "footprint": {
+        "w": 150,
+        "h": 84
+      },
+      "ports": {
+        "right": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 287,
+          "bytes": 7448,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 287,
+          "bytes": 3566,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "breadboard-power-module": {
+      "name": "Breadboard Power Supply Module",
+      "category": "power",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VIN",
+          "GND",
+          "3V3",
+          "5V"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 11304,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 2402,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "solar-panel-5v": {
+      "name": "5V Solar Panel 1W",
+      "category": "power",
+      "footprint": {
+        "w": 240,
+        "h": 154
+      },
+      "ports": {
+        "right": [
+          "PLUS",
+          "MINUS"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 329,
+          "bytes": 22478,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 329,
+          "bytes": 2598,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "resistor-10k": {
+      "name": "Resistor 10k\u03a9",
+      "category": "passive",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "left": [
+          "1"
+        ],
+        "right": [
+          "2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 5924,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 5868,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "resistor-1k": {
+      "name": "Resistor 1k\u03a9",
+      "category": "passive",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "left": [
+          "1"
+        ],
+        "right": [
+          "2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 6006,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 5940,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "capacitor-100nf-ceramic": {
+      "name": "100nF Ceramic Capacitor",
+      "category": "passive",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "1",
+          "2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 5612,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 6686,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "diode-1n4007": {
+      "name": "1N4007 Rectifier Diode",
+      "category": "passive",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "left": [
+          "A"
+        ],
+        "right": [
+          "K"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 4168,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 4140,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "transistor-bc547": {
+      "name": "BC547 NPN Transistor",
+      "category": "passive",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "C",
+          "B",
+          "E"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 7060,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 322,
+          "bytes": 7688,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "level-shifter-4ch": {
+      "name": "4-Channel Logic Level Shifter",
+      "category": "passive",
+      "footprint": {
+        "w": 160,
+        "h": 100
+      },
+      "ports": {
+        "top": [
+          "GND"
+        ],
+        "left": [
+          "LV",
+          "LV1",
+          "LV2",
+          "LV3",
+          "LV4"
+        ],
+        "right": [
+          "HV",
+          "HV1",
+          "HV2",
+          "HV3",
+          "HV4"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 320,
+          "bytes": 16598,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 320,
+          "bytes": 2862,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "jumper-wires-dupont": {
+      "name": "Dupont Jumper Wire Set",
+      "category": "mechanical",
+      "footprint": {
+        "w": 140,
+        "h": 78
+      },
+      "ports": {},
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 285,
+          "bytes": 33408,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 285,
+          "bytes": 32326,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "breadboard-830-points": {
+      "name": "830-Point Full Breadboard",
+      "category": "mechanical",
+      "footprint": {
+        "w": 320,
+        "h": 120
+      },
+      "ports": {},
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 192,
+          "bytes": 11248,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 192,
+          "bytes": 516,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "robot-chassis-2wd-kit": {
+      "name": "2WD Robot Chassis Kit",
+      "category": "mechanical",
+      "footprint": {
+        "w": 260,
+        "h": 170
+      },
+      "ports": {},
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 335,
+          "bytes": 11092,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 335,
+          "bytes": 11450,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    },
+    "wheel-65mm-rubber": {
+      "name": "65mm Rubber Wheel",
+      "category": "mechanical",
+      "footprint": {
+        "w": 130,
+        "h": 78
+      },
+      "ports": {},
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 307,
+          "bytes": 4202,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "blender-glb-ortho",
+          "width": 512,
+          "height": 307,
+          "bytes": 4140,
+          "sourceWidth": 640,
+          "sourceHeight": 640
+        }
+      }
+    }
+  }
+}

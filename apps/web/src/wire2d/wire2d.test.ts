@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { catalog } from '@breadbox/catalog';
 import type { Part, ProjectDoc } from '../types';
 import { autoArrange2D, compRect, ensureLayouts, resolveOverlaps, type Layout2D } from './layout2d';
-import { computePinAnchors, footprintSize } from './footprints';
+import { computePinAnchors, footprintSize, partPortLayout } from './footprints';
 import { orthogonalPath, routeOrthogonal } from './routing';
 
 const parts = catalog.all() as unknown as Part[];
@@ -40,15 +40,40 @@ describe('2D footprint anchors', () => {
     }
   });
 
+  it('port layouts cover every catalog pin exactly once and match the graphic prompt layout', () => {
+    for (const part of parts) {
+      const ids = part.electrical.pins.map((p) => p.id);
+      const layout = partPortLayout(part.id) as Record<string, string[]> | undefined;
+      expect(layout, `${part.id} has no port layout`).toBeTruthy();
+      const listed = ['top', 'bottom', 'left', 'right'].flatMap((side) => layout?.[side] ?? []);
+      expect(new Set(listed).size, `${part.id} lists a pin twice`).toBe(listed.length);
+      expect([...listed].sort()).toEqual([...ids].sort());
+    }
+  });
+
   it('exposes the reference pin coordinates for core IoT parts', () => {
     const unoAnchors = computePinAnchors(uno);
     expect(unoAnchors['D9'].side).toBe('top');
     expect(unoAnchors['A0'].side).toBe('bottom');
-    expect(unoAnchors['5V'].side).toBe('left');
+    expect(unoAnchors['5V'].side).toBe('bottom');
+    // Digital header order matches the generated top graphic (left → right D0→D13).
+    expect(unoAnchors['D0'].x).toBeLessThan(unoAnchors['D13'].x);
+    expect(unoAnchors['D0'].y).toBeLessThan(0);
     const motorAnchors = computePinAnchors(motor);
     expect(motorAnchors['M+'].side).toBe('right');
     expect(motorAnchors['M-'].side).toBe('right');
     expect(motorAnchors['M+'].y).not.toBe(motorAnchors['M-'].y);
+    // Every pin is placed on a distinct anchor (no two ports collide).
+    for (const part of parts) {
+      const anchors = computePinAnchors(part);
+      const seen = new Map<string, string>();
+      for (const pin of part.electrical.pins) {
+        const a = anchors[pin.id];
+        const key = `${a.x.toFixed(1)}:${a.y.toFixed(1)}`;
+        expect(seen.has(key), `${part.id} pins ${seen.get(key)} and ${pin.id} overlap at ${key}`).toBe(false);
+        seen.set(key, pin.id);
+      }
+    }
   });
 });
 

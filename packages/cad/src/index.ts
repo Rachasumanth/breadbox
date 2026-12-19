@@ -3,8 +3,48 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Diagnostic, ProjectDoc, PartLookup } from '@breadbox/schema';
 import { runManifoldCad, type EngineComponent, type EngineOptions } from './manifoldEngine.js';
+import type { CadPrimitive, CustomCadSpec } from './custom.js';
 
-export type CadKind = 'plate' | 'enclosure' | 'standoffs' | 'bracket-motor' | 'bracket-servo' | 'bracket-ultrasonic';
+export type { CadPrimitive, CustomCadSpec, CadPrimitiveType, CadBooleanOperation } from './custom.js';
+export {
+  analyzeMeshDfm,
+  analyzeStlDfm,
+  analyzeCadSolids,
+  checkComponentAgainstCad,
+  parseBinaryStl,
+  primitiveToSolidBox,
+  DEFAULT_BUILD_VOLUME_MM,
+  DEFAULT_MIN_WALL_MM,
+  DEFAULT_MAX_OVERHANG_DEG,
+  DEFAULT_BED_CONTACT_TOLERANCE_MM,
+  type Vec3,
+  type RawTriangleMesh,
+  type CadShellInfo,
+  type CadOverhangRegion,
+  type CadSolidBox,
+  type CadDfmOptions,
+  type CadDfmMetrics,
+  type CadDfmReport,
+  type ComponentAabbInput,
+  type CadGeometryInput,
+  type CadCollisionFix,
+  type CadCollisionDetail,
+  type ComponentCadCheckOptions,
+  type ComponentCadCheckResult,
+  type CadSolidsAnalysis,
+} from './dfm.js';
+
+export type CadKind = 'plate' | 'enclosure' | 'standoffs' | 'bracket-motor' | 'bracket-servo' | 'bracket-ultrasonic' | 'custom';
+
+export interface CadCutoutOption {
+  name?: string;
+  widthMm?: number;
+  heightMm?: number;
+  depthMm?: number;
+  target?: string;
+  xMm?: number;
+  zMm?: number;
+}
 
 export interface CadOptions {
   thicknessMm?: number;
@@ -17,6 +57,12 @@ export interface CadOptions {
   targetComponentId?: string;
   pillarHeightMm?: number;
   ventCount?: number;
+  cutouts?: CadCutoutOption[];
+  /** Parametric custom model spec (used when kind === 'custom'). */
+  custom?: CustomCadSpec;
+  /** Allow multiple disconnected solid shells (e.g. enclosure + lid, standoffs). */
+  multiPart?: boolean;
+  name?: string;
 }
 
 export interface CadComponentInput {
@@ -58,16 +104,23 @@ export interface CadResult {
     bedSizeMm: [number, number];
     fitsBed: boolean;
     flatBase: boolean;
+    multiPart?: boolean;
   };
   dfm?: {
     watertight: boolean;
     isVolume: boolean;
     bodies: number;
+    shellCount?: number;
+    floatingShells?: number;
     triangles: number;
     volumeMm3: number;
     surfaceAreaMm2: number;
     overhangAreaPct: number;
     minWallMm: number;
+    measuredMinWallMm?: number | null;
+    printReady?: boolean;
+    score?: number;
+    multiPart?: boolean;
     bboxMm: [number, number, number];
     boundaryEdges?: number;
     nonManifoldEdges?: number;
@@ -112,7 +165,10 @@ export function buildCadRequest(doc: ProjectDoc, catalog: PartLookup, kind: CadK
       })),
     });
   }
-  return { kind, components, options };
+  const docCutouts = (doc as any).build?.cadCutouts;
+  const cutouts = options.cutouts ?? (Array.isArray(docCutouts) ? docCutouts : undefined);
+  const mergedOptions: CadOptions = cutouts && cutouts.length > 0 ? { ...options, cutouts } : options;
+  return { kind, components, options: mergedOptions };
 }
 
 export function runCad(request: CadRequest, opts: { python?: string; timeoutMs?: number } = {}): CadResult {
@@ -167,11 +223,16 @@ export function runCad(request: CadRequest, opts: { python?: string; timeoutMs?:
 
 export function generateCad(doc: ProjectDoc, catalog: PartLookup, kind: CadKind, options: CadOptions = {}): CadResult {
   const request = buildCadRequest(doc, catalog, kind, options);
-  if (request.components.length === 0 && !kind.startsWith('bracket-')) {
+  if (kind === 'custom') {
+    const spec = (request.options ?? options).custom;
+    if (!spec || !Array.isArray(spec.primitives) || spec.primitives.length === 0) {
+      return { ok: false, error: 'Custom CAD model needs at least one primitive.', diagnostics: [], kind };
+    }
+  } else if (request.components.length === 0 && !kind.startsWith('bracket-')) {
     return { ok: false, error: 'Add at least one component before generating a part.', diagnostics: [] };
   }
   // Default path: manifold-3d WASM kernel (guaranteed watertight solids, STL + 3MF).
-  const result = runManifoldCad(kind, request.components as EngineComponent[], options as EngineOptions);
+  const result = runManifoldCad(kind, request.components as EngineComponent[], (request.options ?? options) as EngineOptions);
   const diagnostics: Diagnostic[] = result.diagnostics.map((d) => ({
     code: d.code,
     severity: d.severity,

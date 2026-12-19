@@ -3,6 +3,21 @@ import type { ProjectDoc } from './types';
 
 export type AgentMode = 'guide' | 'cobuild' | 'autopilot';
 
+export interface AgentAttachment {
+  kind: 'image' | 'file';
+  name: string;
+  mime: string;
+  dataUrl?: string; // for kind 'image': data:image/...;base64,...
+  text?: string; // for kind 'file': extracted UTF-8 text
+  size?: number; // bytes
+}
+
+/** One message of prior conversation replayed to the agent for multi-turn continuity. */
+export interface AgentHistoryEntry {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface AgentProjectSnapshot {
   doc: ProjectDoc;
   cadSolids?: any[];
@@ -97,6 +112,8 @@ export interface StagedProposal {
   undoCheckpointId?: string;
   authRequired?: boolean;
   clientActions?: Array<{ type: string; params?: Record<string, unknown>; jobId?: string }>;
+  /** Structured clarification pause (stopReason === 'clarification'): question + optional clickable choices. */
+  clarification?: { question: string; choices?: string[] };
   createdAt: string;
 }
 
@@ -106,6 +123,7 @@ export type AgentEvent =
   | { type: 'skill'; skills: string[] }
   | { type: 'plan'; plan: PlanStep[] }
   | { type: 'assistant'; content: string }
+  | { type: 'assistant_delta'; content: string }
   | { type: 'reasoning'; content: string }
   | { type: 'tool_call'; id: string; name: string; args: Record<string, unknown> }
   | { type: 'tool_result'; id: string; name: string; ok: boolean; error?: string; errorCode?: string; summary?: string; durationMs: number; rawResult?: unknown }
@@ -113,10 +131,13 @@ export type AgentEvent =
   | { type: 'diff'; diff: ProjectDiff }
   | { type: 'compacted'; summary: string }
   | { type: 'guard'; kind: 'loop' | 'budget' | 'steer'; message: string }
+  | { type: 'clarification'; question: string; choices?: string[] }
+  | { type: 'screenshot_request'; requestId: string; view: 'design' | 'simulate' | 'wire' | 'auto'; angle?: 'current' | 'iso' | 'top' | 'front' | 'side'; note?: string }
+  | { type: 'shadow'; snapshot: AgentProjectSnapshot }
   | { type: 'proposal'; proposal: StagedProposal }
   | { type: 'done'; sessionId: string; stopReason: string }
   | { type: 'error'; message: string; code?: string }
-  | { type: 'user'; content: string };
+  | { type: 'user'; content: string; attachments?: AgentAttachment[] };
 
 export interface AgentSessionRecord {
   id: string;
@@ -127,4 +148,8 @@ export interface AgentSessionRecord {
   events: AgentEvent[];
   proposal?: StagedProposal | null;
   provider?: string;
+  /** Project id the session was staged against (stale-proposal safety). */
+  docId?: string;
+  /** Live document revision when the run started (stale-proposal safety). */
+  docRev?: number;
 }

@@ -1,8 +1,23 @@
 import type { Part, Pin } from '../types';
+import portLayouts from './partPortLayouts.json';
 
 export interface FootprintSize {
   w: number;
   h: number;
+}
+
+type PortSide = 'top' | 'bottom' | 'left' | 'right';
+type PortLayout = Partial<Record<PortSide, string[]>>;
+const PORT_LAYOUTS = portLayouts as Record<string, PortLayout>;
+
+/** The canonical port-side layout shared by the wiring canvas and the generated graphics. */
+export function partPortLayout(partId: string): PortLayout | undefined {
+  return PORT_LAYOUTS[partId];
+}
+
+/** URL of the generated top/bottom wiring graphic for a catalog part. */
+export function partGraphicUrl(partId: string, side: 'top' | 'bottom'): string {
+  return `/parts/${side}/${partId}.webp`;
 }
 
 export type PinSide = 'top' | 'bottom' | 'left' | 'right';
@@ -21,23 +36,43 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v
 export function footprintSize(part: Part | undefined): FootprintSize {
   const id = part?.id ?? '';
   const custom: Record<string, FootprintSize> = {
-    'arduino-uno-r3': { w: 184, h: 136 },
-    'arduino-uno-r4-wifi': { w: 184, h: 136 },
-    'arduino-nano-v3': { w: 188, h: 92 },
-    'esp32-devkit-v1': { w: 190, h: 156 },
-    'raspberry-pi-pico': { w: 184, h: 120 },
-    'arduino-mega-2560': { w: 220, h: 200 },
-    'l298n-module': { w: 164, h: 152 },
-    'tb6612fng-module': { w: 156, h: 118 },
-    'hc-sr04': { w: 154, h: 96 },
-    'sg90-servo': { w: 116, h: 116 },
-    'mg996r-servo': { w: 130, h: 130 },
-    'tt-gear-motor': { w: 188, h: 116 },
-    'battery-2s-18650': { w: 166, h: 100 },
-    'battery-4xaa': { w: 158, h: 108 },
-    'battery-9v-pp3': { w: 112, h: 84 },
-    'lipo-battery-3v7': { w: 130, h: 80 },
-    'relay-module-5v': { w: 152, h: 96 },
+    'arduino-uno-r3': { w: 200, h: 150 },
+    'arduino-uno-r4-wifi': { w: 200, h: 150 },
+    'arduino-nano-v3': { w: 210, h: 96 },
+    'esp32-devkit-v1': { w: 150, h: 230 },
+    'esp32-s3-devkitc-1': { w: 140, h: 230 },
+    'esp8266-nodemcu-v3': { w: 150, h: 230 },
+    'esp32-cam': { w: 170, h: 120 },
+    'raspberry-pi-pico': { w: 230, h: 100 },
+    'raspberry-pi-5': { w: 260, h: 190 },
+    'raspberry-pi-4-model-b': { w: 260, h: 190 },
+    'arduino-mega-2560': { w: 280, h: 170 },
+    'l298n-module': { w: 180, h: 180 },
+    'tb6612fng-module': { w: 160, h: 130 },
+    'hc-sr04': { w: 190, h: 100 },
+    'sg90-servo': { w: 130, h: 130 },
+    'mg996r-servo': { w: 150, h: 150 },
+    'tt-gear-motor': { w: 200, h: 110 },
+    'relay-module-5v': { w: 170, h: 100 },
+    'battery-2s-18650': { w: 200, h: 106 },
+    'battery-4xaa': { w: 150, h: 138 },
+    'battery-9v-pp3': { w: 150, h: 84 },
+    'lipo-battery-3v7': { w: 150, h: 84 },
+    'usb-power-5v': { w: 120, h: 120 },
+    'lcd-16x2-i2c': { w: 240, h: 110 },
+    'lcd-20x4-i2c': { w: 270, h: 110 },
+    'ili9341-tft-spi': { w: 190, h: 140 },
+    'max7219-led-matrix': { w: 140, h: 140 },
+    'ws2812b-led-strip': { w: 260, h: 50 },
+    'mini-breadboard': { w: 200, h: 134 },
+    'breadboard-830-points': { w: 320, h: 120 },
+    'solar-panel-5v': { w: 240, h: 154 },
+    'robot-chassis-2wd-kit': { w: 260, h: 170 },
+    'level-shifter-4ch': { w: 160, h: 100 },
+    'fingerprint-r503': { w: 160, h: 110 },
+    'ds18b20-temperature': { w: 200, h: 76 },
+    'hx711-load-cell': { w: 220, h: 96 },
+    'soil-moisture-sensor': { w: 220, h: 90 },
   };
   if (custom[id]) return custom[id];
   const bbox = part?.mechanical?.bbox ?? [40, 28, 12];
@@ -88,6 +123,30 @@ export function computePinAnchors(part: Part | undefined): Record<string, PinAnc
   const pins = allPins(part);
   const ids = pins.map((p) => p.id);
   const id = part.id;
+
+  // Canonical per-part port layout. The same side/order map drives the generated
+  // top & bottom graphics, so connection dots sit on the physical connectors.
+  const layout = PORT_LAYOUTS[id];
+  if (layout) {
+    const placed: Record<string, PinAnchor> = {};
+    for (const side of ['top', 'bottom', 'left', 'right'] as PortSide[]) {
+      const wanted = (layout[side] ?? []).filter((pinId) => ids.includes(pinId));
+      if (wanted.length === 0) continue;
+      // Dense headers use nearly the full edge; small headers keep a margin.
+      const t0 = wanted.length > 10 ? 0.04 : 0.14;
+      const t1 = wanted.length > 10 ? 0.96 : 0.86;
+      Object.assign(placed, distribute(wanted, side, w, h, t0, t1));
+    }
+    const missing = ids.filter((pinId) => !placed[pinId]);
+    if (missing.length === 0) return placed;
+    // Defensive fallback for catalog pins added after the layout was authored.
+    const half = Math.ceil(missing.length / 2);
+    return {
+      ...placed,
+      ...distribute(missing.slice(0, half), 'left', w, h, 0.12, 0.88),
+      ...distribute(missing.slice(half), 'right', w, h, 0.12, 0.88),
+    };
+  }
 
   // Custom reference footprints
   if (id === 'l298n-module') {

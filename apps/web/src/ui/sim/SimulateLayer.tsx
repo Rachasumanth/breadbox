@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { ProjectDoc } from '../../types';
+import { useMemo, useState } from 'react';
+import type { Part, ProjectDoc } from '../../types';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
 import type { CameraMode } from '../../sim/render/SimRenderer';
 import { useSimState, useSimTick } from '../../sim/useSimEngine';
@@ -10,6 +10,7 @@ import {
   removeEntity,
   rotateEntity,
   scaleEntity,
+  updateObstacle,
   useArenaUi,
   type ArenaTool,
 } from '../../sim/arena/arenaStore';
@@ -17,12 +18,15 @@ import { defaultArena, type ArenaSpec } from '@breadbox/digital-twin';
 import { Icon } from '../icons';
 import { RLStudio, type RlBackendBadge } from './RLStudio';
 import type { RlStudioController } from './useRlStudio';
+import { DeviceProbePanel } from './DeviceProbePanel';
+import { ScenariosPanel } from './ScenariosPanel';
+import { getSimCapabilities, type SimSubMode } from './simHelpers';
 
-const CAMERA_MODES: Array<{ id: CameraMode; label: string }> = [
+const ALL_CAMERA_MODES: Array<{ id: CameraMode; label: string; mobileOnly?: boolean }> = [
   { id: 'orbit', label: 'Orbit' },
-  { id: 'follow', label: 'Follow' },
+  { id: 'follow', label: 'Follow', mobileOnly: true },
   { id: 'top', label: 'Top-Down' },
-  { id: 'pov', label: 'Sensor POV' },
+  { id: 'pov', label: 'Sensor POV', mobileOnly: true },
 ];
 
 const SPEEDS = [0.25, 1, 2, 4];
@@ -32,57 +36,102 @@ export function SimSubBar({
   subMode,
   onSubMode,
   rlBackend,
+  hasRl,
   cloudSim,
   onCloudSim,
 }: {
   engine: SimEngineClient;
-  subMode: 'sandbox' | 'rl';
-  onSubMode: (m: 'sandbox' | 'rl') => void;
+  subMode: SimSubMode;
+  onSubMode: (m: SimSubMode) => void;
   rlBackend: RlBackendBadge;
+  hasRl: boolean;
   cloudSim?: { status: 'idle' | 'busy' | 'ok' | 'err'; label: string };
   onCloudSim?: () => void;
 }) {
   const state = useSimState(engine);
-  const clientBadge = state.clientBackend === 'webgpu' ? 'Client: WebGPU' : state.clientBackend === 'webgl2' ? 'Client: WebGL2 Fallback' : 'Client: loading…';
+  const [infoOpen, setInfoOpen] = useState(false);
+  const clientBadge = state.clientBackend === 'webgpu' ? 'WebGPU' : state.clientBackend === 'webgl2' ? 'WebGL2' : 'Loading…';
   const sabUnavailable = typeof SharedArrayBuffer === 'undefined';
+
   return (
     <div className="sim-subbar">
       <div className="sim-subswitch" role="tablist" aria-label="Simulation mode">
-        <button type="button" role="tab" aria-selected={subMode === 'sandbox'} className={subMode === 'sandbox' ? 'is-active' : ''} onClick={() => onSubMode('sandbox')}>
-          Sandbox Test
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subMode === 'sandbox'}
+          className={subMode === 'sandbox' ? 'is-active' : ''}
+          onClick={() => onSubMode('sandbox')}
+        >
+          Bench Test
         </button>
-        <button type="button" role="tab" aria-selected={subMode === 'rl'} className={subMode === 'rl' ? 'is-active' : ''} onClick={() => onSubMode('rl')}>
-          RL Studio
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subMode === 'scenarios'}
+          className={subMode === 'scenarios' ? 'is-active' : ''}
+          onClick={() => onSubMode('scenarios')}
+          data-testid="sim-tab-scenarios"
+        >
+          Scenarios
         </button>
-      </div>
-      <div className="sim-badges">
-        <span className={`sim-badge ${state.clientBackend === 'webgpu' ? 'is-gpu' : ''}`} title={state.gpuRaycast || 'Renderer backend'}>
-          <i className="sim-badge-dot" /> {clientBadge}
-        </span>
-        <span className={`sim-badge ${rlBackend.connected ? 'is-gpu' : ''}`} title="Backend VM RL training service">
-          <i className="sim-badge-dot" /> {rlBackend.label}
-        </span>
-        {sabUnavailable && (
-          <span className="sim-badge" data-testid="sim-sab-fallback" title="SharedArrayBuffer unavailable — using single-threaded WASM physics worker">
-            <i className="sim-badge-dot" /> WASM single-thread fallback
-          </span>
-        )}
-        {onCloudSim && (
+        {hasRl && (
           <button
             type="button"
-            className={`sim-badge sim-cloud-btn ${cloudSim?.status === 'ok' ? 'is-gpu' : cloudSim?.status === 'err' ? 'is-warn' : ''}`}
-            onClick={onCloudSim}
-            disabled={cloudSim?.status === 'busy'}
-            data-testid="cloud-sim-btn"
-            title="Offload the deterministic power/ERC rollout to the server when local physics is too heavy"
+            role="tab"
+            aria-selected={subMode === 'rl'}
+            className={subMode === 'rl' ? 'is-active' : ''}
+            onClick={() => onSubMode('rl')}
+            data-testid="sim-tab-rl"
           >
-            <i className="sim-badge-dot" /> {cloudSim?.label ?? 'Cloud Sim offload'}
+            RL Studio
           </button>
         )}
-        {rlBackend.training && (
-          <span className="sim-badge is-training" title="Detached RL training progress (keeps running if you close this tab)">
-            <i className="sim-badge-dot" /> {rlBackend.training}
-          </span>
+      </div>
+
+      <div className="sim-status-pop-wrap">
+        <button
+          type="button"
+          className={`sim-badge sim-status-btn ${cloudSim?.status === 'err' ? 'is-warn' : state.clientBackend === 'webgpu' ? 'is-gpu' : ''}`}
+          onClick={() => setInfoOpen((v) => !v)}
+          data-testid="sim-engine-popover-btn"
+          title="Physics engine & cloud sim options"
+        >
+          <i className="sim-badge-dot" />
+          Engine · {clientBadge}
+          {rlBackend.training ? ` · ${rlBackend.training}` : ''}
+        </button>
+        {infoOpen && (
+          <div className="sim-status-popover" role="dialog" aria-label="Simulation engine status">
+            <div className="sim-pop-row">
+              <span>Renderer</span>
+              <b className="mono">{clientBadge}</b>
+            </div>
+            <div className="sim-pop-row">
+              <span>Physics Worker</span>
+              <b className="mono">{sabUnavailable ? 'WASM 1-thread' : 'WASM SAB'}</b>
+            </div>
+            <div className="sim-pop-row">
+              <span>RL Backend</span>
+              <b className="mono">{rlBackend.connected ? 'Connected' : 'Offline'}</b>
+            </div>
+            {!hasRl && (
+              <div className="sim-pop-note">
+                RL Studio is enabled on mobile robots with driven wheel motors.
+              </div>
+            )}
+            {onCloudSim && (
+              <button
+                type="button"
+                className={`mini-btn sim-pop-cloud ${cloudSim?.status === 'ok' ? 'is-on' : ''}`}
+                onClick={onCloudSim}
+                disabled={cloudSim?.status === 'busy'}
+                data-testid="cloud-sim-btn"
+              >
+                {cloudSim?.label ?? 'Cloud Sim offload'}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -93,22 +142,47 @@ export function SandboxToolbar({
   engine,
   cameraMode,
   onCameraMode,
+  isMobile,
+  hasBattery,
+  hasRangeSensor,
 }: {
   engine: SimEngineClient;
   cameraMode: CameraMode;
   onCameraMode: (m: CameraMode) => void;
+  isMobile: boolean;
+  hasBattery: boolean;
+  hasRangeSensor: boolean;
 }) {
   useSimTick(engine);
   const state = useSimState(engine);
   const frame = engine.latestFrame;
-  const controllerLabel = state.policy.loaded ? `Policy: ${state.policy.name ?? 'ONNX'}` : state.firmware.running ? 'Firmware: AVR' : state.firmware.error ? 'Firmware unavailable' : 'Idle';
+  const controllerLabel = state.policy.loaded
+    ? `Policy: ${state.policy.name ?? 'ONNX'}`
+    : state.firmware.running
+      ? 'Firmware: AVR'
+      : state.firmware.error
+        ? 'Firmware unavailable'
+        : 'Idle';
+  const cameraModes = ALL_CAMERA_MODES.filter((c) => !c.mobileOnly || isMobile || (c.id === 'pov' && hasRangeSensor));
+
   return (
     <div className="sim-toolbar">
       <div className="sim-tool-group">
-        <button type="button" className={`sim-play-btn ${!state.paused ? 'is-running' : ''}`} onClick={() => engine.togglePlay()} title={state.paused ? 'Play' : 'Pause'}>
+        <button
+          type="button"
+          className={`sim-play-btn ${!state.paused ? 'is-running' : ''}`}
+          onClick={() => engine.togglePlay()}
+          title={state.paused ? 'Play' : 'Pause'}
+        >
           <Icon name={state.paused ? 'play' : 'pause'} size={15} />
         </button>
-        <button type="button" className="sim-tool-btn" onClick={() => engine.stepOnce(4)} disabled={!state.paused} title="Step one 60 Hz frame">
+        <button
+          type="button"
+          className="sim-tool-btn"
+          onClick={() => engine.stepOnce(4)}
+          disabled={!state.paused}
+          title="Step one 60 Hz frame"
+        >
           Step
         </button>
         <button type="button" className="sim-tool-btn" onClick={() => engine.reset()} title="Reset simulation">
@@ -120,7 +194,12 @@ export function SandboxToolbar({
       <div className="sim-tool-group">
         <span className="sim-tool-label">Speed</span>
         {SPEEDS.map((s) => (
-          <button key={s} type="button" className={`sim-seg ${state.timeScale === s ? 'is-active' : ''}`} onClick={() => engine.setTimeScale(s)}>
+          <button
+            key={s}
+            type="button"
+            className={`sim-seg ${state.timeScale === s ? 'is-active' : ''}`}
+            onClick={() => engine.setTimeScale(s)}
+          >
             {s}×
           </button>
         ))}
@@ -128,35 +207,48 @@ export function SandboxToolbar({
 
       <div className="sim-tool-group">
         <span className="sim-tool-label">Camera</span>
-        {CAMERA_MODES.map((c) => (
-          <button key={c.id} type="button" className={`sim-seg ${cameraMode === c.id ? 'is-active' : ''}`} onClick={() => onCameraMode(c.id)}>
+        {cameraModes.map((c) => (
+          <button
+            key={c.id}
+            type="button"
+            className={`sim-seg ${cameraMode === c.id ? 'is-active' : ''}`}
+            onClick={() => onCameraMode(c.id)}
+          >
             {c.label}
           </button>
         ))}
       </div>
 
-      <label className="sim-tool-group sim-soc" title="Battery starting state of charge — genuinely drains during runtime">
-        <span className="sim-tool-label">Battery SoC</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={Math.round(state.initialSoc * 100)}
-          style={{ ['--fill' as string]: `${Math.round(state.initialSoc * 100)}%` }}
-          onChange={(e) => engine.setInitialSoc(Number(e.target.value) / 100)}
-          aria-label="Battery starting state of charge"
-        />
-        <b className="mono">{Math.round(state.initialSoc * 100)}%</b>
-      </label>
+      {hasBattery ? (
+        <label className="sim-tool-group sim-soc" title="Battery starting state of charge — genuinely drains during runtime">
+          <span className="sim-tool-label">Battery SoC</span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={Math.round(state.initialSoc * 100)}
+            style={{ ['--fill' as string]: `${Math.round(state.initialSoc * 100)}%` }}
+            onChange={(e) => engine.setInitialSoc(Number(e.target.value) / 100)}
+            aria-label="Battery starting state of charge"
+          />
+          <b className="mono">{Math.round(state.initialSoc * 100)}%</b>
+        </label>
+      ) : (
+        <span className="sim-usb-chip mono" data-testid="sim-usb-power-chip" title="No battery wired — powered by regulated USB 5V">
+          USB 5V · No battery
+        </span>
+      )}
 
-      <button
-        type="button"
-        className={`sim-toggle ${state.randomization ? 'is-on' : ''}`}
-        onClick={() => engine.setRandomization(!state.randomization)}
-        title="Domain Randomization Preview: mass ±10%, floor friction ±25%, motor torque ±15%, sensor noise"
-      >
-        Domain Rand
-      </button>
+      {isMobile && (
+        <button
+          type="button"
+          className={`sim-toggle ${state.randomization ? 'is-on' : ''}`}
+          onClick={() => engine.setRandomization(!state.randomization)}
+          title="Domain Randomization Preview: mass ±10%, floor friction ±25%, motor torque ±15%, sensor noise"
+        >
+          Domain Rand
+        </button>
+      )}
 
       <button
         type="button"
@@ -175,7 +267,15 @@ export function SandboxToolbar({
   );
 }
 
-export function ArenaPanel({ engine }: { engine: SimEngineClient }) {
+export function ArenaPanel({
+  engine,
+  showPose = true,
+  embedded = false,
+}: {
+  engine: SimEngineClient;
+  showPose?: boolean;
+  embedded?: boolean;
+}) {
   const state = useSimState(engine);
   const ui = useArenaUi();
   const arena = state.arena;
@@ -185,8 +285,8 @@ export function ArenaPanel({ engine }: { engine: SimEngineClient }) {
   const toolDef = ARENA_TOOLS.find((t) => t.id === ui.tool);
   const update = (next: ArenaSpec) => engine.setArena(next, { keepState: true });
 
-  return (
-    <aside className="arena-panel" aria-label="Arena environment builder">
+  const body = (
+    <>
       <div className="arena-panel-head">
         <b>Arena Sandbox</b>
         <span className="mono">{arena.obstacles.length} obs · {arena.patches.length} patches</span>
@@ -224,7 +324,9 @@ export function ArenaPanel({ engine }: { engine: SimEngineClient }) {
             <em className="mono">μ {p.friction}</em>
           </button>
         ))}
-        {arena.obstacles.length === 0 && arena.patches.length === 0 && <div className="arena-empty">Empty arena — add a wall, box, ramp or friction patch.</div>}
+        {arena.obstacles.length === 0 && arena.patches.length === 0 && (
+          <div className="arena-empty">Empty arena — add a wall, box, ramp or friction patch.</div>
+        )}
       </div>
 
       {(selectedObstacle || selectedPatch) && (
@@ -247,12 +349,57 @@ export function ArenaPanel({ engine }: { engine: SimEngineClient }) {
             <div className="arena-inspector-grid">
               <span>Position</span>
               <b className="mono">
-                {selectedObstacle.position[0].toFixed(2)}, {selectedObstacle.position[1].toFixed(2)} m
+                {selectedObstacle.position[0].toFixed(2)}, {selectedObstacle.position[1].toFixed(2)}, {selectedObstacle.position[2].toFixed(2)} m
               </b>
               <span>Size</span>
               <b className="mono">{selectedObstacle.size.map((v) => v.toFixed(2)).join(' × ')} m</b>
-              <span>Yaw</span>
-              <b className="mono">{Math.round(((selectedObstacle.yaw ?? 0) * 180) / Math.PI)}°</b>
+              <span>Yaw / Tilt / Roll</span>
+              <b className="mono">
+                {Math.round(((selectedObstacle.yaw ?? 0) * 180) / Math.PI)}° / {Math.round(((selectedObstacle.tilt ?? 0) * 180) / Math.PI)}° / {Math.round(((selectedObstacle.roll ?? 0) * 180) / Math.PI)}°
+              </b>
+            </div>
+          )}
+          {selectedObstacle && (
+            <div className="arena-env-list" style={{ marginTop: 6 }}>
+              <label className="arena-env-row">
+                <span className="arena-env-name">Height Z</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={250}
+                  value={Math.round(selectedObstacle.position[2] * 100)}
+                  aria-label="Obstacle height Z"
+                  onChange={(e) => {
+                    const z = Number(e.target.value) / 100;
+                    update(updateObstacle(arena, selectedObstacle.id, { position: [selectedObstacle.position[0], selectedObstacle.position[1], z] }));
+                  }}
+                />
+                <b className="mono">{selectedObstacle.position[2].toFixed(2)}m</b>
+              </label>
+              <label className="arena-env-row">
+                <span className="arena-env-name">Tilt</span>
+                <input
+                  type="range"
+                  min={-60}
+                  max={60}
+                  value={Math.round(((selectedObstacle.tilt ?? 0) * 180) / Math.PI)}
+                  aria-label="Obstacle tilt angle"
+                  onChange={(e) => update(updateObstacle(arena, selectedObstacle.id, { tilt: (Number(e.target.value) * Math.PI) / 180 }))}
+                />
+                <b className="mono">{Math.round(((selectedObstacle.tilt ?? 0) * 180) / Math.PI)}°</b>
+              </label>
+              <label className="arena-env-row">
+                <span className="arena-env-name">Roll</span>
+                <input
+                  type="range"
+                  min={-60}
+                  max={60}
+                  value={Math.round(((selectedObstacle.roll ?? 0) * 180) / Math.PI)}
+                  aria-label="Obstacle roll angle"
+                  onChange={(e) => update(updateObstacle(arena, selectedObstacle.id, { roll: (Number(e.target.value) * Math.PI) / 180 }))}
+                />
+                <b className="mono">{Math.round(((selectedObstacle.roll ?? 0) * 180) / Math.PI)}°</b>
+              </label>
             </div>
           )}
           {selectedPatch && (
@@ -284,6 +431,87 @@ export function ArenaPanel({ engine }: { engine: SimEngineClient }) {
         </div>
       )}
 
+      {showPose && (
+        <div className="arena-env" data-testid="sim-robot-pose-panel">
+          <div className="arena-panel-head">
+            <b>Robot 3D Pose</b>
+            <button
+              type="button"
+              className="mini-btn"
+              style={{ padding: '1px 6px', fontSize: 10 }}
+              onClick={() => engine.setSpawnPose({ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 }, true)}
+              title="Reset robot spawn pose to origin on the ground"
+            >
+              Reset
+            </button>
+          </div>
+          <div className="arena-hint">Arrange the robot in 3D space (elevation Z for drones/ramps, pitch/roll for tilt recovery).</div>
+          <div className="arena-env-list">
+            <label className="arena-env-row">
+              <span className="arena-env-name">Elev Z</span>
+              <input
+                type="range"
+                min={0}
+                max={200}
+                value={Math.round((arena.spawn.z ?? 0) * 100)}
+                data-testid="sim-pose-z"
+                aria-label="Robot spawn elevation Z"
+                onChange={(e) => engine.setSpawnPose({ ...arena.spawn, z: Number(e.target.value) / 100 }, true)}
+              />
+              <b className="mono">{(arena.spawn.z ?? 0).toFixed(2)}m</b>
+            </label>
+            <label className="arena-env-row">
+              <span className="arena-env-name">X / Y</span>
+              <input
+                type="range"
+                min={-200}
+                max={200}
+                value={Math.round(arena.spawn.x * 100)}
+                aria-label="Robot spawn X"
+                onChange={(e) => engine.setSpawnPose({ ...arena.spawn, x: Number(e.target.value) / 100 }, true)}
+              />
+              <b className="mono">{arena.spawn.x.toFixed(1)}m</b>
+            </label>
+            <label className="arena-env-row">
+              <span className="arena-env-name">Yaw</span>
+              <input
+                type="range"
+                min={-180}
+                max={180}
+                value={Math.round((arena.spawn.yaw * 180) / Math.PI)}
+                aria-label="Robot spawn yaw"
+                onChange={(e) => engine.setSpawnPose({ ...arena.spawn, yaw: (Number(e.target.value) * Math.PI) / 180 }, true)}
+              />
+              <b className="mono">{Math.round((arena.spawn.yaw * 180) / Math.PI)}°</b>
+            </label>
+            <label className="arena-env-row">
+              <span className="arena-env-name">Pitch</span>
+              <input
+                type="range"
+                min={-45}
+                max={45}
+                value={Math.round(((arena.spawn.pitch ?? 0) * 180) / Math.PI)}
+                aria-label="Robot spawn pitch"
+                onChange={(e) => engine.setSpawnPose({ ...arena.spawn, pitch: (Number(e.target.value) * Math.PI) / 180 }, true)}
+              />
+              <b className="mono">{Math.round(((arena.spawn.pitch ?? 0) * 180) / Math.PI)}°</b>
+            </label>
+            <label className="arena-env-row">
+              <span className="arena-env-name">Roll</span>
+              <input
+                type="range"
+                min={-45}
+                max={45}
+                value={Math.round(((arena.spawn.roll ?? 0) * 180) / Math.PI)}
+                aria-label="Robot spawn roll"
+                onChange={(e) => engine.setSpawnPose({ ...arena.spawn, roll: (Number(e.target.value) * Math.PI) / 180 }, true)}
+              />
+              <b className="mono">{Math.round(((arena.spawn.roll ?? 0) * 180) / Math.PI)}°</b>
+            </label>
+          </div>
+        </div>
+      )}
+
       <div className="arena-footer">
         <button type="button" className="mini-btn" onClick={() => update(defaultArena())} title="Restore the default obstacle course">
           Default course
@@ -292,12 +520,20 @@ export function ArenaPanel({ engine }: { engine: SimEngineClient }) {
           Clear arena
         </button>
       </div>
+    </>
+  );
+
+  if (embedded) return <div className="arena-embedded">{body}</div>;
+  return (
+    <aside className="arena-panel" aria-label="Arena environment builder">
+      {body}
     </aside>
   );
 }
 
 export function SimulateLayer({
   doc,
+  catalog = [],
   engine,
   subMode,
   onSubMode,
@@ -308,11 +544,18 @@ export function SimulateLayer({
   onToast,
   verified,
   onRequireAuth,
+  selectedComponentId = null,
+  onSelectComponent,
+  onSaveTestScript,
+  onOpenDesign,
+  onAskAgent,
+  onLoadExample,
 }: {
   doc: ProjectDoc | null;
+  catalog?: Part[];
   engine: SimEngineClient;
-  subMode: 'sandbox' | 'rl';
-  onSubMode: (m: 'sandbox' | 'rl') => void;
+  subMode: SimSubMode;
+  onSubMode: (m: SimSubMode) => void;
   rlBackend: RlBackendBadge;
   rl: RlStudioController;
   cameraMode: CameraMode;
@@ -320,10 +563,32 @@ export function SimulateLayer({
   onToast: (msg: string) => void;
   verified?: boolean;
   onRequireAuth?: (reason: string) => boolean;
+  selectedComponentId?: string | null;
+  onSelectComponent?: (id: string | null) => void;
+  onSaveTestScript?: (path: string, content: string) => void;
+  onOpenDesign?: () => void;
+  onAskAgent?: () => void;
+  onLoadExample?: () => void;
 }) {
   const state = useSimState(engine);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
+  const [leftTab, setLeftTab] = useState<'devices' | 'arena'>('devices');
+  const [arenaAccordionOpen, setArenaAccordionOpen] = useState(false);
   const [cloudSim, setCloudSim] = useState<{ status: 'idle' | 'busy' | 'ok' | 'err'; label: string }>({ status: 'idle', label: 'Cloud Sim offload' });
+
+  const componentCount = Object.keys(doc?.components ?? {}).length;
+  const isBlank = componentCount === 0 || (!state.manifest && state.status !== 'loading');
+  const caps = useMemo(() => getSimCapabilities(state.manifest, doc, catalog), [state.manifest, doc, catalog]);
+  const selId = onSelectComponent ? selectedComponentId : localSelectedId;
+  const setSelId = (id: string | null) => {
+    if (onSelectComponent) onSelectComponent(id);
+    else setLocalSelectedId(id);
+  };
+
+  // Fallback away from RL Studio if current project is stationary IoT.
+  const effectiveSubMode: SimSubMode = subMode === 'rl' && !caps.hasRl ? 'sandbox' : subMode;
+
   const runCloudSim = async () => {
     if (!doc) return;
     setCloudSim({ status: 'busy', label: 'Cloud Sim…' });
@@ -339,32 +604,131 @@ export function SimulateLayer({
       onToast(`Cloud Sim failed: ${(e as Error).message}`);
     }
   };
+
+  if (isBlank) {
+    return (
+      <div className="sim-layer sim-blank-layer">
+        <div className="sim-blank-card" data-testid="sim-blank-card">
+          <div className="sim-blank-icon">
+            <Icon name="simulate" size={26} />
+          </div>
+          <h2>Virtual Bench &amp; Physics Sandbox</h2>
+          <p>
+            Verify how your real firmware behaves on your assembled device inside a virtual world — measure every part,
+            inject inputs or faults freely, and run repeatable tests before buying hardware.
+          </p>
+          <div className="sim-blank-actions">
+            {onOpenDesign && (
+              <button type="button" className="btn btn-primary" onClick={onOpenDesign}>
+                Open Design
+              </button>
+            )}
+            {onAskAgent && (
+              <button type="button" className="btn" onClick={onAskAgent}>
+                Ask Agent to Build
+              </button>
+            )}
+            {onLoadExample && (
+              <button type="button" className="btn" onClick={onLoadExample}>
+                Load Example
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="sim-layer">
-      <SimSubBar engine={engine} subMode={subMode} onSubMode={onSubMode} rlBackend={rlBackend} cloudSim={cloudSim} onCloudSim={() => void runCloudSim()} />
+      <SimSubBar
+        engine={engine}
+        subMode={effectiveSubMode}
+        onSubMode={onSubMode}
+        rlBackend={rlBackend}
+        hasRl={caps.hasRl}
+        cloudSim={cloudSim}
+        onCloudSim={() => void runCloudSim()}
+      />
       {state.status === 'error' && <div className="sim-error-banner">Simulation error: {state.error}</div>}
-      {subMode === 'sandbox' ? (
+
+      {effectiveSubMode === 'rl' ? (
+        <div className="rl-studio-wrap">
+          <RLStudio engine={engine} backend={rlBackend} rl={rl} onOpenSandbox={() => onSubMode('sandbox')} onToast={onToast} verified={verified} onRequireAuth={onRequireAuth} />
+        </div>
+      ) : (
         <>
           {panelOpen ? (
             <div className="arena-panel-wrap">
-              <ArenaPanel engine={engine} />
-              <button type="button" className="arena-collapse" onClick={() => setPanelOpen(false)} title="Collapse arena panel">
+              <aside className="arena-panel sim-left-panel" aria-label={effectiveSubMode === 'scenarios' ? 'Scenario runner' : 'Devices and environment'}>
+                {effectiveSubMode === 'scenarios' ? (
+                  <ScenariosPanel doc={doc} engine={engine} onSaveTestScript={onSaveTestScript} onToast={onToast} />
+                ) : caps.isMobile ? (
+                  <>
+                    <div className="sim-left-tabs" role="tablist">
+                      <button type="button" role="tab" aria-selected={leftTab === 'devices'} className={leftTab === 'devices' ? 'is-active' : ''} onClick={() => setLeftTab('devices')}>
+                        Devices &amp; Env
+                      </button>
+                      <button type="button" role="tab" aria-selected={leftTab === 'arena'} className={leftTab === 'arena' ? 'is-active' : ''} onClick={() => setLeftTab('arena')}>
+                        Arena &amp; Pose
+                      </button>
+                    </div>
+                    {leftTab === 'devices' ? (
+                      <DeviceProbePanel
+                        doc={doc}
+                        catalog={catalog}
+                        engine={engine}
+                        selectedComponentId={selId}
+                        onSelectComponent={setSelId}
+                      />
+                    ) : (
+                      <ArenaPanel engine={engine} showPose={true} embedded={true} />
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <DeviceProbePanel
+                      doc={doc}
+                      catalog={catalog}
+                      engine={engine}
+                      selectedComponentId={selId}
+                      onSelectComponent={setSelId}
+                    />
+                    <div className="sim-accordion">
+                      <button
+                        type="button"
+                        className="sim-accordion-head"
+                        onClick={() => setArenaAccordionOpen((v) => !v)}
+                        aria-expanded={arenaAccordionOpen}
+                      >
+                        <span>Arena Sandbox (optional)</span>
+                        <Icon name={arenaAccordionOpen ? 'chevronDown' : 'chevronRight'} size={13} />
+                      </button>
+                      {arenaAccordionOpen && <ArenaPanel engine={engine} showPose={false} embedded={true} />}
+                    </div>
+                  </>
+                )}
+              </aside>
+              <button type="button" className="arena-collapse" onClick={() => setPanelOpen(false)} title="Collapse panel">
                 <Icon name="chevronLeft" size={13} />
               </button>
             </div>
           ) : (
             <button type="button" className="arena-reopen" onClick={() => setPanelOpen(true)}>
-              Arena
+              {effectiveSubMode === 'scenarios' ? 'Scenarios' : 'Devices'}
             </button>
           )}
           <div className="sim-toolbar-wrap">
-            <SandboxToolbar engine={engine} cameraMode={cameraMode} onCameraMode={onCameraMode} />
+            <SandboxToolbar
+              engine={engine}
+              cameraMode={cameraMode}
+              onCameraMode={onCameraMode}
+              isMobile={caps.isMobile}
+              hasBattery={caps.hasBattery}
+              hasRangeSensor={caps.hasRangeSensor}
+            />
           </div>
         </>
-      ) : (
-        <div className="rl-studio-wrap">
-          <RLStudio engine={engine} backend={rlBackend} rl={rl} onOpenSandbox={() => onSubMode('sandbox')} onToast={onToast} verified={verified} onRequireAuth={onRequireAuth} />
-        </div>
       )}
     </div>
   );

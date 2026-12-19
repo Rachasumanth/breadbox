@@ -247,7 +247,7 @@ const getBomTool: ToolDefinition = {
       const part = ctx.catalog.get(partId);
       if (!part) continue;
       const offers = part.sourcing.offers.filter((o) => o.currency === 'INR');
-      const best = offers.sort((a, b) => a.priceMinor - b.priceMinor)[0];
+      const best = [...offers].sort((a, b) => a.priceMinor - b.priceMinor)[0];
       const line = best ? best.priceMinor * qty : 0;
       totalMinor += line;
       items.push({
@@ -358,6 +358,7 @@ const connectPins: ToolDefinition = {
       from: { type: 'string', description: 'componentId.pinId' },
       to: { type: 'string', description: 'componentId.pinId' },
       netId: { type: 'string', description: 'Optional existing net id to join' },
+      color: { type: 'string', description: 'Optional wire color (e.g. "#ff0000" or "red")' },
     },
     required: ['from', 'to'],
     additionalProperties: false,
@@ -409,7 +410,13 @@ const connectPins: ToolDefinition = {
       }
     }
     const wireId = nextId('wire', ctx.doc.wires);
-    ctx.doc.wires[wireId] = { id: wireId, netId: target, from: a, to: b };
+    ctx.doc.wires[wireId] = {
+      id: wireId,
+      netId: target,
+      from: a,
+      to: b,
+      ...(typeof args.color === 'string' && args.color ? { color: args.color } : {}),
+    };
     return { ok: true, data: { netId: target, kind: net.kind, connections: net.connections.map((c) => `${c.componentId}.${c.pinId}`) } };
   },
 };
@@ -488,9 +495,132 @@ const compileFirmwareTool: ToolDefinition = {
   },
 };
 
+type SimEnvKey = 'light' | 'temperatureC' | 'humidity' | 'rain' | 'waterLevel' | 'pressureHpa' | 'distanceM';
+
+const SIM_ENV_KEY_LIST: readonly SimEnvKey[] = [
+  'light',
+  'temperatureC',
+  'humidity',
+  'rain',
+  'waterLevel',
+  'pressureHpa',
+  'distanceM',
+];
+
+function clamp01(n: number): number {
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(1, n));
+}
+
+function sensorMatchesEnvKey(key: SimEnvKey, partId: string, behavioralKind: string, sensorParam: string, label: string): boolean {
+  const hay = `${partId} ${behavioralKind} ${sensorParam} ${label}`.toLowerCase();
+  switch (key) {
+    case 'light':
+      return sensorParam === 'ldr' || hay.includes('ldr') || hay.includes('bh1750') || hay.includes('photoresistor') || hay.includes('light');
+    case 'temperatureC':
+      return (
+        hay.includes('lm35') ||
+        hay.includes('dht11') ||
+        hay.includes('dht22') ||
+        hay.includes('dht') ||
+        hay.includes('bmp280') ||
+        hay.includes('bme280') ||
+        hay.includes('ds18b20') ||
+        hay.includes('temperature') ||
+        /\btemp\b/.test(hay)
+      );
+    case 'humidity':
+      return hay.includes('dht11') || hay.includes('dht22') || hay.includes('dht') || hay.includes('bme280') || hay.includes('humidity');
+    case 'rain':
+      return hay.includes('rain') || hay.includes('water-level') || hay.includes('water_level') || hay.includes('water level');
+    case 'waterLevel':
+      return sensorParam === 'soil_moisture' || hay.includes('soil') || hay.includes('water-level') || hay.includes('water_level') || hay.includes('water level');
+    case 'pressureHpa':
+      return hay.includes('bmp280') || hay.includes('bme280') || hay.includes('pressure') || hay.includes('barometer');
+    case 'distanceM':
+      return behavioralKind === 'hc_sr04' || hay.includes('hc-sr04') || hay.includes('hc_sr04') || hay.includes('ultrasonic') || hay.includes('vl53l0x') || hay.includes('tof') || hay.includes('distance');
+  }
+}
+
+function envKeyNormalized(key: SimEnvKey, value: number): number {
+  switch (key) {
+    case 'light':
+      return value > 1 ? clamp01(value / 1000) : clamp01(value);
+    case 'rain':
+    case 'waterLevel':
+      return clamp01(value);
+    case 'humidity':
+      return value > 1 ? clamp01(value / 100) : clamp01(value);
+    case 'temperatureC':
+      return clamp01((value + 40) / 125);
+    case 'pressureHpa':
+      return clamp01((value - 300) / 800);
+    case 'distanceM':
+      return clamp01(value / 4);
+  }
+}
+
+function matchingSensorsForEnvKey(ctx: ToolContext, key: SimEnvKey): string[] {
+  const matches: string[] = [];
+  for (const [cid, comp] of Object.entries(ctx.doc.components)) {
+    const part = ctx.catalog.get(comp.partId);
+    const kind = String(part?.behavioral?.kind ?? '');
+    const sensorParam = String(part?.behavioral?.params?.sensor ?? '');
+    const label = String((comp as any).label ?? '');
+    if (sensorMatchesEnvKey(key, comp.partId, kind, sensorParam, label)) {
+      matches.push(cid);
+    }
+  }
+  return matches;
+}
+
+function applyEnvValueToComponent(ctx: ToolContext, sim: AvrSimulator, cid: string, value: number, key?: SimEnvKey): boolean {
+  const comp = ctx.doc.components[cid];
+  const part = comp ? ctx.catalog.get(comp.partId) : undefined;
+  const partId = String(comp?.partId ?? '').toLowerCase();
+  const kind = String(part?.behavioral?.kind ?? '');
+  const simAny = sim as any;
+  let applied = false;
+
+  if (key && typeof simAny.setSensorPhysical === 'function') {
+    const cidVal =
+      key === 'light'
+        ? partId.includes('bh1750')
+          ? value <= 1
+            ? value * 65535
+            : value
+          : value > 1
+            ? clamp01(value / 1000)
+            : clamp01(value)
+        : value;
+    if (simAny.setSensorPhysical(cid, cidVal)) applied = true;
+  }
+
+  if (kind === 'hc_sr04' || partId.includes('hc-sr04')) {
+    const cm = key === 'distanceM' ? value * 100 : value > 4 ? value : value * 100;
+    if (sim.setDistanceCm(cid, Math.max(2, Math.min(400, cm)))) applied = true;
+    return applied;
+  }
+
+  if (key === 'temperatureC' && partId.includes('lm35')) {
+    const volts = Math.max(0, Math.min(5, value * 0.01));
+    for (const pin of ['OUT', 'AO', 'S', 'SIG', 'VOUT']) {
+      if (sim.setAnalogInput(cid, pin, volts)) {
+        applied = true;
+        break;
+      }
+    }
+    return applied;
+  }
+
+  const norm = key ? envKeyNormalized(key, value) : clamp01(value);
+  if (sim.setEnvironmentValue(cid, norm)) applied = true;
+  return applied;
+}
+
 const runSimulationTool: ToolDefinition = {
   name: 'run_simulation',
-  description: 'Compile (if needed) and run the firmware on the instruction-accurate AVR emulator. Optionally inject digital inputs at times (atMs) to exercise sensors/buttons. Returns serial output and actuator/display state.',
+  description: 'Compile (if needed) and run the firmware on the instruction-accurate AVR emulator. Optionally inject timed digital inputs, environment changes (per-component or global keys like light/temperatureC/humidity/rain/waterLevel/pressureHpa/distanceM), button presses, motor stalls, and faults at exact simulated times (atMs). Returns timestamped serial output, eventsApplied, timeline snapshots, and actuator/display/power state.',
   parameters: {
     type: 'object',
     properties: {
@@ -522,16 +652,72 @@ const runSimulationTool: ToolDefinition = {
           required: ['atMs', 'componentId', 'stalled'],
         },
       },
+      environment: {
+        type: 'object',
+        description: 'Initial (t=0) physical environment readings for generic IoT sensors: componentId → normalized 0..1 (soil moisture 0=dry/1=wet, light 0=dark/1=bright, gas 0=clean/1=high)',
+        additionalProperties: { type: 'number' },
+      },
+      arenaEnvironment: {
+        type: 'object',
+        description: 'Optional arena environment defaults applied at t=0 (light, temperatureC, humidity, pressureHpa, distanceM, water).',
+        additionalProperties: true,
+      },
+      envEvents: {
+        type: 'array',
+        description: 'Timed environment stimulus events applied at exact simulated time atMs.',
+        items: {
+          type: 'object',
+          properties: {
+            atMs: { type: 'number' },
+            componentId: { type: 'string' },
+            key: { type: 'string', enum: [...SIM_ENV_KEY_LIST] },
+            value: { type: 'number' },
+          },
+          required: ['atMs', 'value'],
+        },
+      },
+      buttonEvents: {
+        type: 'array',
+        description: 'Timed push-button press/release events applied at exact simulated time atMs.',
+        items: {
+          type: 'object',
+          properties: {
+            atMs: { type: 'number' },
+            componentId: { type: 'string' },
+            pressed: { type: 'boolean' },
+          },
+          required: ['atMs', 'componentId', 'pressed'],
+        },
+      },
+      faultEvents: {
+        type: 'array',
+        description: 'Timed fault-injection events applied at exact simulated time atMs.',
+        items: {
+          type: 'object',
+          properties: {
+            atMs: { type: 'number' },
+            componentId: { type: 'string' },
+            type: { type: 'string', enum: ['open', 'short_gnd', 'stuck', 'rail_sag', 'stall', 'clear'] },
+            value: { type: 'number' },
+          },
+          required: ['atMs', 'componentId', 'type'],
+        },
+      },
     },
     additionalProperties: false,
   },
   mutates: false,
   handler: async (ctx, args) => {
+    const fwAny = ctx.doc.firmware as any;
     const compiled = await compileFirmware({
       board: ctx.doc.firmware.board,
       files: ctx.doc.firmware.files,
       entry: ctx.doc.firmware.entry,
       libraries: ctx.doc.firmware.libraries,
+      boardInstanceId: fwAny.activeBoardId,
+      language: 'cpp',
+      framework: ctx.doc.firmware.framework,
+      vfs: !!fwAny.vfs || Object.keys(ctx.doc.firmware.files ?? {}).some((k) => k.includes('/')),
     });
     if (!compiled.success) {
       return { ok: false, error: 'Firmware failed to compile.', data: { diagnostics: compiled.diagnostics.map(compactDiagnostic) }, diagnostics: compiled.diagnostics };
@@ -564,6 +750,9 @@ const runSimulationTool: ToolDefinition = {
           servos: {},
           motors: rst.motors,
           displays: {},
+          eventsApplied: [],
+          timeline: [],
+          serialLines: [],
         },
       };
     }
@@ -631,48 +820,362 @@ const runSimulationTool: ToolDefinition = {
         data: { compiled: true, sizeBytes: compiled.sizeBytes, artifactFormat: compiled.artifactFormat, qemu },
       };
     }
-    const hex = Buffer.from(compiled.hexBase64, 'base64').toString('utf8');
-    const sim = new AvrSimulator(ctx.doc, ctx.catalog, hex);
+    const hexStr = Buffer.from(compiled.hexBase64, 'base64').toString('utf8');
+    const sim = new AvrSimulator(ctx.doc, ctx.catalog, hexStr);
     const duration = Math.max(10, Math.min(5000, Number(args?.durationMs ?? 800)));
-    const events: Array<{ atMs: number; apply: () => void }> = [];
+
+    // 1. Honor arena.environment defaults if passed (or authored on doc.build.arena.environment).
+    const arenaEnv =
+      ((args as any)?.arenaEnvironment && typeof (args as any).arenaEnvironment === 'object' ? (args as any).arenaEnvironment : undefined) ??
+      ((args as any)?.arena?.environment && typeof (args as any).arena.environment === 'object' ? (args as any).arena.environment : undefined) ??
+      ((ctx.doc as any)?.build?.arena?.environment && typeof (ctx.doc as any).build.arena.environment === 'object'
+        ? (ctx.doc as any).build.arena.environment
+        : undefined);
+    const applyGlobalKey = (key: SimEnvKey, value: number): string[] => {
+      const targets = matchingSensorsForEnvKey(ctx, key);
+      const simAny = sim as any;
+      let keyLevelApplied = false;
+      if (typeof simAny.setSensorPhysical === 'function') {
+        try {
+          const globalKey = key === 'light' && value > 1 ? 'lux' : key;
+          if (simAny.setSensorPhysical(globalKey, value)) keyLevelApplied = true;
+        } catch {
+          // ignore signature mismatch
+        }
+      }
+      const appliedIds: string[] = [];
+      for (const cid of targets) {
+        if (applyEnvValueToComponent(ctx, sim, cid, value, key)) appliedIds.push(cid);
+      }
+      if (keyLevelApplied && appliedIds.length === 0) return [key];
+      return appliedIds;
+    };
+    if (arenaEnv) {
+      if (typeof arenaEnv.light === 'number') applyGlobalKey('light', arenaEnv.light);
+      if (typeof arenaEnv.temperatureC === 'number') applyGlobalKey('temperatureC', arenaEnv.temperatureC);
+      if (typeof arenaEnv.humidity === 'number') applyGlobalKey('humidity', arenaEnv.humidity);
+      if (typeof arenaEnv.pressureHpa === 'number') applyGlobalKey('pressureHpa', arenaEnv.pressureHpa);
+      if (typeof arenaEnv.distanceM === 'number') applyGlobalKey('distanceM', arenaEnv.distanceM);
+      if (arenaEnv.water && typeof arenaEnv.water === 'object') {
+        if (typeof arenaEnv.water.rain === 'number') applyGlobalKey('rain', arenaEnv.water.rain);
+        if (arenaEnv.water.enabled && typeof arenaEnv.water.levelM === 'number') {
+          applyGlobalKey('waterLevel', clamp01(arenaEnv.water.levelM));
+        }
+      }
+    }
+
+    // 2. Apply explicit t=0 environment map on top of arena defaults.
+    const env = (args as any)?.environment;
+    if (env && typeof env === 'object') {
+      for (const [cid, raw] of Object.entries(env)) sim.setEnvironmentValue(String(cid), Number(raw));
+    }
+
+    // 3. Collect and sort ALL timed events (inputs, stalls, envEvents, buttonEvents, faultEvents) by atMs.
+    type AppliedEvent = {
+      atMs: number;
+      kind: 'input' | 'stall' | 'env' | 'button' | 'fault';
+      target: string;
+      key?: SimEnvKey;
+      componentIds?: string[];
+      value?: number | boolean | string;
+      applied: boolean;
+      detail?: string;
+    };
+    type ScheduledEvent = { atMs: number; order: number; label: string; apply: () => AppliedEvent };
+    const events: ScheduledEvent[] = [];
+    let order = 0;
+
     for (const inp of Array.isArray(args?.inputs) ? args.inputs : []) {
+      const atMs = Math.max(0, Math.min(duration, Number(inp.atMs ?? 0)));
+      const componentId = String(inp.componentId);
+      const pinId = String(inp.pinId);
+      const value = Number(inp.value) ? 1 : 0;
       events.push({
-        atMs: Math.max(0, Math.min(duration, Number(inp.atMs ?? 0))),
-        apply: () => sim.setDigitalInput(String(inp.componentId), String(inp.pinId), Number(inp.value) ? 1 : 0),
+        atMs,
+        order: order++,
+        label: `input ${componentId}.${pinId}=${value}`,
+        apply: () => {
+          const applied = sim.setDigitalInput(componentId, pinId, value);
+          return { atMs, kind: 'input', target: `${componentId}.${pinId}`, componentIds: [componentId], value, applied };
+        },
       });
     }
     for (const st of Array.isArray(args?.stalls) ? args.stalls : []) {
+      const atMs = Math.max(0, Math.min(duration, Number(st.atMs ?? 0)));
+      const componentId = String(st.componentId);
+      const stalled = !!st.stalled;
       events.push({
-        atMs: Math.max(0, Math.min(duration, Number(st.atMs ?? 0))),
-        apply: () => sim.setMotorStall(String(st.componentId), !!st.stalled),
+        atMs,
+        order: order++,
+        label: `stall ${componentId}=${stalled}`,
+        apply: () => {
+          const applied = sim.setMotorStall(componentId, stalled);
+          return { atMs, kind: 'stall', target: componentId, componentIds: [componentId], value: stalled, applied };
+        },
       });
     }
-    events.sort((a, b) => a.atMs - b.atMs);
-    let now = 0;
-    for (const ev of events) {
-      if (ev.atMs > now) {
-        sim.runMs(ev.atMs - now);
-        now = ev.atMs;
-      }
-      ev.apply();
+    for (const ee of Array.isArray((args as any)?.envEvents) ? (args as any).envEvents : []) {
+      const atMs = Math.max(0, Math.min(duration, Number(ee.atMs ?? 0)));
+      const value = Number(ee.value);
+      const key = typeof ee.key === 'string' && SIM_ENV_KEY_LIST.includes(ee.key as SimEnvKey) ? (ee.key as SimEnvKey) : undefined;
+      const componentId = typeof ee.componentId === 'string' && ee.componentId.trim() ? ee.componentId.trim() : undefined;
+      const target = componentId ?? key ?? 'unknown';
+      events.push({
+        atMs,
+        order: order++,
+        label: `env ${target}=${value}`,
+        apply: () => {
+          if (componentId) {
+            const applied = applyEnvValueToComponent(ctx, sim, componentId, value, key);
+            return {
+              atMs,
+              kind: 'env',
+              target: componentId,
+              ...(key ? { key } : {}),
+              componentIds: [componentId],
+              value,
+              applied,
+            };
+          }
+          if (key) {
+            const ids = applyGlobalKey(key, value);
+            return {
+              atMs,
+              kind: 'env',
+              target: key,
+              key,
+              componentIds: ids,
+              value,
+              applied: ids.length > 0,
+              ...(ids.length === 0 ? { detail: `No matching sensor for key "${key}"` } : {}),
+            };
+          }
+          return { atMs, kind: 'env', target, value, applied: false, detail: 'Missing componentId and key' };
+        },
+      });
     }
-    if (duration > now) sim.runMs(duration - now);
-    const st = sim.state();
+    for (const be of Array.isArray((args as any)?.buttonEvents) ? (args as any).buttonEvents : []) {
+      const atMs = Math.max(0, Math.min(duration, Number(be.atMs ?? 0)));
+      const componentId = String(be.componentId);
+      const pressed = !!be.pressed;
+      events.push({
+        atMs,
+        order: order++,
+        label: `button ${componentId}=${pressed ? 'pressed' : 'released'}`,
+        apply: () => {
+          const applied = sim.pressButton(componentId, pressed);
+          return { atMs, kind: 'button', target: componentId, componentIds: [componentId], value: pressed, applied };
+        },
+      });
+    }
+    for (const fe of Array.isArray((args as any)?.faultEvents) ? (args as any).faultEvents : []) {
+      const atMs = Math.max(0, Math.min(duration, Number(fe.atMs ?? 0)));
+      const componentId = String(fe.componentId);
+      const faultType = String(fe.type) as 'open' | 'short_gnd' | 'stuck' | 'rail_sag' | 'stall' | 'clear';
+      const value = fe.value !== undefined ? Number(fe.value) : undefined;
+      events.push({
+        atMs,
+        order: order++,
+        label: `fault ${componentId}=${faultType}`,
+        apply: () => {
+          const simAny = sim as any;
+          let applied = false;
+          if (faultType === 'clear') {
+            if (typeof simAny.setFault === 'function') {
+              applied = !!simAny.setFault(componentId, null) || applied;
+            }
+            if (sim.setMotorStall(componentId, false)) applied = true;
+            return { atMs, kind: 'fault', target: componentId, componentIds: [componentId], value: 'clear', applied };
+          }
+          if (faultType === 'stall') {
+            applied = sim.setMotorStall(componentId, true);
+          }
+          if (typeof simAny.setFault === 'function') {
+            const spec = value !== undefined ? { type: faultType, value } : { type: faultType };
+            if (simAny.setFault(componentId, spec)) applied = true;
+          }
+          return {
+            atMs,
+            kind: 'fault',
+            target: componentId,
+            componentIds: [componentId],
+            value: faultType,
+            applied,
+            ...(!applied ? { detail: 'setFault unavailable on simulator or component unsupported' } : {}),
+          };
+        },
+      });
+    }
+    events.sort((a, b) => a.atMs - b.atMs || a.order - b.order);
+
+    // 4. Step loop with accurate timestamped serial capture, power min/max tracking, and timeline snapshots.
+    const eventsApplied: AppliedEvent[] = [];
+    const serialLines: Array<{ atMs: number; text: string }> = [];
+    type TimelineEntry = {
+      atMs: number;
+      pins: Record<string, number>;
+      leds: Record<string, number>;
+      rgbLeds?: Record<string, { r: number; g: number; b: number }>;
+      buzzers: Record<string, { on: boolean; freqHz: number }>;
+      relays: Record<string, { on: boolean }>;
+      motors: Record<string, { speed: number; duty: number; direction: number }>;
+      sensors: Record<string, { value: number; unit?: string; label?: string }>;
+      railV?: number;
+      currentA?: number;
+      brownoutCount?: number;
+      event?: string;
+    };
+    const timeline: TimelineEntry[] = [];
+    let serialLineBuf = '';
+    let seenSerialLen = 0;
+    let minRailV = Infinity;
+    let maxRailV = -Infinity;
+    let maxCurrentA = 0;
+    let brownout = false;
+    const sampleStepMs = 25;
+    const timelineIntervalMs = Math.max(50, Math.round(duration / 30));
+    let nextTimelineAtMs = 0;
+
+    const flushSerial = (atMs: number, forceFlush = false) => {
+      const full = sim.readSerial();
+      if (full.length > seenSerialLen) {
+        const chunk = full.slice(seenSerialLen);
+        seenSerialLen = full.length;
+        serialLineBuf += chunk;
+        let nl = serialLineBuf.indexOf('\n');
+        while (nl >= 0) {
+          const line = serialLineBuf.slice(0, nl).replace(/\r$/, '');
+          if (line.length > 0) serialLines.push({ atMs: Math.round(atMs * 100) / 100, text: line });
+          serialLineBuf = serialLineBuf.slice(nl + 1);
+          nl = serialLineBuf.indexOf('\n');
+        }
+      }
+      if (forceFlush && serialLineBuf.trim().length > 0) {
+        serialLines.push({ atMs: Math.round(atMs * 100) / 100, text: serialLineBuf.replace(/\r$/, '') });
+        serialLineBuf = '';
+      }
+    };
+
+    const recordPowerAndSample = (atMs: number, eventLabel?: string) => {
+      const st = sim.state() as any;
+      if (st.power) {
+        minRailV = Math.min(minRailV, st.power.railV);
+        maxRailV = Math.max(maxRailV, st.power.railV);
+        maxCurrentA = Math.max(maxCurrentA, st.power.currentA);
+        if (st.power.brownoutCount > 0) brownout = true;
+        for (const pe of st.power.events ?? []) {
+          minRailV = Math.min(minRailV, pe.railV);
+          maxCurrentA = Math.max(maxCurrentA, pe.currentA);
+        }
+      }
+      const entry: TimelineEntry = {
+        atMs: Math.round(atMs * 100) / 100,
+        pins: { ...(st.pins ?? {}) },
+        leds: { ...(st.leds ?? {}) },
+        ...(st.rgbLeds ? { rgbLeds: { ...st.rgbLeds } } : {}),
+        buzzers: { ...(st.buzzers ?? {}) },
+        relays: { ...(st.relays ?? {}) },
+        motors: { ...(st.motors ?? {}) },
+        sensors: { ...(st.sensors ?? {}) },
+        ...(st.power
+          ? {
+              railV: st.power.railV,
+              currentA: st.power.currentA,
+              brownoutCount: st.power.brownoutCount,
+            }
+          : {}),
+        ...(eventLabel ? { event: eventLabel } : {}),
+      };
+      if (eventLabel || timeline.length < 80) timeline.push(entry);
+    };
+
+    const advanceTo = (targetMs: number, nowRef: { now: number }) => {
+      while (nowRef.now < targetMs) {
+        const dt = Math.min(sampleStepMs, targetMs - nowRef.now);
+        sim.runMs(dt);
+        nowRef.now += dt;
+        flushSerial(nowRef.now);
+        if (nowRef.now >= nextTimelineAtMs || nowRef.now === targetMs) {
+          recordPowerAndSample(nowRef.now);
+          while (nextTimelineAtMs <= nowRef.now) nextTimelineAtMs += timelineIntervalMs;
+        }
+      }
+    };
+
+    const clock = { now: 0 };
+    for (const ev of events) {
+      if (ev.atMs > clock.now) {
+        advanceTo(ev.atMs, clock);
+      }
+      const applied = ev.apply();
+      eventsApplied.push(applied);
+      recordPowerAndSample(clock.now, ev.label);
+    }
+    if (duration > clock.now) {
+      advanceTo(duration, clock);
+    }
+    flushSerial(clock.now, true);
+
+    const st = sim.state() as any;
+    if (st.power) {
+      minRailV = Math.min(minRailV, st.power.railV);
+      maxRailV = Math.max(maxRailV, st.power.railV);
+      maxCurrentA = Math.max(maxCurrentA, st.power.currentA);
+      if (st.power.brownoutCount > 0) brownout = true;
+    }
+    if (timeline.length === 0 || timeline[timeline.length - 1].atMs !== Math.round(st.timeMs * 100) / 100) {
+      recordPowerAndSample(st.timeMs);
+    }
+
     const displays: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(st.displays)) {
+    for (const [k, v] of Object.entries(st.displays ?? {}) as Array<[string, any]>) {
       displays[k] = v.kind === 'lcd' ? { kind: 'lcd', text: v.text } : { kind: 'oled', litPixels: v.litPixels, displayOn: v.displayOn };
     }
+    const powerOut = st.power
+      ? {
+          ...st.power,
+          ...(Number.isFinite(minRailV) ? { minRail5V: Math.round(minRailV * 1000) / 1000 } : {}),
+          ...(Number.isFinite(maxRailV) ? { maxRail5V: Math.round(maxRailV * 1000) / 1000 } : {}),
+          maxCurrentA: Math.round(maxCurrentA * 1000) / 1000,
+        }
+      : undefined;
+
     return {
       ok: true,
       data: {
         timeMs: st.timeMs,
-        serial: st.serial.slice(-1200),
+        serial: st.serial.slice(-2400),
+        serialLines,
+        eventsApplied,
+        timeline,
         leds: st.leds,
+        ...(st.rgbLeds ? { rgbLeds: st.rgbLeds } : {}),
         buzzers: st.buzzers,
         servos: st.servos,
         motors: st.motors,
+        relays: st.relays,
+        sensors: st.sensors,
+        pins: st.pins,
         displays,
-        ...(st.power ? { power: st.power } : {}),
+        ...(st.faults ? { faults: st.faults } : {}),
+        brownout,
+        ...(Number.isFinite(minRailV) ? { minRailV: Math.round(minRailV * 1000) / 1000 } : {}),
+        ...(Number.isFinite(maxRailV) ? { maxRailV: Math.round(maxRailV * 1000) / 1000 } : {}),
+        maxCurrentA: Math.round(maxCurrentA * 1000) / 1000,
+        ...(powerOut ? { power: powerOut } : {}),
+        state: {
+          pins: st.pins,
+          leds: st.leds,
+          ...(st.rgbLeds ? { rgbLeds: st.rgbLeds } : {}),
+          buzzers: st.buzzers,
+          servos: st.servos,
+          motors: st.motors,
+          relays: st.relays,
+          sensors: st.sensors,
+          displays,
+          ...(st.faults ? { faults: st.faults } : {}),
+          brownout,
+        },
       },
     };
   },

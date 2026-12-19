@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { AgentEvent, AgentMode, AgentProjectSnapshot } from './agentTypes';
+import type { AgentAttachment, AgentEvent, AgentHistoryEntry, AgentMode, AgentProjectSnapshot } from './agentTypes';
+
+export type { AgentAttachment };
 
 export interface AgentRunRequest {
   prompt: string;
@@ -10,9 +12,14 @@ export interface AgentRunRequest {
   modelTier?: 'fast' | 'reasoning';
   provider?: string;
   maxTurns?: number;
-  maxTotalTokens?: number;
   maxCostUsd?: number;
   sessionId?: string;
+  /** Prior conversation turns (max 40 enforced server-side) for follow-up continuity. */
+  history?: AgentHistoryEntry[];
+  /** Reference images / files attached to this prompt. */
+  attachments?: AgentAttachment[];
+  /** Explicit user-selected/pinned skill ids (force-loaded at turn 1). */
+  skills?: string[];
   user?: { id?: string; email?: string | null; verifiedEmail?: boolean } | null;
 }
 
@@ -109,6 +116,10 @@ export async function getAgentHealth(): Promise<{
   ok: boolean;
   provider: string;
   fireworksConfigured: boolean;
+  arenaConfigured?: boolean;
+  arenaKeys?: number;
+  arenaModel?: string;
+  fallbackChain?: string[];
   model: string;
   modelFrontier: string;
   activeRuns: number;
@@ -116,4 +127,91 @@ export async function getAgentHealth(): Promise<{
   const res = await fetch('/api/agent/health', { credentials: 'include' });
   if (!res.ok) throw new Error(`agent health failed (${res.status})`);
   return res.json();
+}
+
+// ── Skill library API helpers ────────────────────────────────────────────────
+export interface SkillLibraryEntry {
+  id: string;
+  name: string;
+  description: string;
+  triggers?: string[];
+  tools: string[];
+  verificationContract: string[];
+  requiresVerifiedEmail?: boolean;
+  source: 'builtin' | 'bundled' | 'installed' | string;
+  url?: string;
+}
+
+export interface SkillsLibraryResponse {
+  bundled: SkillLibraryEntry[];
+  installed: SkillLibraryEntry[];
+  skills: SkillLibraryEntry[];
+}
+
+export async function getSkillsLibrary(): Promise<SkillsLibraryResponse> {
+  const res = await fetch('/api/agent/skills/library', { credentials: 'include' });
+  if (!res.ok) throw new Error(`skills library failed (${res.status})`);
+  const json = (await res.json()) as Partial<SkillsLibraryResponse>;
+  return {
+    bundled: Array.isArray(json.bundled) ? json.bundled : [],
+    installed: Array.isArray(json.installed) ? json.installed : [],
+    skills: Array.isArray(json.skills) ? json.skills : [...(json.bundled ?? []), ...(json.installed ?? [])],
+  };
+}
+
+export async function installSkill(
+  url: string,
+): Promise<{ ok: boolean; skill?: SkillLibraryEntry; error?: string } & Partial<SkillsLibraryResponse>> {
+  const res = await fetch('/api/agent/skills/install', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: json.error ?? `install failed (${res.status})` };
+  return { ok: true, ...json };
+}
+
+export async function sendAgentScreenshotResponse(payload: {
+  sessionId: string;
+  requestId: string;
+  dataUrl?: string;
+  view?: string;
+  error?: string;
+}): Promise<{ ok: boolean }> {
+  const res = await fetch('/api/agent/screenshot', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json().catch(() => ({ ok: false }));
+}
+
+export async function installCustomSkill(
+  content: string,
+  format?: 'markdown' | 'json',
+): Promise<{ ok: boolean; skill?: SkillLibraryEntry; error?: string } & Partial<SkillsLibraryResponse>> {
+  const res = await fetch('/api/agent/skills/custom', {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content, ...(format ? { format } : {}) }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: json.error ?? `custom skill failed (${res.status})` };
+  return { ok: true, ...json };
+}
+
+export async function removeInstalledSkill(
+  id: string,
+): Promise<{ ok: boolean; removed?: string; error?: string } & Partial<SkillsLibraryResponse>> {
+  const res = await fetch(`/api/agent/skills/installed/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) return { ok: false, error: json.error ?? `remove failed (${res.status})` };
+  return { ok: true, ...json };
 }

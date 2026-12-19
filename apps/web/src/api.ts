@@ -1,4 +1,5 @@
-import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, VerifyResponse } from './types';
+import type { BomItem, CadKind, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, VerifyResponse } from './types';
+export type { CadKind } from './types';
 import { ApiError, isAuthGateError, isClientGuestMode, localProjectDelete, localProjectGet, localProjectPut, localProjectsList, makeLocalProject } from './auth';
 
 async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -141,9 +142,7 @@ export const runAgent = (body: { doc: ProjectDoc; projectId?: string; prompt: st
 export const acceptProposal = (id: string, doc: ProjectDoc) => api<{ ok: boolean; doc?: ProjectDoc }>(`/proposals/${id}/accept`, { body: { doc, rev: doc.meta.rev } });
 export const rejectProposal = (id: string) => api<{ ok: boolean }>(`/proposals/${id}/reject`, { body: {} });
 
-export type CadKind = 'plate' | 'enclosure' | 'standoffs' | 'bracket-motor' | 'bracket-servo' | 'bracket-ultrasonic';
-
-export const generateCad = (doc: ProjectDoc, kind: CadKind, options: Record<string, number | string> = {}) =>
+export const generateCad = (doc: ProjectDoc, kind: CadKind, options: Record<string, any> = {}) =>
   api<{
     ok: boolean;
     error?: string;

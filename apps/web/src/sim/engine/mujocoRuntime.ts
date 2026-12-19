@@ -9,6 +9,22 @@ export interface Pose {
   quat: Quat;
 }
 
+/** R = Rz(yaw) * Ry(pitch) * Rx(roll) as [w,x,y,z] quaternion. */
+function eulerToQuatWxyz(yaw: number, pitch: number, roll: number): Quat {
+  const cz = Math.cos(yaw / 2);
+  const sz = Math.sin(yaw / 2);
+  const cy = Math.cos(pitch / 2);
+  const sy = Math.sin(pitch / 2);
+  const cx = Math.cos(roll / 2);
+  const sx = Math.sin(roll / 2);
+  return [
+    cz * cy * cx + sz * sy * sx,
+    cz * cy * sx - sz * sy * cx,
+    cz * sy * cx + sz * cy * sx,
+    sz * cy * cx - cz * sy * sx,
+  ];
+}
+
 /**
  * Thin, allocation-conscious wrapper around the official MuJoCo WASM bindings.
  * One instance owns one compiled MjModel + MjData pair; call dispose() before
@@ -29,7 +45,12 @@ export class MujocoRuntime {
   private spawnQuat: Quat;
   private disposed = false;
 
-  constructor(mj: MujocoModule, mjcf: string, robot: RobotModel, spawn: { x: number; y: number; yaw: number }) {
+  constructor(
+    mj: MujocoModule,
+    mjcf: string,
+    robot: RobotModel,
+    spawn: { x: number; y: number; yaw: number; z?: number; pitch?: number; roll?: number },
+  ) {
     this.mj = mj;
     this.robot = robot;
     this.model = mj.MjModel.from_xml_string(mjcf);
@@ -68,10 +89,52 @@ export class MujocoRuntime {
     }
 
     const root = robot.bodies.find((b) => b.id === robot.rootBodyId);
-    const baseZ = root?.pos[2] ?? robot.spawnZ;
+    const baseZ = (root?.pos[2] ?? robot.spawnZ) + Math.max(0, spawn.z ?? 0);
     this.spawnPos = [spawn.x, spawn.y, baseZ];
-    this.spawnQuat = [Math.cos(spawn.yaw / 2), 0, 0, Math.sin(spawn.yaw / 2)];
+    this.spawnQuat = eulerToQuatWxyz(spawn.yaw, spawn.pitch ?? 0, spawn.roll ?? 0);
     this.resetToSpawn();
+  }
+
+  /** Apply an external world-frame force (N) and torque (N·m) to the free root body for one step. */
+  applyExternalForce(force: Vec3, torque: Vec3, dt: number): void {
+    const bid = this.bodyIdx.get(this.robot.rootBodyId);
+    if (bid === undefined || this.data.qvel.length < 6) return;
+    const mass = Math.max(0.05, Number(this.model.body_mass[bid]) || this.robot.totalMassKg || 0.3);
+    const xfrc = (this.data as any).xfrc_applied as Float64Array | undefined;
+    if (xfrc && xfrc.length >= (bid + 1) * 6) {
+      const o = bid * 6;
+      xfrc[o + 0] = force[0];
+      xfrc[o + 1] = force[1];
+      xfrc[o + 2] = force[2];
+      xfrc[o + 3] = torque[0];
+      xfrc[o + 4] = torque[1];
+      xfrc[o + 5] = torque[2];
+      return;
+    }
+    // Fallback if xfrc_applied is not exposed on this WASM build: semi-implicit Euler impulse.
+    this.data.qvel[0] += (force[0] / mass) * dt;
+    this.data.qvel[1] += (force[1] / mass) * dt;
+    this.data.qvel[2] += (force[2] / mass) * dt;
+    this.data.qvel[3] += (torque[0] / (mass * 0.01)) * dt;
+    this.data.qvel[4] += (torque[1] / (mass * 0.01)) * dt;
+    this.data.qvel[5] += (torque[2] / (mass * 0.01)) * dt;
+  }
+
+  clearExternalForces(): void {
+    const bid = this.bodyIdx.get(this.robot.rootBodyId);
+    const xfrc = (this.data as any).xfrc_applied as Float64Array | undefined;
+    if (bid === undefined || !xfrc || xfrc.length < (bid + 1) * 6) return;
+    const o = bid * 6;
+    for (let i = 0; i < 6; i++) xfrc[o + i] = 0;
+  }
+
+  /** Set the 3D robot spawn pose immediately (and optionally teleport the live body there). */
+  setSpawnPose(spawn: { x: number; y: number; yaw: number; z?: number; pitch?: number; roll?: number }, teleport = false): void {
+    const root = this.robot.bodies.find((b) => b.id === this.robot.rootBodyId);
+    const baseZ = (root?.pos[2] ?? this.robot.spawnZ) + Math.max(0, spawn.z ?? 0);
+    this.spawnPos = [spawn.x, spawn.y, baseZ];
+    this.spawnQuat = eulerToQuatWxyz(spawn.yaw, spawn.pitch ?? 0, spawn.roll ?? 0);
+    if (teleport) this.resetToSpawn();
   }
 
   resetToSpawn(): void {

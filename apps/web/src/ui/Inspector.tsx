@@ -80,8 +80,8 @@ export function InspectorPanel({
   onMirror?: () => void;
   onDuplicate?: () => void;
   selectedCad?: { kind: string; status: string; res?: any; error?: string } | null;
-  cadOptions?: Record<string, number | string>;
-  onCadOption?: (patch: Record<string, number | string>) => void;
+  cadOptions?: Record<string, any>;
+  onCadOption?: (patch: Record<string, any>) => void;
   onRegenerateCad?: () => void;
   onDeleteCad?: () => void;
 }) {
@@ -92,7 +92,9 @@ export function InspectorPanel({
     <div className="inspector cad-inspector">
       <div className="insp-head">
         <div className="insp-head-text">
-          <div className="insp-name">Printable CAD · {selectedCad.kind}</div>
+          <div className="insp-name">
+            Printable CAD · {selectedCad.kind === 'custom' ? `Custom: ${String(cadOptions?.name ?? cadOptions?.custom?.name ?? 'custom')}` : selectedCad.kind}
+          </div>
           <div className="insp-sub mono">{selectedCad.status === 'done' ? 'manifold-3d watertight solid' : selectedCad.status}</div>
         </div>
         {onDeleteCad && <IconButton icon="trash" label="Delete CAD part" onClick={onDeleteCad} className="danger-hover" />}
@@ -100,7 +102,7 @@ export function InspectorPanel({
       <section className="insp-card">
         <div className="insp-card-title">Parametric Dimensions (mm)</div>
         <div className="cad-params">
-          {Object.entries(cadOptions ?? {}).map(([key, value]) => (
+          {Object.entries(cadOptions ?? {}).filter(([, value]) => typeof value === 'number').map(([key, value]) => (
             <label key={key} className="cad-param-row">
               <span>{CAD_PARAM_LABELS[key] ?? key}</span>
               <input

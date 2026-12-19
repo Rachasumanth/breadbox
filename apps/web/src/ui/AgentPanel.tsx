@@ -1,11 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
 import type { Part, ProjectDoc, VerifyResponse } from '../types';
-import type { AgentEvent, AgentMode, AgentSessionRecord, PlanStep, ProjectDiff, StagedProposal, ToolCallRecord, VerifierResult } from '../agentTypes';
-import { Icon, type IconName } from './icons';
+import type { AgentAttachment, AgentEvent, AgentMode, AgentSessionRecord, PlanStep, ProjectDiff, StagedProposal, VerifierResult } from '../agentTypes';
+import { Icon } from './icons';
 import { Spinner } from './controls';
 import { diagnosticHeadline, powerSnapshot, stripMd } from './helpers';
 import { MonacoDiffView } from '../ide/MonacoDiffView';
+import { useAgentPanelLayout } from './agent/useAgentPanelLayout';
+import {
+  ATTACHMENT_ACCEPT,
+  AttachmentChips,
+  MAX_ATTACHMENTS,
+  attachmentsFromFiles,
+  filesFromDataTransfer,
+} from './agent/Attachments';
+import { CommandsMenu } from './agent/CommandsMenu';
+import { SkillsLibraryModal } from './agent/SkillsLibraryModal';
+import { AgentHistoryPopover } from './agent/AgentHistoryPopover';
+import { AgentSettingsPopover } from './agent/AgentSettingsPopover';
+import { filterSlashCommands, getSlashQuery, isKnownSlashCommand, type SlashCommandDef } from '../agentCommands';
+import { useVoiceInput } from './agent/useVoiceInput';
+import { captureAgentScreenshot, currentScreenshotView, dataUrlByteSize } from '../agentScreenshots';
 
 export interface AgentChatMessage {
   id: string;
@@ -14,11 +29,7 @@ export interface AgentChatMessage {
   tone?: 'normal' | 'error' | 'ok';
 }
 
-const DIAL_OPTIONS: Array<{ value: AgentMode; label: string; icon: IconName }> = [
-  { value: 'guide', label: 'Guide', icon: 'bookOpen' },
-  { value: 'cobuild', label: 'Co-Build', icon: 'zap' },
-  { value: 'autopilot', label: 'Auto-Pilot', icon: 'cpu' },
-];
+type OpenPopover = 'none' | 'history' | 'settings' | 'plus' | 'prompts';
 
 const SKILL_LABELS: Record<string, string> = {
   'hardware-architect': 'Hardware Architect',
@@ -53,6 +64,21 @@ function skillName(id: string): string {
   return SKILL_LABELS[id] ?? id;
 }
 
+function proposalChangeSummary(proposal: StagedProposal): string {
+  const parts: string[] = [];
+  const d = proposal.diff;
+  if (d.counts.partsAdded) parts.push(`+${d.counts.partsAdded} part${d.counts.partsAdded === 1 ? '' : 's'}`);
+  if (d.design.removed.length) parts.push(`−${d.design.removed.length} part${d.design.removed.length === 1 ? '' : 's'}`);
+  if (d.counts.partsMoved) parts.push(`~${d.counts.partsMoved} moved`);
+  if (d.design.cadChanged) parts.push('CAD');
+  if (d.counts.netsAdded) parts.push(`+${d.counts.netsAdded} net${d.counts.netsAdded === 1 ? '' : 's'}`);
+  if (d.counts.netsChanged) parts.push(`~${d.counts.netsChanged} net${d.counts.netsChanged === 1 ? '' : 's'}`);
+  if (d.counts.netsRemoved) parts.push(`−${d.counts.netsRemoved} net${d.counts.netsRemoved === 1 ? '' : 's'}`);
+  if (d.code.files.length) parts.push(`${d.code.files.length} file${d.code.files.length === 1 ? '' : 's'} (+${d.counts.linesAdded} −${d.counts.linesRemoved})`);
+  if (d.sim.changed) parts.push('sim');
+  return parts.length > 0 ? parts.join(' · ') : 'No file changes';
+}
+
 function ToolTraceCard({
   call,
   result,
@@ -70,14 +96,14 @@ function ToolTraceCard({
     <div className={`agent-tool-card ${pending ? 'is-pending' : ok ? 'is-ok' : 'is-fail'} ${expanded ? 'is-open' : ''}`} data-testid="agent-tool-card">
       <button type="button" className="agent-tool-head" onClick={onToggle} aria-expanded={expanded}>
         <span className={`agent-tool-status ${pending ? 'is-pending' : ok ? 'is-ok' : 'is-fail'}`}>
-          {pending ? <Spinner small /> : ok ? <Icon name="check" size={11} /> : <Icon name="x" size={11} />}
+          {pending ? <Spinner small /> : ok ? <Icon name="check" size={10} /> : <Icon name="x" size={10} />}
         </span>
         <span className="agent-tool-name mono">{call.name}</span>
         <span className="agent-tool-summary">
           {result?.summary ?? result?.error ?? (Object.keys(call.args ?? {}).length ? JSON.stringify(call.args).slice(0, 72) : 'running…')}
         </span>
         {result && <span className="agent-tool-ms mono">{result.durationMs < 10 ? `${result.durationMs.toFixed(1)}ms` : `${Math.round(result.durationMs)}ms`}</span>}
-        <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={12} />
+        <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size={11} />
       </button>
       {expanded && (
         <div className="agent-tool-body">
@@ -102,6 +128,14 @@ function ToolTraceCard({
 }
 
 function DiffModal({ diff, onClose }: { diff: ProjectDiff; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div className="modal-backdrop agent-diff-backdrop" onClick={onClose}>
       <div className="modal agent-diff-modal" onClick={(e) => e.stopPropagation()} data-testid="agent-diff-modal">
@@ -194,7 +228,7 @@ function DiffModal({ diff, onClose }: { diff: ProjectDiff; onClose: () => void }
 
 export function AgentPanel({
   doc,
-  catalog,
+  catalog: _catalog,
   verifyRes,
   proposal,
   events,
@@ -211,6 +245,9 @@ export function AgentPanel({
   onProvider,
   prompt,
   onPrompt,
+  attachments = [],
+  onAddAttachments,
+  onRemoveAttachment,
   onSend,
   onStop,
   onSteer,
@@ -225,11 +262,16 @@ export function AgentPanel({
   readOnly,
   selectedId,
   proposalActiveBy,
+  onRunClientActions,
+  proposalStale,
   onCollapse,
   onToast,
   onExplain,
   onFix,
   onDeterministicFix,
+  goal,
+  onClearGoal,
+  modelTier,
   busy,
   showHeader = true,
   className = '',
@@ -252,6 +294,9 @@ export function AgentPanel({
   onProvider: (p: string) => void;
   prompt: string;
   onPrompt: (v: string) => void;
+  attachments?: AgentAttachment[];
+  onAddAttachments?: (a: AgentAttachment[]) => void;
+  onRemoveAttachment?: (index: number) => void;
   onSend: (text?: string) => void;
   onStop: () => void;
   onSteer: (text: string) => void;
@@ -266,26 +311,129 @@ export function AgentPanel({
   readOnly: boolean;
   selectedId?: string | null;
   proposalActiveBy?: string | null;
+  onRunClientActions?: (actions: NonNullable<StagedProposal['clientActions']>) => void;
+  proposalStale?: boolean;
   onCollapse?: () => void;
   onToast?: (msg: string) => void;
   onExplain?: () => void;
   onFix?: () => void;
   onDeterministicFix?: () => void;
+  /** Persistent goal text (set via /goal) shown inside the options popover. */
+  goal?: string | null;
+  onClearGoal?: () => void;
+  /** Model tier setting for subsequent runs ('auto' | 'fast' | 'reasoning'). */
+  modelTier?: string;
   busy?: string | null;
   showHeader?: boolean;
   className?: string;
 }) {
   const feedRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const historyWrapRef = useRef<HTMLDivElement>(null);
+  const settingsWrapRef = useRef<HTMLDivElement>(null);
+  const plusWrapRef = useRef<HTMLDivElement>(null);
+  const promptsWrapRef = useRef<HTMLDivElement>(null);
+
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const [diffOpen, setDiffOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [openPopover, setOpenPopover] = useState<OpenPopover>('none');
+  const [plusPromptsOpen, setPlusPromptsOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
+  const [verifiersOpen, setVerifiersOpen] = useState(false);
+  const [proposalDetailsOpen, setProposalDetailsOpen] = useState(false);
+  const [runFooterOpen, setRunFooterOpen] = useState(false);
   const [mentionIdx, setMentionIdx] = useState(0);
+  const [commandIdx, setCommandIdx] = useState(0);
+  const [commandsDismissed, setCommandsDismissed] = useState(false);
+  const [mobileExpanded, setMobileExpanded] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
+  const [attachBusy, setAttachBusy] = useState(false);
+  const [screenshotBusy, setScreenshotBusy] = useState(false);
+
+  const closePopover = () => {
+    setOpenPopover('none');
+    setPlusPromptsOpen(false);
+  };
+
+  const togglePopover = (name: Exclude<OpenPopover, 'none'>) => {
+    setPlusPromptsOpen(false);
+    setOpenPopover((cur) => (cur === name ? 'none' : name));
+  };
+
+  // Close popovers on outside click and Escape.
+  useEffect(() => {
+    if (openPopover === 'none') return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (
+        historyWrapRef.current?.contains(target) ||
+        settingsWrapRef.current?.contains(target) ||
+        plusWrapRef.current?.contains(target) ||
+        promptsWrapRef.current?.contains(target)
+      ) {
+        return;
+      }
+      closePopover();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closePopover();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openPopover]);
+
+  // Reset collapsible detail sections when switching proposals.
+  useEffect(() => {
+    setProposalDetailsOpen(false);
+    setVerifiersOpen(false);
+    setRunFooterOpen(false);
+  }, [proposal?.id]);
+
+  const attachFiles = async (files: File[] | FileList) => {
+    if (!onAddAttachments || readOnly) return;
+    setAttachBusy(true);
+    try {
+      const atts = await attachmentsFromFiles(files, attachments.length, onToast);
+      if (atts.length > 0) onAddAttachments(atts);
+    } finally {
+      setAttachBusy(false);
+    }
+  };
+
+  const handleFileInputChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (files.length === 0) return;
+    await attachFiles(files);
+  };
+
+  const isFileDrag = (e: DragEvent<HTMLElement>) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+  const panelClassTokens = className.split(/\s+/);
+  const isMobileSheet = panelClassTokens.includes('is-mobile');
+  const isIdeEmbed = panelClassTokens.includes('is-ide-agent');
+  const layoutEnabled = showHeader && !isMobileSheet && !isIdeEmbed;
+  const layoutCtl = useAgentPanelLayout(layoutEnabled);
 
   const diags = (verifyRes?.diagnostics ?? []).filter((d) => d.severity !== 'info');
   const errors = diags.filter((d) => d.severity === 'error');
   const warnings = diags.filter((d) => d.severity === 'warning');
   const snap = powerSnapshot(verifyRes);
+
+  const firstErrorDetail = errors[0]
+    ? errors[0].code === 'PWR_REGULATOR_OVERLOAD'
+      ? `Motors draw ${(snap.railCurrentMa / 1000).toFixed(2)} A from the ${snap.railVoltageV.toFixed(1)} V logic rail (limit ${(snap.railMaxMa / 1000).toFixed(2)} A). Expect brownout resets.`
+      : errors[0].message
+    : undefined;
 
   const livePlan = useMemo<PlanStep[]>(() => {
     let latest: PlanStep[] = plan;
@@ -312,6 +460,10 @@ export function AgentPanel({
     return map;
   }, [events, proposal]);
 
+  const verifierList = useMemo(() => [...liveVerifiers.values()], [liveVerifiers]);
+  const verifierPassed = verifierList.filter((v) => v.pass).length;
+  const verifierFailed = verifierList.filter((v) => !v.pass && !v.skipped).length;
+
   const hasAssistantEvent = useMemo(() => events.some((e) => e.type === 'assistant' && e.content.trim().length > 0), [events]);
   const lastAssistantText = useMemo(() => {
     for (let i = events.length - 1; i >= 0; i--) {
@@ -320,6 +472,28 @@ export function AgentPanel({
     }
     return proposal?.summary ?? '';
   }, [events, proposal]);
+
+  const streamingText = useMemo(() => {
+    let lastAssistantIdx = -1;
+    for (let i = events.length - 1; i >= 0; i--) {
+      if (events[i].type === 'assistant') {
+        lastAssistantIdx = i;
+        break;
+      }
+    }
+    const parts: string[] = [];
+    for (let i = lastAssistantIdx + 1; i < events.length; i++) {
+      const ev = events[i];
+      if (ev.type === 'assistant_delta') parts.push(ev.content);
+    }
+    return parts.join('');
+  }, [events]);
+
+  const latestTurn = useMemo(() => {
+    let turn = 0;
+    for (const ev of events) if (ev.type === 'turn') turn = ev.turn;
+    return turn;
+  }, [events]);
 
   // Keep the execution feed scrolled to the newest streamed event.
   const eventCountRef = useRef(0);
@@ -365,236 +539,374 @@ export function AgentPanel({
     setMentionIdx(0);
   }, [mentionToken?.query]);
 
-  const applyMention = (item: { insert: string }) => {
-    if (!mentionToken) return;
-    const before = prompt.slice(0, mentionToken.start);
-    const next = `${before}${item.insert} `;
-    onPrompt(next);
+  // Slash-command palette (typing "/" at the start of the composer)
+  const slashQuery = getSlashQuery(prompt);
+  const commandItems = useMemo(
+    () => (slashQuery !== null && !commandsDismissed ? filterSlashCommands(slashQuery) : []),
+    [slashQuery, commandsDismissed],
+  );
+  const commandsOpen = slashQuery !== null && !commandsDismissed && commandItems.length > 0;
+  useEffect(() => {
+    setCommandIdx(0);
+  }, [slashQuery]);
+  useEffect(() => {
+    if (!prompt.startsWith('/') || prompt.includes(' ')) setCommandsDismissed(false);
+  }, [prompt]);
+
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [prompt]);
+
+  const applyCommand = (cmd: SlashCommandDef) => {
+    setCommandsDismissed(false);
+    onPrompt(`/${cmd.name}${cmd.hasArgs ? ' ' : ''}`);
     inputRef.current?.focus();
   };
 
-  const startVoice = () => {
-    const w = window as unknown as { webkitSpeechRecognition?: new () => any; SpeechRecognition?: new () => any };
-    const SR = w.webkitSpeechRecognition ?? w.SpeechRecognition;
-    if (!SR) {
-      onToast?.('Voice input is not supported in this browser — type your request instead.');
-      return;
-    }
+  const applyMention = (item: { insert: string }) => {
+    if (!mentionToken) return;
+    const before = prompt.slice(0, mentionToken.start);
+    onPrompt(`${before}${item.insert} `);
+    inputRef.current?.focus();
+  };
+
+  const triggerMentionButton = () => {
+    closePopover();
+    const needsSpace = prompt.length > 0 && !/\s$/.test(prompt);
+    const next = prompt.endsWith('@') ? prompt : `${prompt}${needsSpace ? ' ' : ''}@`;
+    onPrompt(next);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  };
+
+  const promptRef = useRef(prompt);
+  promptRef.current = prompt;
+  const voice = useVoiceInput({
+    onTranscript: (text) => {
+      const clean = text.trim();
+      if (!clean) return;
+      const base = promptRef.current;
+      onPrompt((base ? base + ' ' : '') + clean);
+    },
+    onError: (msg) => onToast?.(msg),
+  });
+
+  const captureViewScreenshot = async () => {
+    if (screenshotBusy || readOnly) return;
+    setScreenshotBusy(true);
     try {
-      const rec = new SR();
-      rec.lang = 'en-IN';
-      rec.interimResults = false;
-      rec.onresult = (e: any) => {
-        const text = e.results?.[0]?.[0]?.transcript;
-        if (text) onPrompt((prompt ? prompt + ' ' : '') + text);
-      };
-      rec.onerror = () => onToast?.('Could not capture voice — check microphone permission.');
-      rec.start();
-    } catch {
-      onToast?.('Voice input is unavailable in this browser.');
+      const dataUrl = await captureAgentScreenshot('auto');
+      if (!dataUrl) {
+        onToast?.('No 3D view to capture — open the DESIGN or SIMULATE view first.');
+        return;
+      }
+      if (!onAddAttachments) {
+        onToast?.('Screenshot captured, but attachments are not available in this panel.');
+        return;
+      }
+      const view = currentScreenshotView();
+      onAddAttachments([
+        {
+          kind: 'image',
+          name: `${view}-screenshot.jpg`,
+          mime: 'image/jpeg',
+          dataUrl,
+          size: dataUrlByteSize(dataUrl),
+        },
+      ]);
+      onToast?.(`${view === 'simulate' ? 'Simulation' : 'Design'} screenshot attached.`);
+    } catch (e) {
+      onToast?.(`Screenshot failed: ${(e as Error).message}`);
+    } finally {
+      setScreenshotBusy(false);
     }
   };
 
   const authGateCall = proposal?.toolCalls.find((t) => t.errorCode === 'EMAIL_VERIFIED_REQUIRED');
   const autoApplied = !!proposal?.autoApplied;
-  const rlActions = proposal?.clientActions?.filter((a) => a.type.includes('rl')) ?? [];
-  const activeSessionTitle = sessions.find((s) => s.id === sessionId)?.title;
-  const guestAuthBlocked = !!proposal && proposal.toolCalls.some((t) => t.errorCode === 'EMAIL_VERIFIED_REQUIRED') && !proposal.diff.hasChanges && (proposal.clientActions?.length ?? 0) === 0;
+  const rlActions = proposal?.clientActions?.filter((a) => a.type.includes('rl') || a.type === 'load_onnx_policy') ?? [];
+  const guestAuthBlocked =
+    !!proposal &&
+    proposal.toolCalls.some((t) => t.errorCode === 'EMAIL_VERIFIED_REQUIRED') &&
+    !proposal.diff.hasChanges &&
+    (proposal.clientActions?.length ?? 0) === 0;
+
+  const lastClarificationIdx = (() => {
+    let idx = -1;
+    events.forEach((e, i) => {
+      if (e.type === 'clarification') idx = i;
+    });
+    return idx;
+  })();
+  const clarificationAnswered = lastClarificationIdx >= 0 && events.slice(lastClarificationIdx + 1).some((e) => e.type === 'user');
+  const clarificationEv =
+    lastClarificationIdx >= 0 && !clarificationAnswered
+      ? (events[lastClarificationIdx] as { type: 'clarification'; question: string; choices?: string[] })
+      : undefined;
+  const proposalClarification =
+    proposal?.stopReason === 'clarification' ? ((proposal as any).clarification as { question: string; choices?: string[] } | undefined) : undefined;
+  const clarificationText =
+    clarificationEv?.question ?? (clarificationAnswered ? '' : proposalClarification?.question ?? (proposal?.stopReason === 'clarification' ? proposal.summary : ''));
+  const clarificationChoices = clarificationEv?.choices ?? (clarificationAnswered ? undefined : proposalClarification?.choices);
   const showProposalCard =
     !!proposal &&
     !autoApplied &&
     !guestAuthBlocked &&
+    proposal.stopReason !== 'clarification' &&
     proposal.mode !== 'guide' &&
     (proposal.diff.hasChanges || (proposal.clientActions?.length ?? 0) > 0 || proposal.verifiers.results.length > 0);
 
+  const planDone = livePlan.filter((s) => s.status === 'done').length;
+  const planActive = livePlan.find((s) => s.status === 'active') ?? livePlan.find((s) => s.status === 'pending');
+
+  // Subtle status dot & active-skill count badge on the Settings icon.
+  const settingsDotKind: 'error' | 'warn' | 'accent' | null =
+    errors.length > 0 || !!agentError
+      ? 'error'
+      : warnings.length > 0 || !!proposalStale
+        ? 'warn'
+        : dial === 'autopilot' || !!goal
+          ? 'accent'
+          : null;
+
+  const settingsTooltip = `Options · ${dial === 'guide' ? 'Guide' : dial === 'cobuild' ? 'Co-Build' : 'Auto-Pilot'}${liveSkills.length ? ` · ${liveSkills.length} skill${liveSkills.length === 1 ? '' : 's'}` : ''}${errors.length ? ` · ${errors.length} defect${errors.length === 1 ? '' : 's'}` : ''}`;
+
+  const renderSettingsButton = (placement: 'down' | 'up') => (
+    <div className="agent-pop-wrap" ref={settingsWrapRef}>
+      <button
+        type="button"
+        className={`agent-icon-btn${openPopover === 'settings' ? ' is-active' : ''}`}
+        onClick={() => togglePopover('settings')}
+        title={settingsTooltip}
+        aria-label="Agent options"
+        aria-expanded={openPopover === 'settings'}
+        data-testid="agent-settings-btn"
+      >
+        <Icon name="sliders" size={14} />
+        {liveSkills.length > 0 && (
+          <span className="agent-icon-badge" data-testid="agent-settings-badge" aria-label={`${liveSkills.length} active skills`}>
+            {liveSkills.length}
+          </span>
+        )}
+        {liveSkills.length === 0 && settingsDotKind && (
+          <span className={`agent-icon-dot is-${settingsDotKind}`} data-testid="agent-settings-dot" aria-hidden="true" />
+        )}
+      </button>
+      {openPopover === 'settings' && (
+        <AgentSettingsPopover
+          placement={placement}
+          dial={dial}
+          onDial={onDial}
+          provider={provider}
+          onProvider={onProvider}
+          modelTier={modelTier}
+          skills={liveSkills}
+          skillName={skillName}
+          onOpenSkills={() => setSkillsOpen(true)}
+          goal={goal}
+          onClearGoal={onClearGoal}
+          errorCount={errors.length}
+          warningCount={warnings.length}
+          firstErrorTitle={errors[0]?.title}
+          firstErrorDetail={firstErrorDetail}
+          firstWarningTitle={warnings[0]?.title}
+          firstWarningMessage={warnings[0]?.message}
+          agentError={agentError}
+          readOnly={readOnly}
+          agentBusy={agentBusy}
+          onFix={onFix}
+          onExplain={onExplain}
+          onDeterministicFix={onDeterministicFix}
+          layoutEnabled={layoutEnabled}
+          isCustomLayout={layoutCtl.isCustom}
+          onResetLayout={layoutCtl.resetLayout}
+          onClose={closePopover}
+        />
+      )}
+    </div>
+  );
+
+  const isEmpty = events.length === 0 && !proposal && !agentBusy;
+  const panelClassName = `ai-panel agent-panel ${className}${layoutCtl.isCustom ? ' is-floating' : ''}${layoutEnabled ? ' is-resizable' : ''}${isMobileSheet ? ' is-mobile-sheet' : ''}${mobileExpanded ? ' is-mobile-expanded' : ''}`;
+
+  const canSend = !readOnly && prompt.trim().length > 0 && (!busy || agentBusy);
+
   return (
-    <div className={`ai-panel agent-panel ${className}`} data-testid="agent-panel">
+    <div ref={layoutCtl.panelRef} className={panelClassName} style={layoutCtl.style} data-testid="agent-panel">
+      {isMobileSheet && (
+        <div className="agent-mobile-bar">
+          <button
+            type="button"
+            className="agent-mobile-handle"
+            data-testid="agent-mobile-handle"
+            onClick={() => setMobileExpanded((v) => !v)}
+            aria-label={mobileExpanded ? 'Collapse agent sheet' : 'Expand agent sheet full screen'}
+            title={mobileExpanded ? 'Collapse agent sheet' : 'Expand agent sheet full screen'}
+          >
+            <span className="agent-mobile-grip" aria-hidden="true" />
+            <span>{mobileExpanded ? 'Collapse' : 'Expand full screen'}</span>
+            <Icon name={mobileExpanded ? 'chevronDown' : 'maximize'} size={13} />
+          </button>
+        </div>
+      )}
+
       {showHeader && (
-        <div className="ai-head agent-head">
+        <div
+          className={`ai-head agent-head ${layoutEnabled ? 'is-drag-handle' : ''}`}
+          data-testid={layoutEnabled ? 'agent-drag-handle' : undefined}
+          title={layoutEnabled ? 'Drag to move · double-click to reset' : undefined}
+          {...(layoutEnabled ? layoutCtl.dragHandleProps : {})}
+        >
           <div className="ai-title">
-            <Icon name="sparkles" size={16} />
+            {layoutEnabled && (
+              <span className="agent-drag-grip" aria-hidden="true">
+                <i /><i /><i /><i /><i /><i />
+              </span>
+            )}
+            <Icon name="sparkles" size={14} className="agent-title-icon" />
             <span>Breadbox Agent</span>
           </div>
           <div className="agent-head-actions">
-            <div className="agent-session-wrap">
+            <div className="agent-pop-wrap" ref={historyWrapRef}>
               <button
                 type="button"
-                className="agent-session-btn"
-                onClick={() => setHistoryOpen((v) => !v)}
-                title="Session history"
-                aria-label="Session history"
+                className={`agent-icon-btn${openPopover === 'history' ? ' is-active' : ''}`}
+                onClick={() => togglePopover('history')}
+                title="New task & history"
+                aria-label="New task and session history"
+                aria-expanded={openPopover === 'history'}
                 data-testid="agent-session-btn"
               >
-                <Icon name="clock" size={13} />
-                <span>{activeSessionTitle ? activeSessionTitle.slice(0, 16) : 'New Task'}</span>
-                <Icon name="chevronDown" size={11} />
+                <Icon name="clock" size={14} />
               </button>
-              {historyOpen && (
-                <>
-                  <div className="menu-backdrop" onClick={() => setHistoryOpen(false)} />
-                  <div className="agent-session-menu" role="menu" data-testid="agent-session-menu">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setHistoryOpen(false);
-                        onNewTask();
-                      }}
-                    >
-                      <Icon name="plus" size={13} /> New Task
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setHistoryOpen(false);
-                        onNewTask();
-                        onToast?.('Context cleared — starting fresh.');
-                      }}
-                    >
-                      <Icon name="refresh" size={13} /> Clear Context
-                    </button>
-                    <div className="menu-sep" />
-                    {sessions.length === 0 && <div className="agent-session-empty">No past sessions yet</div>}
-                    {sessions.slice(0, 12).map((s) => (
-                      <button
-                        key={s.id}
-                        type="button"
-                        role="menuitem"
-                        className={s.id === sessionId ? 'is-active' : ''}
-                        onClick={() => {
-                          setHistoryOpen(false);
-                          onResumeSession(s.id);
-                        }}
-                      >
-                        <Icon name={s.mode === 'guide' ? 'bookOpen' : s.mode === 'autopilot' ? 'cpu' : 'zap'} size={13} />
-                        <span className="agent-session-item-text">
-                          <b>{s.title}</b>
-                          <em className="mono">{s.mode} · {new Date(s.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</em>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </>
+              {openPopover === 'history' && (
+                <AgentHistoryPopover
+                  sessions={sessions}
+                  sessionId={sessionId}
+                  onNewTask={onNewTask}
+                  onClearContext={() => {
+                    onNewTask();
+                    onToast?.('Context cleared — starting fresh.');
+                  }}
+                  onResumeSession={onResumeSession}
+                  onClose={closePopover}
+                />
               )}
             </div>
+            {renderSettingsButton('down')}
             {onCollapse && (
-              <button type="button" className="mini-icon" onClick={onCollapse} title="Close panel" aria-label="Close panel">
+              <button type="button" className="agent-icon-btn" onClick={onCollapse} title="Close panel" aria-label="Close panel">
                 <Icon name="x" size={15} />
               </button>
             )}
           </div>
         </div>
       )}
-      <div className="ai-dial-wrap">
-        <div className="ai-dial" role="tablist" aria-label="Automation dial">
-          {DIAL_OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              role="tab"
-              aria-selected={dial === o.value}
-              className={`ai-dial-btn ${dial === o.value ? 'is-active' : ''}`}
-              onClick={() => onDial(o.value)}
-              title={o.value === 'guide' ? 'Read-only: inspects and explains without mutating' : o.value === 'cobuild' ? 'Stages a verified proposal you approve' : 'Runs end-to-end and auto-applies only after all verifiers pass'}
-            >
-              <Icon name={o.icon} size={14} />
-              <span>{o.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="ai-mode-line agent-mode-line">
-          <span className="ai-ready-dot" /> {dial === 'guide' ? 'Guide · read-only' : dial === 'cobuild' ? 'Co-Build · staged proposal' : 'Auto-Pilot · auto-apply'}
-          <select
-            className="agent-provider-select"
-            aria-label="Agent engine"
-            value={provider}
-            onChange={(e) => onProvider(e.target.value)}
-            title="Model provider / deterministic offline simulator"
-          >
-            <option value="auto">Auto (Fireworks)</option>
-            <option value="fireworks">Fireworks only</option>
-            <option value="local">Local deterministic</option>
-          </select>
-        </div>
-        <div className="agent-skill-row" data-testid="agent-skill-row">
-          {liveSkills.length === 0 ? (
-            <span className="agent-skill-pill is-idle"><Icon name="sparkles" size={11} /> Auto skill routing</span>
-          ) : (
-            liveSkills.map((s) => (
-              <span key={s} className="agent-skill-pill" data-testid="agent-skill-pill">
-                <Icon name="sparkles" size={11} /> Skill: {skillName(s)}
-              </span>
-            ))
-          )}
-          {proposalActiveBy && proposal && <span className="agent-mp-badge" data-testid="agent-mp-badge">AI Proposal Active ({proposalActiveBy})</span>}
-          {agentBusy && <span className="agent-live-badge"><Spinner small /> streaming</span>}
-        </div>
-      </div>
 
       {livePlan.length > 0 && (
-        <div className="agent-plan-card" data-testid="agent-plan-card">
-          <div className="agent-plan-head">
-            <b><Icon name="checkSquare" size={13} /> Plan</b>
-            <span className="mono muted">{livePlan.filter((s) => s.status === 'done').length}/{livePlan.length}</span>
-          </div>
-          <ol className="agent-plan-list">
-            {livePlan.map((s) => (
-              <li key={s.id} className={`is-${s.status}`}>
-                <span className="agent-plan-glyph">{statusGlyph(s.status)}</span>
-                <span>{s.title}</span>
-              </li>
-            ))}
-          </ol>
+        <div className={`agent-plan-card ${planOpen ? 'is-open' : 'is-collapsed'}`} data-testid="agent-plan-card">
+          <button
+            type="button"
+            className="agent-plan-head"
+            onClick={() => setPlanOpen((v) => !v)}
+            aria-expanded={planOpen}
+            title={planOpen ? 'Collapse plan' : 'Expand plan'}
+            data-testid="agent-plan-toggle"
+          >
+            <Icon name="checkSquare" size={11} />
+            <b>Plan</b>
+            <span className="agent-plan-current">{planActive ? planActive.title : 'All steps done'}</span>
+            <span className="mono muted agent-plan-count">{planDone}/{livePlan.length}</span>
+            <Icon name={planOpen ? 'chevronDown' : 'chevronRight'} size={11} />
+          </button>
+          {planOpen && (
+            <ol className="agent-plan-list">
+              {livePlan.map((s) => (
+                <li key={s.id} className={`is-${s.status}`}>
+                  <span className="agent-plan-glyph">{statusGlyph(s.status)}</span>
+                  <span>{s.title}</span>
+                </li>
+              ))}
+            </ol>
+          )}
         </div>
       )}
 
-      <div className="ai-feed agent-feed" ref={feedRef}>
-        {errors.length > 0 && (
-          <div className="defect-card">
-            <div className="defect-title">
-              <Icon name="warning" size={15} />
-              CRITICAL DEFECT: {errors[0].title}
+      <div className={`ai-feed agent-feed${isEmpty ? ' is-empty' : ''}`} ref={feedRef}>
+        {isEmpty && (
+          <div className="agent-empty-state" data-testid="agent-empty-state">
+            <div className="agent-empty-glyph" aria-hidden="true">
+              <Icon name="sparkles" size={16} />
             </div>
-            <div className="defect-body">
-              {errors[0].code === 'PWR_REGULATOR_OVERLOAD'
-                ? `Motors draw ${(snap.railCurrentMa / 1000).toFixed(2)} A from the ${snap.railVoltageV.toFixed(1)} V logic rail (limit ${(snap.railMaxMa / 1000).toFixed(2)} A). Expect brownout resets.`
-                : errors[0].message}
-            </div>
-            {!readOnly && onFix && (
-              <div className="agent-defect-actions">
-                <button type="button" className="btn btn-primary agent-mini-btn" onClick={onFix} disabled={agentBusy}>
-                  <Icon name="zap" size={13} /> Auto-Fix via AI
+            <p className="agent-empty-line">Ask about your circuit, CAD, or firmware.</p>
+            <div className="agent-prompts-anchor" ref={promptsWrapRef}>
+              <div className="agent-empty-actions">
+                <button
+                  type="button"
+                  className={`agent-subtle-pill${openPopover === 'prompts' ? ' is-active' : ''}`}
+                  onClick={() => togglePopover('prompts')}
+                  aria-expanded={openPopover === 'prompts'}
+                  data-testid="agent-prompts-btn"
+                >
+                  <Icon name="sparkles" size={11} />
+                  <span>Prompts</span>
+                  <Icon name={openPopover === 'prompts' ? 'chevronDown' : 'chevronRight'} size={11} />
                 </button>
-                {onExplain && (
-                  <button type="button" className="btn btn-outline agent-mini-btn" onClick={onExplain}>
-                    Explain Physics
+                {errors.length > 0 && (
+                  <button
+                    type="button"
+                    className="agent-subtle-pill is-error"
+                    onClick={() => {
+                      if (!readOnly && onFix) onFix();
+                      else togglePopover('settings');
+                    }}
+                    title={errors[0]?.title}
+                    data-testid="agent-issue-pill"
+                  >
+                    <Icon name="warning" size={11} />
+                    <span>
+                      {errors.length} issue{errors.length === 1 ? '' : 's'}
+                      {!readOnly && onFix ? ' · Fix' : ''}
+                    </span>
                   </button>
                 )}
-                {onDeterministicFix && (
-                  <button type="button" className="btn btn-ghost agent-mini-btn" onClick={onDeterministicFix}>
-                    Deterministic repair
+                {errors.length === 0 && warnings.length > 0 && (
+                  <button
+                    type="button"
+                    className="agent-subtle-pill is-warn"
+                    onClick={() => togglePopover('settings')}
+                    title={warnings[0]?.title}
+                    data-testid="agent-warning-pill"
+                  >
+                    <Icon name="warning" size={11} />
+                    <span>{warnings.length} warning{warnings.length === 1 ? '' : 's'}</span>
                   </button>
                 )}
               </div>
-            )}
-          </div>
-        )}
-        {errors.length === 0 && warnings.length > 0 && (
-          <div className="defect-card is-warn">
-            <div className="defect-title">
-              <Icon name="warning" size={15} />
-              WARNING: {warnings[0].title}
-            </div>
-            <div className="defect-body">{warnings[0].message}</div>
-          </div>
-        )}
-        {errors.length === 0 && warnings.length === 0 && events.length === 0 && !proposal && (
-          <div className="ok-card">
-            <span className="ok-card-icon"><Icon name="shieldCheck" size={16} /></span>
-            <div>
-              <b>All deterministic systems verified</b>
-              <div>0 faults · 0 warnings — ready to inspect, simulate and build with the agent.</div>
+              {openPopover === 'prompts' && (
+                <div className="agent-popover agent-prompts-pop" role="menu" aria-label="Quick prompts" data-testid="agent-prompts-pop">
+                  {QUICK_PROMPTS.map((q) => (
+                    <button
+                      key={q}
+                      type="button"
+                      role="menuitem"
+                      className="agent-pop-item"
+                      onClick={() => {
+                        closePopover();
+                        onSend(q);
+                      }}
+                    >
+                      <Icon name={q.startsWith('Build') ? 'cpu' : q.includes('mount') ? 'mount' : q.includes('brownout') ? 'activity' : q.includes('PID') ? 'code' : 'flask'} size={12} />
+                      <span>{q}</span>
+                    </button>
+                  ))}
+                  <div className="agent-mention-hint">
+                    <Icon name="info" size={10} /> Type <b>@</b> for parts/nets/files or <b>/</b> for commands.
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -603,8 +915,12 @@ export function AgentPanel({
           if (ev.type === 'user') {
             return (
               <div key={`u-${idx}`} className="chat-user">
-                <div className="chat-user-meta">You</div>
-                <div className="chat-user-bubble">{ev.content}</div>
+                <div className="chat-user-bubble">
+                  {ev.attachments && ev.attachments.length > 0 && (
+                    <AttachmentChips attachments={ev.attachments} compact testId="chat-user-attachments" />
+                  )}
+                  <div>{ev.content}</div>
+                </div>
               </div>
             );
           }
@@ -622,67 +938,128 @@ export function AgentPanel({
           if (ev.type === 'assistant') {
             return (
               <div key={`as-${idx}`} className="agent-msg">
-                <div className="agent-avatar"><Icon name="logo" size={16} /></div>
+                <div className="agent-avatar"><Icon name="logo" size={13} /></div>
                 <div className="agent-msg-body">
-                  <div className="agent-name">Breadbox Agent</div>
                   <p>{stripMd(ev.content)}</p>
                 </div>
+              </div>
+            );
+          }
+          if (ev.type === 'assistant_delta') return null;
+          if (ev.type === 'diff') {
+            return (
+              <div key={`df-${idx}`} className="agent-compacted" data-testid="agent-diff-ready">
+                <Icon name="layers" size={11} /> Diff ready · {ev.diff.shortSummary}
               </div>
             );
           }
           if (ev.type === 'reasoning') {
             return (
               <div key={`rs-${idx}`} className="agent-reasoning">
-                <Icon name="lightbulb" size={12} /> {ev.content.slice(0, 280)}
+                <Icon name="lightbulb" size={11} /> {ev.content.slice(0, 280)}
               </div>
             );
           }
           if (ev.type === 'guard') {
             return (
               <div key={`gd-${idx}`} className={`agent-guard is-${ev.kind}`} data-testid="agent-guard">
-                <Icon name="warning" size={13} /> <span>{ev.message}</span>
+                <Icon name="warning" size={12} /> <span>{ev.message}</span>
               </div>
             );
           }
           if (ev.type === 'compacted') {
             return (
               <div key={`cp-${idx}`} className="agent-compacted">
-                <Icon name="layers" size={12} /> Context compacted into working memory.
+                <Icon name="layers" size={11} /> Context compacted.
               </div>
             );
           }
           if (ev.type === 'error') {
             return (
               <div key={`er-${idx}`} className="agent-guard is-budget">
-                <Icon name="warning" size={13} /> <span>{ev.message}</span>
+                <Icon name="warning" size={12} /> <span>{ev.message}</span>
               </div>
             );
           }
           return null;
         })}
 
-        {agentBusy && !lastAssistantText && events.length <= 2 && (
-          <div className="agent-thinking"><Spinner small /> Agent is inspecting the canonical project…</div>
+        {streamingText.trim() && (
+          <div className="agent-msg is-streaming" data-testid="agent-streaming-msg">
+            <div className="agent-avatar"><Icon name="logo" size={13} /></div>
+            <div className="agent-msg-body">
+              <p>{stripMd(streamingText)}</p>
+            </div>
+          </div>
+        )}
+
+        {agentBusy && (
+          <div className="agent-thinking" data-testid="agent-turn-indicator">
+            <Spinner small />
+            <span>{latestTurn > 0 ? `Turn ${latestTurn} · working…` : 'Working…'}</span>
+          </div>
         )}
 
         {!hasAssistantEvent && Object.keys(expandedTools).length === 0 && !agentBusy && lastAssistantText && !proposal && (
           <div className="agent-msg">
-            <div className="agent-avatar"><Icon name="logo" size={16} /></div>
+            <div className="agent-avatar"><Icon name="logo" size={13} /></div>
             <div className="agent-msg-body">
-              <div className="agent-name">Breadbox Agent</div>
               <p>{stripMd(lastAssistantText)}</p>
             </div>
           </div>
         )}
 
-        {proposal && liveVerifiers.size > 0 && (
-          <div className="agent-verifier-row" data-testid="agent-verifier-row">
-            {[...liveVerifiers.values()].map((v) => (
-              <span key={v.id} className={`agent-verifier-badge ${v.pass ? 'is-pass' : 'is-fail'} ${v.skipped ? 'is-skipped' : ''}`} title={v.summary} data-testid={`verifier-${v.id}`}>
-                {v.pass ? <Icon name="check" size={11} /> : <Icon name="x" size={11} />}
-                {VERIFIER_LABELS[v.id] ?? v.id.toUpperCase()} {v.skipped ? 'SKIP' : v.pass ? 'PASS' : 'FAIL'}
+        {verifierList.length > 0 && (
+          <div className="agent-verifier-wrap" data-testid="agent-verifier-row">
+            <button
+              type="button"
+              className={`agent-verifier-toggle ${verifierFailed > 0 ? 'is-fail' : 'is-pass'}`}
+              onClick={() => setVerifiersOpen((v) => !v)}
+              aria-expanded={verifiersOpen}
+              data-testid="agent-verifiers-toggle"
+            >
+              {verifierFailed > 0 ? <Icon name="x" size={10} /> : <Icon name="check" size={10} />}
+              <span>
+                Verifiers · {verifierFailed > 0 ? `${verifierFailed} failed` : `${verifierPassed}/${verifierList.length} passed`}
               </span>
-            ))}
+              <Icon name={verifiersOpen ? 'chevronDown' : 'chevronRight'} size={10} />
+            </button>
+            {verifiersOpen && (
+              <div className="agent-verifier-row">
+                {verifierList.map((v) => (
+                  <span key={v.id} className={`agent-verifier-badge ${v.pass ? 'is-pass' : 'is-fail'} ${v.skipped ? 'is-skipped' : ''}`} title={v.summary} data-testid={`verifier-${v.id}`}>
+                    {v.pass ? <Icon name="check" size={10} /> : <Icon name="x" size={10} />}
+                    {VERIFIER_LABELS[v.id] ?? v.id.toUpperCase()} {v.skipped ? 'SKIP' : v.pass ? 'PASS' : 'FAIL'}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {clarificationText && (
+          <div className="agent-msg agent-clarification" data-testid="agent-clarification">
+            <div className="agent-avatar"><Icon name="logo" size={13} /></div>
+            <div className="agent-msg-body">
+              <div className="agent-name">Needs your input</div>
+              <p className="agent-clarification-q">{stripMd(clarificationText)}</p>
+              {clarificationChoices && clarificationChoices.length > 0 && (
+                <div className="agent-choices" data-testid="agent-clarification-choices">
+                  {clarificationChoices.map((c, i) => (
+                    <button
+                      key={`${i}:${c}`}
+                      type="button"
+                      className="agent-choice-btn"
+                      data-testid="agent-clarification-choice"
+                      disabled={agentBusy}
+                      onClick={() => onSend(c)}
+                    >
+                      {stripMd(c)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -697,7 +1074,7 @@ export function AgentPanel({
 
         {proposal && authGateCall && (
           <div className="agent-auth-gate" data-testid="agent-rl-auth-gate">
-            <div className="agent-auth-gate-head"><Icon name="lock" size={14} /> Email verification required</div>
+            <div className="agent-auth-gate-head"><Icon name="lock" size={13} /> Email verification required</div>
             <p>{authGateCall.error ?? 'Verify your email to launch RL training on the backend VM.'}</p>
             <button
               type="button"
@@ -706,30 +1083,53 @@ export function AgentPanel({
                 onRequestAuth('Verify your email to run uninterrupted RL training on the backend VM', () => onSend(proposal.prompt))
               }
             >
-              <Icon name="user" size={14} /> Verify Email &amp; Resume RL Task
+              <Icon name="user" size={13} /> Verify Email &amp; Resume RL Task
             </button>
           </div>
         )}
 
         {proposal && rlActions.length > 0 && (
           <div className="agent-rl-card" data-testid="agent-rl-card">
-            <div className="agent-rl-head"><Icon name="flask" size={14} /> RL Studio job proposal</div>
-            {rlActions.map((a, i) => (
-              <div key={i} className="agent-rl-body">
-                <span className="pill is-ok">{a.type}</span>
-                {a.params && (
-                  <dl className="agent-rl-kv">
-                    {Object.entries(a.params).slice(0, 6).map(([k, v]) => (
-                      <div key={k}>
-                        <dt>{k}</dt>
-                        <dd className="mono">{String(v).slice(0, 80)}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </div>
-            ))}
-            <div className="muted small">Backend VM PPO job · Email verified · reward weights staged by RL Trainer skill.</div>
+            <div className="agent-rl-head"><Icon name="flask" size={13} /> RL Studio job proposal</div>
+            {rlActions.map((a, i) => {
+              const actionLabel =
+                a.type === 'submit_rl_job'
+                  ? 'Launch RL job'
+                  : a.type === 'stop_rl_job'
+                    ? 'Stop RL job'
+                    : a.type === 'load_onnx_policy'
+                      ? 'Load policy'
+                      : a.type;
+              const actionIcon = a.type === 'submit_rl_job' ? 'play' : a.type === 'stop_rl_job' ? 'stop' : 'download';
+              return (
+                <div key={i} className="agent-rl-body">
+                  <div className="agent-rl-action-row">
+                    <span className="pill is-ok">{a.type}</span>
+                    {onRunClientActions && (
+                      <button
+                        type="button"
+                        className="btn btn-outline agent-mini-btn"
+                        disabled={readOnly || !!busy || agentBusy}
+                        onClick={() => onRunClientActions([a])}
+                        data-testid={`agent-rl-action-${a.type}`}
+                      >
+                        <Icon name={actionIcon} size={12} /> {actionLabel}
+                      </button>
+                    )}
+                  </div>
+                  {a.params && (
+                    <dl className="agent-rl-kv">
+                      {Object.entries(a.params).slice(0, 6).map(([k, v]) => (
+                        <div key={k}>
+                          <dt>{k}</dt>
+                          <dd className="mono">{String(v).slice(0, 80)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
 
@@ -737,55 +1137,84 @@ export function AgentPanel({
           <div className="proposal-card agent-proposal-card" data-testid="agent-proposal-card">
             <div className="proposal-card-head">
               <b>Staged proposal</b>
-              <span className={`pill ${proposal!.verifiers.pass ? 'is-ok' : 'is-bad'}`}>
-                {proposal!.verifiers.pass ? 'verified' : `${proposal!.verifiers.errors.length} unresolved`}
-              </span>
+              <div className="agent-proposal-pills">
+                {proposalActiveBy && (
+                  <span className="agent-mp-badge" data-testid="agent-mp-badge">{proposalActiveBy}</span>
+                )}
+                <span className={`pill ${proposal!.verifiers.pass ? 'is-ok' : 'is-bad'}`}>
+                  {proposal!.verifiers.pass ? 'verified' : `${proposal!.verifiers.errors.length} unresolved`}
+                </span>
+              </div>
             </div>
             {proposal!.summary && <p className="proposal-summary">{stripMd(proposal!.summary)}</p>}
-            <div className="agent-proposal-groups">
-              <div className={`agent-change-group ${proposal!.diff.design.added.length || proposal!.diff.design.removed.length || proposal!.diff.design.moved.length || proposal!.diff.design.cadChanged ? 'has-change' : ''}`}>
-                <span className="mode-dot design" /> <b>DESIGN</b>
-                <em>
-                  {proposal!.diff.counts.partsAdded ? `+${proposal!.diff.counts.partsAdded} parts ` : ''}
-                  {proposal!.diff.counts.partsMoved ? `~${proposal!.diff.counts.partsMoved} moved ` : ''}
-                  {proposal!.diff.design.cadChanged ? '+CAD ' : ''}
-                  {!proposal!.diff.design.added.length && !proposal!.diff.design.removed.length && !proposal!.diff.design.moved.length && !proposal!.diff.design.cadChanged ? 'no change' : ''}
-                </em>
+            <button
+              type="button"
+              className="agent-collapse-row"
+              onClick={() => setProposalDetailsOpen((v) => !v)}
+              aria-expanded={proposalDetailsOpen}
+            >
+              <span>{proposalChangeSummary(proposal!)}</span>
+              <Icon name={proposalDetailsOpen ? 'chevronDown' : 'chevronRight'} size={11} />
+            </button>
+            {proposalDetailsOpen && (
+              <div className="agent-proposal-details">
+                <div className="agent-proposal-groups">
+                  <div className={`agent-change-group ${proposal!.diff.design.added.length || proposal!.diff.design.removed.length || proposal!.diff.design.moved.length || proposal!.diff.design.cadChanged ? 'has-change' : ''}`}>
+                    <span className="mode-dot design" /> <b>DESIGN</b>
+                    <em>
+                      {proposal!.diff.counts.partsAdded ? `+${proposal!.diff.counts.partsAdded} parts ` : ''}
+                      {proposal!.diff.counts.partsMoved ? `~${proposal!.diff.counts.partsMoved} moved ` : ''}
+                      {proposal!.diff.design.cadChanged ? '+CAD ' : ''}
+                      {!proposal!.diff.design.added.length && !proposal!.diff.design.removed.length && !proposal!.diff.design.moved.length && !proposal!.diff.design.cadChanged ? 'no change' : ''}
+                    </em>
+                  </div>
+                  <div className={`agent-change-group ${proposal!.diff.wire.added.length || proposal!.diff.wire.removed.length || proposal!.diff.wire.changed.length ? 'has-change' : ''}`}>
+                    <span className="mode-dot wire" /> <b>WIRE</b>
+                    <em>
+                      {proposal!.diff.counts.netsAdded ? `+${proposal!.diff.counts.netsAdded} nets ` : ''}
+                      {proposal!.diff.counts.netsChanged ? `~${proposal!.diff.counts.netsChanged} nets ` : ''}
+                      {proposal!.diff.counts.netsRemoved ? `-${proposal!.diff.counts.netsRemoved} nets ` : ''}
+                      {!proposal!.diff.wire.added.length && !proposal!.diff.wire.removed.length && !proposal!.diff.wire.changed.length ? 'no change' : ''}
+                    </em>
+                  </div>
+                  <div className={`agent-change-group ${proposal!.diff.code.files.length ? 'has-change' : ''}`}>
+                    <span className="mode-dot code" /> <b>CODE</b>
+                    <em>
+                      {proposal!.diff.code.files.length ? `${proposal!.diff.code.files.length} file(s) +${proposal!.diff.counts.linesAdded} −${proposal!.diff.counts.linesRemoved}` : 'no change'}
+                    </em>
+                  </div>
+                  <div className={`agent-change-group ${proposal!.diff.sim.changed ? 'has-change' : ''}`}>
+                    <span className="mode-dot sim" /> <b>SIM</b>
+                    <em>{proposal!.diff.sim.changed ? 'config changed' : 'no change'}</em>
+                  </div>
+                </div>
+                {proposal!.diff.summaryLines.length > 0 && (
+                  <ul className="diff-lines">
+                    {proposal!.diff.summaryLines.slice(0, 8).map((l, i) => (
+                      <li key={i} className={l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.startsWith('~') ? 'mod' : ''}>{l}</li>
+                    ))}
+                  </ul>
+                )}
               </div>
-              <div className={`agent-change-group ${proposal!.diff.wire.added.length || proposal!.diff.wire.removed.length || proposal!.diff.wire.changed.length ? 'has-change' : ''}`}>
-                <span className="mode-dot wire" /> <b>WIRE</b>
-                <em>
-                  {proposal!.diff.counts.netsAdded ? `+${proposal!.diff.counts.netsAdded} nets ` : ''}
-                  {proposal!.diff.counts.netsChanged ? `~${proposal!.diff.counts.netsChanged} nets ` : ''}
-                  {proposal!.diff.counts.netsRemoved ? `-${proposal!.diff.counts.netsRemoved} nets ` : ''}
-                  {!proposal!.diff.wire.added.length && !proposal!.diff.wire.removed.length && !proposal!.diff.wire.changed.length ? 'no change' : ''}
-                </em>
-              </div>
-              <div className={`agent-change-group ${proposal!.diff.code.files.length ? 'has-change' : ''}`}>
-                <span className="mode-dot code" /> <b>CODE</b>
-                <em>
-                  {proposal!.diff.code.files.length ? `${proposal!.diff.code.files.length} file(s) +${proposal!.diff.counts.linesAdded} −${proposal!.diff.counts.linesRemoved}` : 'no change'}
-                </em>
-              </div>
-              <div className={`agent-change-group ${proposal!.diff.sim.changed ? 'has-change' : ''}`}>
-                <span className="mode-dot sim" /> <b>SIM</b>
-                <em>{proposal!.diff.sim.changed ? 'config changed' : 'no change'}</em>
-              </div>
-            </div>
-            {proposal!.diff.summaryLines.length > 0 && (
-              <ul className="diff-lines">
-                {proposal!.diff.summaryLines.slice(0, 8).map((l, i) => (
-                  <li key={i} className={l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : l.startsWith('~') ? 'mod' : ''}>{l}</li>
-                ))}
-              </ul>
             )}
             <label className="check-row">
               <input type="checkbox" checked={previewProposal} onChange={(e) => onPreviewProposal(e.target.checked)} />
               <span>Preview proposal in 3D</span>
             </label>
+            {proposalStale && (
+              <div className="fix-error" data-testid="agent-stale-proposal">
+                This proposal was staged on an older project revision — re-run the task to refresh it.
+              </div>
+            )}
             {agentError && <div className="fix-error">{agentError}</div>}
             <div className="proposal-actions">
-              <button type="button" className="btn btn-primary" onClick={onAcceptProposal} disabled={!!busy || agentBusy || !proposal!.verifiers.pass} title={!proposal!.verifiers.pass ? 'Resolve verifier errors before applying' : ''}>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={onAcceptProposal}
+                disabled={!!busy || agentBusy || !proposal!.verifiers.pass || !!proposalStale}
+                title={proposalStale ? 'Stale proposal — re-run the task before applying' : !proposal!.verifiers.pass ? 'Resolve verifier errors before applying' : ''}
+              >
                 Accept &amp; Apply
               </button>
               <button type="button" className="btn btn-outline" onClick={() => setDiffOpen(true)}>
@@ -801,19 +1230,14 @@ export function AgentPanel({
         {proposal && autoApplied && (
           <div className="proposal-card agent-proposal-card is-applied" data-testid="agent-applied-card">
             <div className="proposal-card-head">
-              <b><Icon name="check" size={13} /> Auto-Pilot applied</b>
+              <b><Icon name="check" size={12} /> Auto-Pilot applied</b>
               <span className="pill is-ok">verifiers passed</span>
             </div>
             <p className="proposal-summary">{stripMd(proposal.summary)}</p>
-            <div className="agent-proposal-groups">
-              <div className="agent-change-group has-change"><span className="mode-dot design" /> <b>DESIGN</b> <em>{proposal.diff.design.cadChanged ? '+CAD ' : ''}{proposal.diff.counts.partsAdded ? `+${proposal.diff.counts.partsAdded} parts` : ''}</em></div>
-              <div className="agent-change-group has-change"><span className="mode-dot wire" /> <b>WIRE</b> <em>{proposal.diff.wire.added.length || proposal.diff.wire.changed.length ? 'updated' : 'no change'}</em></div>
-              <div className="agent-change-group has-change"><span className="mode-dot code" /> <b>CODE</b> <em>{proposal.diff.code.files.length} file(s)</em></div>
-              <div className="agent-change-group has-change"><span className="mode-dot sim" /> <b>SIM</b> <em>{proposal.diff.sim.changed ? 'updated' : 'verified'}</em></div>
-            </div>
+            <div className="agent-applied-meta">{proposalChangeSummary(proposal)}</div>
             <div className="proposal-actions">
               <button type="button" className="btn btn-outline" onClick={onUndoRun}>
-                <Icon name="undo" size={13} /> Undo Run
+                <Icon name="undo" size={12} /> Undo Run
               </button>
               <button type="button" className="btn btn-ghost" onClick={() => setDiffOpen(true)}>
                 Inspect Full Diff
@@ -824,108 +1248,403 @@ export function AgentPanel({
 
         {proposal && (proposal.diff.hasChanges || proposal.toolCalls.length > 0) && (
           <div className="agent-run-footer" data-testid="agent-run-footer">
-            <span className="mono">{proposal.turns} turns</span> · <span className="mono">{proposal.toolCalls.length} tools</span> ·{' '}
-            <span className="mono">{proposal.usage.totalTokens.toLocaleString()} tok</span> · <span className="mono">${proposal.usage.costUsd.toFixed(4)}</span> ·{' '}
-            <span className="mono" title={proposal.model}>{String(proposal.model).split('/').pop()}</span>
+            <button
+              type="button"
+              className="agent-run-footer-btn mono"
+              onClick={() => setRunFooterOpen((v) => !v)}
+              aria-expanded={runFooterOpen}
+            >
+              <span>
+                {proposal.turns} turns · {proposal.toolCalls.length} tools
+              </span>
+              <Icon name={runFooterOpen ? 'chevronDown' : 'chevronRight'} size={10} />
+            </button>
+            {runFooterOpen && (
+              <div className="agent-run-footer-detail mono">
+                {proposal.usage.totalTokens.toLocaleString()} tok · ${proposal.usage.costUsd.toFixed(4)} ·{' '}
+                <span title={proposal.model}>{String(proposal.model).split('/').pop()}</span>
+                {agentLog && (
+                  <div className="agent-run-log" data-testid="agent-run-log" title={agentLog}>
+                    {agentLog}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
-
-        {events.length === 0 && !proposal && !agentBusy && (
-          <div className="quick-prompts agent-quick-prompts">
-            {QUICK_PROMPTS.map((q) => (
-              <button key={q} type="button" className="quick-prompt" onClick={() => onSend(q)}>
-                <Icon name={q.startsWith('Build') ? 'cpu' : q.includes('mount') ? 'mount' : q.includes('brownout') ? 'activity' : q.includes('PID') ? 'code' : 'flask'} size={12} />
-                {q}
-              </button>
-            ))}
-            <div className="agent-mention-hint">
-              <Icon name="info" size={11} /> Type <b>@</b> to reference a part, net, file, fault or @selection.
-            </div>
+        {!proposal && agentLog && (
+          <div className="agent-run-footer agent-run-log mono" data-testid="agent-run-log" title={agentLog}>
+            {agentLog}
           </div>
         )}
       </div>
 
-      {mentionToken && suggestions.length > 0 && (
-        <div className="agent-mention-pop" data-testid="agent-mention-pop">
-          {suggestions.map((s, i) => (
-            <button
-              key={`${s.kind}-${s.value}-${i}`}
-              type="button"
-              className={`agent-mention-item ${i === mentionIdx ? 'is-active' : ''}`}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                applyMention(s);
-              }}
-            >
-              <span className={`agent-mention-kind is-${s.kind}`}>{s.kind}</span>
-              <span className="mono">{s.value}</span>
-              <em>{s.hint}</em>
-            </button>
-          ))}
-        </div>
-      )}
-
-      <div className="ai-composer agent-composer">
-        <input
-          ref={inputRef}
-          placeholder={agentBusy ? 'Steer / queue follow-up while agent runs…' : dial === 'guide' ? 'Ask the agent to inspect or explain…' : 'Ask the agent or type @ to reference hardware…'}
-          value={prompt}
-          onChange={(e) => onPrompt(e.target.value)}
-          onKeyDown={(e) => {
-            if (mentionToken && suggestions.length > 0) {
-              if (e.key === 'ArrowDown') {
-                e.preventDefault();
-                setMentionIdx((i) => (i + 1) % suggestions.length);
-                return;
-              }
-              if (e.key === 'ArrowUp') {
-                e.preventDefault();
-                setMentionIdx((i) => (i - 1 + suggestions.length) % suggestions.length);
-                return;
-              }
-              if (e.key === 'Enter' || e.key === 'Tab') {
-                e.preventDefault();
-                applyMention(suggestions[mentionIdx]);
-                return;
-              }
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                onPrompt(prompt.replace(/@[\w./:-]*$/, ''));
-                return;
-              }
-            }
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault();
-              if (agentBusy) onSteer(prompt);
-              else onSend();
-            }
-          }}
-          disabled={readOnly}
-          aria-label="Message Breadbox Agent"
-        />
-        {agentBusy ? (
-          <button type="button" className="btn btn-outline agent-stop-btn" onClick={onStop} title="Stop / interrupt run" data-testid="agent-stop-btn">
-            <Icon name="stop" size={12} /> Stop
-          </button>
-        ) : (
-          <button type="button" className="mini-icon" title="Voice input" onClick={startVoice} aria-label="Voice input">
-            <Icon name="mic" size={15} />
-          </button>
+      <div
+        className="agent-composer-outer"
+        onDragOver={(e) => {
+          if (!onAddAttachments || readOnly || !isFileDrag(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          if (!dragOver) setDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+          setDragOver(false);
+        }}
+        onDrop={(e) => {
+          if (!onAddAttachments || readOnly) return;
+          const files = filesFromDataTransfer(e.dataTransfer);
+          if (files.length === 0) return;
+          e.preventDefault();
+          setDragOver(false);
+          void attachFiles(files);
+        }}
+      >
+        {commandsOpen && (
+          <CommandsMenu items={commandItems} activeIndex={commandIdx} onHover={setCommandIdx} onSelect={applyCommand} />
         )}
-        <button
-          type="button"
-          className="mini-icon composer-send"
-          title={agentBusy ? 'Queue steer message' : 'Send'}
-          onClick={() => (agentBusy ? onSteer(prompt) : onSend())}
-          disabled={readOnly || !prompt.trim() || (!!busy && !agentBusy)}
-          aria-label={agentBusy ? 'Queue steer message' : 'Send message'}
-          data-testid="agent-send-btn"
-        >
-          {agentBusy ? <Icon name="arrowRight" size={15} /> : <Icon name="sparkles" size={15} />}
-        </button>
+
+        {mentionToken && suggestions.length > 0 && (
+          <div className="agent-mention-pop" data-testid="agent-mention-pop">
+            {suggestions.map((s, i) => (
+              <button
+                key={`${s.kind}-${s.value}-${i}`}
+                type="button"
+                className={`agent-mention-item ${i === mentionIdx ? 'is-active' : ''}`}
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyMention(s);
+                }}
+              >
+                <span className={`agent-mention-kind is-${s.kind}`}>{s.kind}</span>
+                <span className="mono">{s.value}</span>
+                <em>{s.hint}</em>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          multiple
+          accept={ATTACHMENT_ACCEPT}
+          style={{ display: 'none' }}
+          onChange={(e) => void handleFileInputChange(e)}
+          aria-label="Attach images or files"
+          data-testid="agent-attach-input"
+        />
+
+        {dragOver && (
+          <div className="agent-drop-overlay" data-testid="agent-drop-overlay">
+            Drop images or files to attach
+          </div>
+        )}
+
+        <div className="agent-composer-card">
+          {attachments.length > 0 && (
+            <div className="agent-composer-attachments">
+              <AttachmentChips attachments={attachments} onRemove={onRemoveAttachment} compact />
+            </div>
+          )}
+
+          <textarea
+            ref={inputRef}
+            className="agent-composer-input"
+            rows={1}
+            placeholder={agentBusy ? 'Steer or queue a follow-up…' : 'Ask Breadbox Agent...'}
+            value={prompt}
+            onChange={(e) => onPrompt(e.target.value)}
+            onPaste={(e) => {
+              if (!onAddAttachments || readOnly) return;
+              const files = filesFromDataTransfer(e.clipboardData);
+              if (files.length === 0) return;
+              e.preventDefault();
+              void attachFiles(files);
+            }}
+            onKeyDown={(e) => {
+              if (commandsOpen) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setCommandIdx((i) => (i + 1) % commandItems.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setCommandIdx((i) => (i - 1 + commandItems.length) % commandItems.length);
+                  return;
+                }
+                if (e.key === 'Tab') {
+                  e.preventDefault();
+                  applyCommand(commandItems[commandIdx] ?? commandItems[0]);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCommandsDismissed(true);
+                  return;
+                }
+                if (e.key === 'Enter' && !isKnownSlashCommand(prompt)) {
+                  e.preventDefault();
+                  applyCommand(commandItems[commandIdx] ?? commandItems[0]);
+                  return;
+                }
+              }
+              if (mentionToken && suggestions.length > 0) {
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setMentionIdx((i) => (i + 1) % suggestions.length);
+                  return;
+                }
+                if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setMentionIdx((i) => (i - 1 + suggestions.length) % suggestions.length);
+                  return;
+                }
+                if (e.key === 'Enter' || e.key === 'Tab') {
+                  e.preventDefault();
+                  applyMention(suggestions[mentionIdx]);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onPrompt(prompt.replace(/@[\w./:-]*$/, ''));
+                  return;
+                }
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                if (isKnownSlashCommand(prompt)) onSend();
+                else if (agentBusy) onSteer(prompt);
+                else onSend();
+              }
+            }}
+            disabled={readOnly}
+            aria-label="Message Breadbox Agent"
+          />
+
+          <div className="agent-composer-bar">
+            <div className="agent-composer-left">
+              <div className="agent-pop-wrap" ref={plusWrapRef}>
+                <button
+                  type="button"
+                  className={`agent-icon-btn is-round${openPopover === 'plus' ? ' is-active' : ''}`}
+                  onClick={() => togglePopover('plus')}
+                  disabled={readOnly}
+                  title="Attachments, screenshot, voice & prompts"
+                  aria-label="Add attachment, screenshot, voice, or prompt"
+                  aria-expanded={openPopover === 'plus'}
+                  data-testid="agent-plus-btn"
+                >
+                  {attachBusy || screenshotBusy ? <Spinner small /> : <Icon name="plus" size={14} />}
+                </button>
+                {openPopover === 'plus' && (
+                  <div className="agent-popover agent-plus-menu" role="menu" aria-label="Composer actions" data-testid="agent-plus-menu">
+                    {onAddAttachments && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="agent-pop-item"
+                        onClick={() => {
+                          closePopover();
+                          fileInputRef.current?.click();
+                        }}
+                        disabled={readOnly || attachBusy || attachments.length >= MAX_ATTACHMENTS}
+                        data-testid="agent-attach-btn"
+                      >
+                        <Icon name="paperclip" size={13} />
+                        <span>Attach file or image</span>
+                        {attachments.length > 0 && <em className="agent-pop-meta">{attachments.length}/{MAX_ATTACHMENTS}</em>}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="agent-pop-item"
+                      onClick={() => {
+                        closePopover();
+                        void captureViewScreenshot();
+                      }}
+                      disabled={readOnly || screenshotBusy}
+                      data-testid="agent-screenshot-btn"
+                    >
+                      <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.1l1.2-1.8h6.4L16.4 6h1.1A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" />
+                        <circle cx="12" cy="12.3" r="3.4" />
+                      </svg>
+                      <span>Screenshot 3D view</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`agent-pop-item${voice.listening ? ' is-accent' : ''}`}
+                      onClick={() => {
+                        closePopover();
+                        voice.toggle();
+                      }}
+                      disabled={readOnly}
+                      data-testid="agent-voice-btn"
+                    >
+                      <Icon name="mic" size={13} />
+                      <span>{voice.busy ? 'Transcribing voice…' : voice.listening ? 'Stop listening' : 'Voice input'}</span>
+                    </button>
+                    <div className="agent-pop-sep" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="agent-pop-item"
+                      onClick={() => setPlusPromptsOpen((v) => !v)}
+                      aria-expanded={plusPromptsOpen}
+                    >
+                      <Icon name="sparkles" size={13} />
+                      <span>Quick prompts</span>
+                      <Icon name={plusPromptsOpen ? 'chevronDown' : 'chevronRight'} size={11} className="agent-pop-end" />
+                    </button>
+                    {plusPromptsOpen && (
+                      <div className="agent-pop-sub">
+                        {QUICK_PROMPTS.map((q) => (
+                          <button
+                            key={q}
+                            type="button"
+                            role="menuitem"
+                            className="agent-pop-item is-sub"
+                            onClick={() => {
+                              closePopover();
+                              onSend(q);
+                            }}
+                          >
+                            <span>{q}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {!showHeader && (
+                      <>
+                        <div className="agent-pop-sep" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="agent-pop-item"
+                          onClick={() => {
+                            closePopover();
+                            onNewTask();
+                          }}
+                        >
+                          <Icon name="plus" size={13} />
+                          <span>New Task</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="agent-pop-item"
+                          onClick={() => {
+                            closePopover();
+                            onNewTask();
+                            onToast?.('Context cleared — starting fresh.');
+                          }}
+                        >
+                          <Icon name="refresh" size={13} />
+                          <span>Clear Context</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="agent-icon-btn agent-at-btn"
+                onClick={triggerMentionButton}
+                disabled={readOnly}
+                title="Reference part, net, file, or fault (@)"
+                aria-label="Insert @ mention"
+                data-testid="agent-mention-btn"
+              >
+                @
+              </button>
+
+              {!showHeader && renderSettingsButton('up')}
+
+              {(voice.listening || voice.busy) && (
+                <button
+                  type="button"
+                  className="agent-voice-live"
+                  onClick={voice.toggle}
+                  title={voice.busy ? 'Transcribing voice…' : 'Listening… click to stop'}
+                  aria-label="Stop voice input"
+                >
+                  {voice.busy ? <Spinner small /> : <span className="agent-voice-pulse" aria-hidden="true" />}
+                  <span>{voice.busy ? 'Transcribing…' : 'Listening…'}</span>
+                </button>
+              )}
+            </div>
+
+            <div className="agent-composer-right">
+              {agentBusy && (
+                <button
+                  type="button"
+                  className="agent-stop-circle"
+                  onClick={onStop}
+                  title="Stop / interrupt run"
+                  aria-label="Stop run"
+                  data-testid="agent-stop-btn"
+                >
+                  <Icon name="stop" size={11} />
+                </button>
+              )}
+              <button
+                type="button"
+                className={`agent-send-circle${canSend ? ' is-ready' : ''}`}
+                title={agentBusy ? 'Queue steer message' : 'Send message'}
+                onClick={() => (agentBusy && !isKnownSlashCommand(prompt) ? onSteer(prompt) : onSend())}
+                disabled={!canSend}
+                aria-label={agentBusy ? 'Queue steer message' : 'Send message'}
+                data-testid="agent-send-btn"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 19V5" />
+                  <path d="M6.5 10.5L12 5l5.5 5.5" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </div>
       </div>
 
       {diffOpen && proposal && <DiffModal diff={proposal.diff} onClose={() => setDiffOpen(false)} />}
+
+      {skillsOpen && <SkillsLibraryModal onClose={() => setSkillsOpen(false)} onToast={onToast} />}
+
+      {layoutEnabled && (
+        <>
+          <div
+            className="agent-resize-handle is-right"
+            data-testid="agent-resize-handle"
+            data-edge="right"
+            title="Drag to resize · double-click to reset"
+            {...layoutCtl.resizeHandleProps('right')}
+          />
+          <div
+            className="agent-resize-handle is-bottom"
+            data-testid="agent-resize-handle"
+            data-edge="bottom"
+            title="Drag to resize · double-click to reset"
+            {...layoutCtl.resizeHandleProps('bottom')}
+          />
+          <div
+            className="agent-resize-handle is-corner"
+            data-testid="agent-resize-handle"
+            data-edge="corner"
+            title="Drag to resize · double-click to reset"
+            {...layoutCtl.resizeHandleProps('corner')}
+          >
+            <span aria-hidden="true" />
+          </div>
+        </>
+      )}
     </div>
   );
 }

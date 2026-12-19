@@ -105,7 +105,8 @@ export function TopBar({
   }, [presenceOpen]);
   const totalIssues = errorCount + warningCount;
   const verified = !!user?.verifiedEmail;
-  const syncLabel = !verified ? 'Local Guest Mode' : collabStatus === 'online' ? 'Synced' : collabStatus === 'connecting' ? 'Syncing…' : 'Offline — changes saved locally';
+  const synced = collabStatus === 'online';
+  const syncLabel = synced ? 'Synced' : collabStatus === 'connecting' ? 'Syncing…' : verified ? 'Offline — changes saved locally' : 'Local Guest Mode';
   const selfName = user?.email ?? user?.name ?? 'Guest';
   const selfInitial = selfName.slice(0, 1).toUpperCase();
   const seenUserIds = new Set<string>();
@@ -234,7 +235,7 @@ export function TopBar({
             <div className="presence-wrap">
               <button
                 type="button"
-                className={`peers-pill ${verified && collabStatus === 'online' ? 'is-online' : ''} ${!verified ? 'is-guest' : ''}`}
+                className={`peers-pill ${synced ? 'is-online' : ''} ${!verified && !synced ? 'is-guest' : ''}`}
                 title={syncLabel}
                 onClick={() => setPresenceOpen((v) => !v)}
                 data-testid="collaborator-pill"
@@ -246,14 +247,14 @@ export function TopBar({
                     </span>
                   ))}
                 </span>
-                <span className="presence-count">{verified ? allOnline.length : 1}</span>
+                <span className="presence-count">{synced || verified ? allOnline.length : 1}</span>
                 <span className="presence-sync">{syncLabel}</span>
               </button>
               {presenceOpen && (
                 <>
                   <div className="menu-backdrop" onClick={() => setPresenceOpen(false)} />
                   <div className="presence-popover" role="dialog" aria-label="Online collaborators">
-                    <div className="presence-pop-head">{verified ? `${allOnline.length} online · ${syncLabel}` : 'Local Guest Mode'}</div>
+                    <div className="presence-pop-head">{!verified && !synced ? 'Local Guest Mode' : `${allOnline.length} online · ${syncLabel}`}</div>
                     {allOnline.map((p: any) => (
                       <div key={p.id} className="presence-row">
                         <span className="member-avatar" style={{ background: p.color ?? '#64748b' }}>{(p.name ?? '?').slice(0, 1).toUpperCase()}</span>
@@ -264,9 +265,9 @@ export function TopBar({
                         <span className="member-online is-on" />
                       </div>
                     ))}
-                    {!verified && (
+                    {!verified && !synced && (
                       <div className="presence-guest-note">
-                        <Icon name="info" size={12} /> Sign in with email to invite teammates and sync across computers.
+                        <Icon name="info" size={12} /> Sign in with email to save projects to the cloud and run off-laptop RL training.
                       </div>
                     )}
                   </div>

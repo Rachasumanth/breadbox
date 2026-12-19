@@ -26,18 +26,28 @@ BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 def _default_hyperparams(body_hp: dict[str, Any]) -> dict[str, Any]:
     total = int(body_hp.get("total_timesteps", 20000))
     total = max(256, min(2_000_000, total))
+    n_envs = max(1, min(16, int(body_hp.get("n_envs", min(8, os.cpu_count() or 1)))))
+    n_steps = max(16, int(body_hp.get("n_steps", 256)))
+    # PPO always collects at least one full rollout (n_steps × n_envs) per update; align the
+    # effective budget so a tiny requested job reports honest total_steps/step values.
+    min_rollout = n_steps * n_envs
+    if total < min_rollout:
+        total = min_rollout
+    total = max(min_rollout, (total // min_rollout) * min_rollout)
+    eval_every = int(body_hp.get("eval_every", max(256, total // 6)))
+    checkpoint_every = int(body_hp.get("checkpoint_every", max(512, total // 4)))
     hp: dict[str, Any] = {
         "total_timesteps": total,
-        "n_envs": max(1, min(16, int(body_hp.get("n_envs", min(8, os.cpu_count() or 1))))),
+        "n_envs": n_envs,
         "learning_rate": float(body_hp.get("learning_rate", 5e-4)),
         "seed": int(body_hp.get("seed", 0)),
-        "n_steps": int(body_hp.get("n_steps", 256)),
+        "n_steps": n_steps,
         "batch_size": int(body_hp.get("batch_size", 256)),
         "n_epochs": int(body_hp.get("n_epochs", 4)),
         "ent_coef": float(body_hp.get("ent_coef", 0.003)),
-        "checkpoint_every": int(body_hp.get("checkpoint_every", max(2048, total // 4))),
-        "eval_every": int(body_hp.get("eval_every", max(1024, total // 6))),
-        "log_interval": int(body_hp.get("log_interval", max(256, min(2048, int(body_hp.get("n_envs", 4)) * 128)))),
+        "checkpoint_every": min(total, max(64, checkpoint_every)),
+        "eval_every": min(total, max(64, eval_every)),
+        "log_interval": int(body_hp.get("log_interval", max(256, min(2048, n_envs * 128)))),
         "domain_randomization": bool(body_hp.get("domain_randomization", True)),
         "control_hz": int(body_hp.get("control_hz", 20)),
     }

@@ -3,7 +3,7 @@ import type { ComponentInstance, Part, ProjectDoc, Vec3 } from '../types';
 import type { PinRef } from '../wiring';
 import type { Tool } from '../ui/CanvasOverlays';
 import { WIRE_COLORS, netWireColor } from '../ui/helpers';
-import { FootprintBody, computePinAnchors, footprintSize, type PinAnchor } from './footprints';
+import { FootprintBody, computePinAnchors, footprintSize, partGraphicUrl, type PinAnchor } from './footprints';
 import {
   compRect,
   normalizeRotation,
@@ -145,6 +145,24 @@ export function Wire2D(props: Props) {
   const [measurePts, setMeasurePts] = useState<Pt[]>([]);
   const [pulsePin, setPulsePin] = useState<{ componentId: string; pinId: string } | null>(null);
   const [panning, setPanning] = useState(false);
+  // Wiring graphics support both faces of every component. Top is the default;
+  // the toggle switches every footprint to its underside illustration while
+  // keeping logical pin anchors and wires intact.
+  const [viewSide, setViewSide] = useState<'top' | 'bottom'>(() => {
+    try {
+      return localStorage.getItem('breadbox-wiring-view-side') === 'bottom' ? 'bottom' : 'top';
+    } catch {
+      return 'top';
+    }
+  });
+  const [failedGraphics, setFailedGraphics] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    try {
+      localStorage.setItem('breadbox-wiring-view-side', viewSide);
+    } catch {
+      /* ignore storage failures */
+    }
+  }, [viewSide]);
   const touchPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchRef = useRef<{ dist: number; midX: number; midY: number; scale: number; tx: number; ty: number } | null>(null);
   const lastCursorSentRef = useRef(0);
@@ -189,12 +207,16 @@ export function Wire2D(props: Props) {
     fittedRef.current = false;
   }, [docId]);
 
-  // Escape clears the local measure ruler / draft bends
+  // Escape clears the local measure ruler / draft bends; B flips top/bottom view.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
       if (e.key === 'Escape') {
         setMeasurePts([]);
         setDraftWaypoints([]);
+      } else if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'b' || e.key === 'B')) {
+        setViewSide((s) => (s === 'top' ? 'bottom' : 'top'));
       }
     };
     window.addEventListener('keydown', onKey);
@@ -595,9 +617,11 @@ export function Wire2D(props: Props) {
             const anchors = anchorCache.get(comp.partId) ?? {};
             const light = isLightBody(part);
             const labelFill = part.id === 'tt-gear-motor' ? '#1f2937' : light ? '#334155' : '#f8fafc';
-            const pinFont = part.electrical.pins.length > 22 ? 6.2 : part.electrical.pins.length > 12 ? 6.8 : 7.4;
+            const pinFont = part.electrical.pins.length > 22 ? 5.6 : part.electrical.pins.length > 12 ? 6.2 : part.electrical.pins.length > 6 ? 6.8 : 7.4;
             const isSelected = selectedId === comp.id;
             const dragging = drag?.id === comp.id;
+            const graphicKey = `${viewSide}:${part.id}`;
+            const showGraphic = !failedGraphics.has(graphicKey);
             return (
               <g
                 key={comp.id}
@@ -621,7 +645,30 @@ export function Wire2D(props: Props) {
                   />
                 )}
                 <rect x={-bw / 2 - 4} y={-bh / 2 - 4} width={bw + 8} height={bh + 8} fill="transparent" />
-                <FootprintBody part={part} />
+                {showGraphic ? (
+                  <image
+                    href={partGraphicUrl(part.id, viewSide)}
+                    x={-size.w / 2}
+                    y={-size.h / 2}
+                    width={size.w}
+                    height={size.h}
+                    preserveAspectRatio="xMidYMid meet"
+                    className="w2d-part-img"
+                    data-graphic-side={viewSide}
+                    data-graphic-part={part.id}
+                    pointerEvents="none"
+                    onError={() =>
+                      setFailedGraphics((prev) => {
+                        if (prev.has(graphicKey)) return prev;
+                        const next = new Set(prev);
+                        next.add(graphicKey);
+                        return next;
+                      })
+                    }
+                  />
+                ) : (
+                  <FootprintBody part={part} />
+                )}
                 {/* component label */}
                 {!part.electrical.boardRules && part.electrical.pins.length <= 6 && (
                   <text x={0} y={-size.h / 2 - 14} textAnchor="middle" fontSize={8.5} fontFamily="'JetBrains Mono', monospace" fontWeight={700} fill="#1a1a1a">
@@ -645,8 +692,13 @@ export function Wire2D(props: Props) {
                         textAnchor={a.anchor}
                         fontSize={pinFont}
                         fontFamily="'JetBrains Mono', monospace"
-                        fontWeight={600}
+                        fontWeight={700}
                         fill={isPending ? '#ff5500' : labelFill}
+                        stroke={isPending ? '#fff7ed' : light ? '#ffffff' : '#0f172a'}
+                        strokeWidth={2.1}
+                        strokeOpacity={0.86}
+                        strokeLinejoin="round"
+                        paintOrder="stroke"
                         pointerEvents="none"
                       >
                         {pinId}
@@ -807,6 +859,30 @@ export function Wire2D(props: Props) {
 
       <div className="w2d-hud">
         <span className="mono">2D PLANE · z = 0</span>
+        <span className="w2d-hud-sep" aria-hidden="true" />
+        <div className="w2d-side-toggle" data-testid="wiring-side-toggle" role="group" aria-label="Component graphic side">
+          <button
+            type="button"
+            className={viewSide === 'top' ? 'is-active' : ''}
+            aria-pressed={viewSide === 'top'}
+            data-testid="wiring-view-top"
+            title="Show component top faces (B)"
+            onClick={() => setViewSide('top')}
+          >
+            Top
+          </button>
+          <button
+            type="button"
+            className={viewSide === 'bottom' ? 'is-active' : ''}
+            aria-pressed={viewSide === 'bottom'}
+            data-testid="wiring-view-bottom"
+            title="Show component undersides (B)"
+            onClick={() => setViewSide('bottom')}
+          >
+            Bottom
+          </button>
+        </div>
+        <span className="mono w2d-hud-side" data-testid="wiring-side-label">{viewSide === 'top' ? 'TOP VIEW' : 'BOTTOM VIEW'}</span>
         <span className="mono">{Math.round(view.scale * 100)}%</span>
       </div>
 

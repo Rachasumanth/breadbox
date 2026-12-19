@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
@@ -47,6 +47,239 @@ function findAvrSize(): string | undefined {
     /* ignore */
   }
   return undefined;
+}
+
+interface CommandResult {
+  stdout: string;
+  stderr: string;
+  status: number | null;
+  error?: Error;
+}
+
+const MAX_CAPTURE_BYTES = 8 * 1024 * 1024;
+
+/** Run a child process without blocking the event loop, with timeout + abort support. */
+function runCommand(command: string, args: string[], opts: { timeoutMs?: number; signal?: AbortSignal } = {}): Promise<CommandResult> {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let settled = false;
+    let child: ReturnType<typeof spawn> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      if (opts.signal) opts.signal.removeEventListener('abort', onAbort);
+    };
+    const finish = (result: CommandResult) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(result);
+    };
+    const onAbort = () => {
+      try {
+        child?.kill('SIGKILL');
+      } catch {
+        /* ignore */
+      }
+      finish({ stdout, stderr, status: null, error: new Error('Compilation aborted') });
+    };
+
+    if (opts.signal?.aborted) {
+      resolve({ stdout: '', stderr: '', status: null, error: new Error('Compilation aborted') });
+      return;
+    }
+
+    try {
+      child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (e) {
+      resolve({ stdout: '', stderr: '', status: null, error: e as Error });
+      return;
+    }
+
+    const append = (chunk: Buffer, stream: 'out' | 'err') => {
+      if (stream === 'out') {
+        if (stdoutBytes >= MAX_CAPTURE_BYTES) return;
+        const slice = chunk.subarray(0, Math.max(0, MAX_CAPTURE_BYTES - stdoutBytes));
+        stdoutBytes += slice.length;
+        stdout += slice.toString('utf8');
+      } else {
+        if (stderrBytes >= MAX_CAPTURE_BYTES) return;
+        const slice = chunk.subarray(0, Math.max(0, MAX_CAPTURE_BYTES - stderrBytes));
+        stderrBytes += slice.length;
+        stderr += slice.toString('utf8');
+      }
+    };
+
+    child.stdout?.on('data', (chunk: Buffer | string) => append(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)), 'out'));
+    child.stderr?.on('data', (chunk: Buffer | string) => append(Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk)), 'err'));
+    child.on('error', (err) => finish({ stdout, stderr, status: null, error: err }));
+    child.on('close', (code) => finish({ stdout, stderr, status: code }));
+
+    if (opts.signal) opts.signal.addEventListener('abort', onAbort, { once: true });
+    if (opts.timeoutMs && opts.timeoutMs > 0) {
+      timer = setTimeout(() => {
+        try {
+          child?.kill('SIGKILL');
+        } catch {
+          /* ignore */
+        }
+        finish({ stdout, stderr, status: null, error: new Error(`Command timed out after ${opts.timeoutMs} ms`) });
+      }, opts.timeoutMs);
+    }
+  });
+}
+
+// Common alias groups for Arduino libraries whose package name differs from the
+// include/header name users and prompts typically reference.
+const LIBRARY_ALIASES: string[][] = [
+  ['Adafruit GFX Library', 'Adafruit_GFX', 'Adafruit GFX'],
+  ['Adafruit SSD1306', 'Adafruit_SSD1306'],
+  ['Adafruit BusIO', 'Adafruit_BusIO'],
+  ['Adafruit Unified Sensor', 'Adafruit_Sensor'],
+  ['DHT sensor library', 'DHT_sensor_library', 'DHT sensor library for ESPx'],
+  ['LiquidCrystal I2C', 'LiquidCrystal_I2C'],
+  ['ArduinoJson', 'Arduino Json'],
+];
+
+// Libraries bundled with Arduino cores/platforms that `arduino-cli lib list`
+// does not report as user-installed libraries.
+const BUILTIN_CORE_LIBRARIES = [
+  'Wire',
+  'SPI',
+  'EEPROM',
+  'SoftwareSerial',
+  'Ethernet',
+  'SD',
+  'WiFi',
+  'WiFiClient',
+  'WiFiServer',
+  'WiFiUdp',
+  'WiFiMulti',
+  'FS',
+  'LittleFS',
+  'SPIFFS',
+  'Preferences',
+  'HTTPClient',
+  'WebServer',
+  'ESPmDNS',
+  'Update',
+  'Ticker',
+  'BLEDevice',
+  'BluetoothSerial',
+  'USB',
+  'HID',
+  'Keyboard',
+  'Mouse',
+];
+
+function normalizeLibName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
+const NORMALIZED_BUILTIN_LIBS = new Set(BUILTIN_CORE_LIBRARIES.map(normalizeLibName));
+
+function libraryAliasGroup(name: string): string[] | undefined {
+  const n = normalizeLibName(name);
+  return LIBRARY_ALIASES.find((group) => group.some((alias) => normalizeLibName(alias) === n));
+}
+
+function isLibraryAvailable(required: string, available: Set<string>): boolean {
+  const reqNorm = normalizeLibName(required);
+  if (!reqNorm) return true;
+  if (NORMALIZED_BUILTIN_LIBS.has(reqNorm)) return true;
+  const reqGroup = libraryAliasGroup(required);
+  for (const lib of available) {
+    const libNorm = normalizeLibName(lib);
+    if (libNorm === reqNorm) return true;
+    if (reqGroup?.some((alias) => normalizeLibName(alias) === libNorm)) return true;
+    const libGroup = libraryAliasGroup(lib);
+    if (libGroup?.some((alias) => normalizeLibName(alias) === reqNorm)) return true;
+  }
+  return false;
+}
+
+function parseInstalledLibrariesJson(text: string): Set<string> | undefined {
+  try {
+    const parsed = JSON.parse(text) as any;
+    const entries: any[] = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed?.installed_libraries)
+        ? parsed.installed_libraries
+        : Array.isArray(parsed?.libraries)
+          ? parsed.libraries
+          : parsed && typeof parsed === 'object'
+            ? Object.values(parsed)
+            : [];
+    const names = new Set<string>();
+    for (const entry of entries) {
+      const lib = entry?.library ?? entry;
+      const name = lib?.name ?? lib?.Name ?? (typeof lib === 'string' ? lib : undefined);
+      if (typeof name === 'string' && name.trim()) names.add(name.trim());
+    }
+    if (entries.length === 0 || names.size > 0) return names;
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseInstalledLibrariesText(text: string): Set<string> | undefined {
+  const names = new Set<string>();
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (/^Name\s+Installed/i.test(line)) continue;
+    const spaced = line.match(/^(.+?)\s{2,}\S+/);
+    if (spaced) {
+      names.add(spaced[1].trim());
+      continue;
+    }
+    const compact = line.match(/^(.+?)\s+\d+\.\d+[\w.\-+]*\s/);
+    if (compact) names.add(compact[1].trim());
+  }
+  return names.size > 0 ? names : undefined;
+}
+
+let installedLibrariesCache: { cli: string; promise: Promise<Set<string> | undefined> } | undefined;
+
+function getInstalledLibraries(cli: string): Promise<Set<string> | undefined> {
+  if (installedLibrariesCache?.cli === cli) return installedLibrariesCache.promise;
+  const promise = (async () => {
+    const json = await runCommand(cli, ['lib', 'list', '--format', 'json'], { timeoutMs: 15_000 });
+    if (!json.error && json.status === 0) {
+      const parsed = parseInstalledLibrariesJson(json.stdout);
+      if (parsed) return parsed;
+    }
+    const text = await runCommand(cli, ['lib', 'list'], { timeoutMs: 15_000 });
+    if (!text.error && text.status === 0) {
+      const parsed = parseInstalledLibrariesText(text.stdout);
+      if (parsed) return parsed;
+    }
+    return undefined;
+  })();
+  installedLibrariesCache = { cli, promise };
+  return promise;
+}
+
+function vfsLibraryNames(files: Record<string, string>, boardPrefix: string): Set<string> {
+  const names = new Set<string>();
+  const prefixes = [boardPrefix, 'firmware/', ''];
+  for (const p of Object.keys(files)) {
+    for (const prefix of prefixes) {
+      if (!p.startsWith(prefix)) continue;
+      const rel = p.slice(prefix.length);
+      const m = rel.match(/^lib\/([^/]+)\//);
+      if (m && m[1]) {
+        names.add(m[1]);
+        break;
+      }
+    }
+  }
+  return names;
 }
 
 export interface CompileInput {
@@ -155,7 +388,7 @@ function parseCompilerOutput(stderr: string, stdout: string): Diagnostic[] {
   return diags;
 }
 
-function compilePython(input: CompileInput, started: number): CompileResult {
+async function compilePython(input: CompileInput, started: number, signal?: AbortSignal): Promise<CompileResult> {
   const boardId = input.boardInstanceId;
   const prefix = boardId ? `firmware/${boardId}/` : '';
   const pyFiles: Record<string, string> = {};
@@ -188,7 +421,18 @@ function compilePython(input: CompileInput, started: number): CompileResult {
     }
     for (const [rel] of Object.entries(pyFiles)) {
       const file = join(work, rel.replace(/[^a-zA-Z0-9_./-]/g, '_'));
-      const check = spawnSync('python3', ['-c', 'import ast,sys; ast.parse(open(sys.argv[1]).read())', file], { encoding: 'utf8', timeout: 15_000 });
+      const check = await runCommand('python3', ['-c', 'import ast,sys; ast.parse(open(sys.argv[1]).read())', file], { timeoutMs: 15_000, signal });
+      if (check.error) {
+        diagnostics.push({
+          code: 'FW_COMPILER_UNAVAILABLE',
+          severity: 'error',
+          title: 'Python syntax check could not run',
+          message: check.error.message,
+          anchors: [],
+        });
+        if (signal?.aborted) break;
+        continue;
+      }
       if (check.status !== 0) {
         const text = (check.stderr || '').trim();
         const m = text.match(/line (\d+)/);
@@ -230,11 +474,11 @@ function compilePython(input: CompileInput, started: number): CompileResult {
   };
 }
 
-export async function compileFirmware(input: CompileInput, opts: { useCache?: boolean } = {}): Promise<CompileResult> {
+export async function compileFirmware(input: CompileInput, opts: { useCache?: boolean; signal?: AbortSignal } = {}): Promise<CompileResult> {
   const fqbn = BOARD_FQBN[input.board];
   const started = Date.now();
   const isPython = input.language === 'python' || input.framework === 'micropython' || input.framework === 'circuitpython';
-  if (isPython) return compilePython(input, started);
+  if (isPython) return await compilePython(input, started, opts.signal);
   if (!fqbn) {
     return {
       success: false,
@@ -257,8 +501,9 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     .sort()
     .map((k) => `${k}\n${input.files[k]}`)
     .join('\n---\n');
+  const librariesKey = JSON.stringify([...(input.libraries ?? [])].sort());
   const hash = createHash('sha256')
-    .update(`${fqbn}|${input.entry}|${sortedFiles}`)
+    .update(`${fqbn}|${input.entry}|${input.boardInstanceId ?? ''}|${librariesKey}|${sortedFiles}`)
     .digest('hex');
   if (opts.useCache !== false && cache.has(hash)) {
     const hit = cache.get(hash)!;
@@ -274,16 +519,27 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     mkdirSync(sketchDir, { recursive: true });
     mkdirSync(outDir, { recursive: true });
     const isVfs = !!input.vfs || Object.keys(input.files).some((k) => k.includes('/'));
+    const boardPrefix = input.boardInstanceId ? `firmware/${input.boardInstanceId}/` : 'firmware/';
+    let mainVfsPath: string | undefined;
     if (isVfs) {
-      const boardPrefix = input.boardInstanceId ? `firmware/${input.boardInstanceId}/` : 'firmware/';
       const vfs = input.files;
       // Main source becomes <sketchName>.ino so arduino-cli recognizes the sketch.
       let mainContent: string | undefined;
       for (const [path, content] of Object.entries(vfs)) {
-        if (!path.startsWith(boardPrefix)) continue;
-        const rel = path.slice(boardPrefix.length);
+        // Resolve both the canonical board prefix (firmware/<boardInstanceId>/) and
+        // legacy/agent-written firmware/<anything>/ include/src/lib trees.
+        let rel: string;
+        if (path.startsWith(boardPrefix)) {
+          rel = path.slice(boardPrefix.length);
+          // boardPrefix is only "firmware/" when boardInstanceId is absent: strip the
+          // board instance segment from firmware/<board>/include|src|lib paths too.
+          if (boardPrefix === 'firmware/' && /^[^/]+\/(include|src|lib)\//.test(rel)) rel = rel.split('/').slice(1).join('/');
+        } else if (path.startsWith('firmware/')) rel = path.split('/').slice(2).join('/');
+        else if (/^(include|src|lib)\//.test(path)) rel = path;
+        else continue;
         if (/^src\/(main|sketch)\.(cpp|ino|c)$/i.test(rel)) {
           mainContent = content;
+          mainVfsPath = path;
         } else if (/^src\/.*\.(cpp|c|h|hpp)$/i.test(rel)) {
           writeFileSync(join(sketchDir, basename(rel)), content, 'utf8');
         } else if (/^(include|src)\//.test(rel) && /\.(h|hpp)$/i.test(rel)) {
@@ -305,6 +561,17 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
       if (mainContent === undefined) {
         mainContent = vfs[input.entry] ?? '';
       }
+      if (!mainVfsPath) {
+        if (vfs[input.entry] !== undefined) mainVfsPath = input.entry;
+        else if (vfs[boardPrefix + input.entry] !== undefined) mainVfsPath = boardPrefix + input.entry;
+      }
+      // VFS headers are flattened into the sketch directory; accept the common VFS-style
+      // include prefixes agents write (e.g. "firmware/uno/include/breadbox_pins.h" or
+      // "include/breadbox_pins.h") and resolve them to the flat header name.
+      mainContent = mainContent.replace(
+        /#include\s+"(?:firmware\/[^/"]+\/)?(?:include|src)\/([^"]+)"/g,
+        (_m, rel) => `#include "${basename(rel)}"`,
+      );
       writeFileSync(join(sketchDir, `${sketchName}.ino`), mainContent, 'utf8');
     } else {
       for (const [name, content] of Object.entries(input.files)) {
@@ -315,29 +582,30 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     const args = ['compile', '--fqbn', fqbn, '--output-dir', outDir, '--warnings', 'all'];
     if (isVfs && existsSync(libsDir)) args.push('--libraries', libsDir);
     args.push(sketchDir);
-    const res = spawnSync(cli, args, {
-      encoding: 'utf8',
-      timeout: 120_000,
-      maxBuffer: 8 * 1024 * 1024,
-    });
+    const res = await runCommand(cli, args, { timeoutMs: 120_000, signal: opts.signal });
     const stdout = res.stdout ?? '';
     const stderr = res.stderr ?? '';
     const diagnostics = parseCompilerOutput(stderr, stdout);
     if (isVfs) {
       const vfsNames = new Set<string>();
       for (const p of Object.keys(input.files)) vfsNames.add(basename(p));
-      // Map arduino-cli's generated sketch filename back to the VFS main source path.
+      const mainFallback = input.language === 'python' ? 'main.py' : 'main.cpp';
+      const mainPath = mainVfsPath ?? mainFallback;
+      const generatedSketchFile = `${sketchName}.ino`;
+      // Map arduino-cli's generated sketch filename back to the real VFS main source path.
       for (const d of diagnostics) {
         const data = d.data as any;
-        if (data?.file && /\.ino$/i.test(String(data.file))) {
-          data.file = input.language === 'python' ? 'main.py' : 'main.cpp';
+        if (!data?.file) continue;
+        const file = String(data.file);
+        if (/\.ino$/i.test(file) || file === generatedSketchFile || basename(file) === generatedSketchFile) {
+          data.file = mainPath;
         }
       }
       // Suppress third-party core warnings (e.g. new.cpp) so Problems shows project diagnostics.
       const filtered = diagnostics.filter((d) => {
         if (d.severity === 'error') return true;
         const f = (d.data as any)?.file;
-        return !f || vfsNames.has(String(f)) || String(f) === 'main.cpp';
+        return !f || vfsNames.has(String(f)) || String(f) === mainPath || String(f) === mainFallback || String(f) === generatedSketchFile;
       });
       diagnostics.length = 0;
       diagnostics.push(...filtered);
@@ -350,6 +618,26 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
         message: res.error.message,
         anchors: [],
       });
+    }
+    // Validate required libraries against the installed arduino-cli library list.
+    if (Array.isArray(input.libraries) && input.libraries.length > 0 && res.error?.message !== 'Compilation aborted') {
+      const installed = await getInstalledLibraries(cli);
+      if (installed) {
+        const available = new Set<string>([...installed, ...vfsLibraryNames(input.files, isVfs ? boardPrefix : '')]);
+        for (const lib of input.libraries) {
+          if (typeof lib !== 'string' || !lib.trim()) continue;
+          const required = lib.trim();
+          if (isLibraryAvailable(required, available)) continue;
+          diagnostics.push({
+            code: 'FW_LIBRARY_MISSING',
+            severity: 'error',
+            title: 'Library not installed',
+            message: `Required library "${required}" is not installed. Install it with \`arduino-cli lib install "${required}"\`.`,
+            anchors: [],
+            data: { library: required },
+          });
+        }
+      }
     }
     let hexBase64: string | undefined;
     let binBase64: string | undefined;
@@ -414,7 +702,7 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
       const avrSize = findAvrSize();
       const elfFile = readdirSync(outDir).find((f) => f.endsWith('.elf'));
       if (avrSize && elfFile) {
-        const sz = spawnSync(avrSize, ['-A', join(outDir, elfFile)], { encoding: 'utf8', timeout: 15_000 });
+        const sz = await runCommand(avrSize, ['-A', join(outDir, elfFile)], { timeoutMs: 15_000, signal: opts.signal });
         const sections: Record<string, number> = {};
         for (const line of (sz.stdout ?? '').split(/\r?\n/)) {
           const mm = line.match(/^(\.\w+)\s+(\d+)\s+/);

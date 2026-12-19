@@ -294,6 +294,8 @@ export function Scene3D({
   docRef.current = doc;
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
+  const ghostRef = useRef(ghost);
+  ghostRef.current = ghost;
   const [hud, setHud] = useState<string | null>(null);
   const [measureInfo, setMeasureInfo] = useState<string | null>(null);
   const [sceneStats, setSceneStats] = useState({ wires: 0, components: 0, glb: 0 });
@@ -318,7 +320,9 @@ export function Scene3D({
     camera.position.set(0, 34, 36);
     camera.lookAt(0, 0, 0);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    // preserveDrawingBuffer keeps the framebuffer readable so agent screenshot
+    // capture (canvas.toDataURL / drawImage) never reads a cleared buffer.
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(mount.clientWidth, mount.clientHeight);
     renderer.shadowMap.enabled = false;
@@ -389,6 +393,38 @@ export function Scene3D({
       camAnim: null,
     };
     handlesRef.current = handles;
+    (window as any).__designRenderer = {
+      captureCanvas: (angle?: 'current' | 'iso' | 'top' | 'front' | 'side') => {
+        const prevPos = camera.position.clone();
+        const prevTarget = controls.target.clone();
+        const box = new THREE.Box3();
+        if (dynamic.children.length > 0) box.expandByObject(dynamic);
+        if (cadGroup.children.length > 0) box.expandByObject(cadGroup);
+        const center = box.isEmpty() ? new THREE.Vector3(0, 0.05, 0) : box.getCenter(new THREE.Vector3());
+        const size = box.isEmpty() ? new THREE.Vector3(0.4, 0.2, 0.4) : box.getSize(new THREE.Vector3());
+        const dist = Math.max(0.45, size.length() * 1.35);
+        if (angle && angle !== 'current') {
+          if (angle === 'top') camera.position.set(center.x, center.y + dist * 1.15, center.z + 0.001);
+          else if (angle === 'front') camera.position.set(center.x, center.y + dist * 0.2, center.z + dist);
+          else if (angle === 'side') camera.position.set(center.x + dist, center.y + dist * 0.2, center.z);
+          else camera.position.set(center.x + dist * 0.72, center.y + dist * 0.62, center.z + dist * 0.72);
+          controls.target.copy(center);
+          camera.lookAt(center);
+        }
+        try {
+          renderer.render(scene, camera);
+        } catch {
+          /* ignore */
+        } finally {
+          if (angle && angle !== 'current') {
+            camera.position.copy(prevPos);
+            controls.target.copy(prevTarget);
+            camera.lookAt(prevTarget);
+          }
+        }
+        return renderer.domElement;
+      },
+    };
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
@@ -400,7 +436,21 @@ export function Scene3D({
     };
     let downX = 0;
     let downY = 0;
-    const dragRef = { current: null as null | { id: string; mode: 'move' | 'rotate'; startX: number; startWorld: THREE.Vector3; origPos: THREE.Vector3; origEuler: { rx: number; ry: number; rz: number }; moved: boolean } };
+    const dragRef = {
+      current: null as null | {
+        id: string;
+        mode: 'move' | 'rotate';
+        axis: 'x' | 'y' | 'z' | 'xz';
+        startX: number;
+        startY: number;
+        startWorld: THREE.Vector3;
+        dragPlane: THREE.Plane;
+        origPos: THREE.Vector3;
+        origEuler: { rx: number; ry: number; rz: number };
+        origGizmoPos: THREE.Vector3;
+        moved: boolean;
+      },
+    };
     const measurePts: THREE.Vector3[] = [];
 
     const findComponentGroup = (obj: THREE.Object3D | null): THREE.Object3D | null => {
@@ -464,14 +514,61 @@ export function Scene3D({
       return raycaster.ray.intersectPlane(planeObj, pt) ? pt : null;
     };
 
+    const makeAxisDragPlane = (axis: 'x' | 'y' | 'z' | 'xz', origin: THREE.Vector3): THREE.Plane => {
+      if (axis === 'xz') return new THREE.Plane(new THREE.Vector3(0, 1, 0), -origin.y);
+      const axisVec = axis === 'x' ? new THREE.Vector3(1, 0, 0) : axis === 'y' ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+      // Plane containing axisVec and facing as close to the camera as possible.
+      let normal = camDir.clone().sub(axisVec.clone().multiplyScalar(camDir.dot(axisVec)));
+      if (normal.lengthSq() < 1e-4) normal = new THREE.Vector3(0, 0, 1);
+      normal.normalize();
+      return new THREE.Plane().setFromNormalAndCoplanarPoint(normal, origin);
+    };
+
     const onPointerDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       downX = e.clientX;
       downY = e.clientY;
       updatePointer(e);
       const tool = activeToolRef.current;
-      if (readOnlyRef.current || ghost) return;
+      if (readOnlyRef.current || ghostRef.current) return;
       if (tool !== 'select' && tool !== 'move' && tool !== 'rotate') return;
+
+      // 1. Check active Move/Rotate gizmo handles first so axis dragging always wins.
+      const selId = selectedIdRef.current;
+      if ((tool === 'move' || tool === 'rotate') && selId && handles.gizmoGroup.children.length > 0) {
+        const gHits = raycaster.intersectObjects(handles.gizmoGroup.children, true).filter((h) => h.object.userData?.gizmoAxis);
+        if (gHits.length > 0) {
+          const group = handles.compGroups.get(selId);
+          const comp = docRef.current.components[selId];
+          if (group && comp && !comp.locked) {
+            const axis = gHits[0].object.userData.gizmoAxis as 'x' | 'y' | 'z' | 'xz';
+            const dragPlane = makeAxisDragPlane(axis, group.position);
+            const startWorld = new THREE.Vector3();
+            if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(group.position);
+            dragRef.current = {
+              id: selId,
+              mode: tool === 'rotate' ? 'rotate' : 'move',
+              axis,
+              startX: e.clientX,
+              startY: e.clientY,
+              startWorld,
+              dragPlane,
+              origPos: group.position.clone(),
+              origEuler: quatToEulerDeg([group.quaternion.x, group.quaternion.y, group.quaternion.z, group.quaternion.w]),
+              origGizmoPos: handles.gizmoGroup.position.clone(),
+              moved: false,
+            };
+            controls.enabled = false;
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            return;
+          }
+        }
+      }
+
+      // 2. Otherwise hit-test placed components (click to select, drag to move/rotate).
       const hits = raycaster
         .intersectObjects(dynamic.children, true)
         .filter((h) => h.object.visible && !(h.object as any).isSprite && !h.object.userData?.isPinDot && !h.object.userData?.wireId);
@@ -480,18 +577,21 @@ export function Scene3D({
         if (!group) continue;
         const id = group.userData.componentId as string;
         const comp = docRef.current.components[id];
-        if (!comp || comp.locked) break;
-        const planeY = group.position.y;
-        const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
+        if (!comp) continue;
+        const dragPlane = makeAxisDragPlane('xz', group.position);
         const startWorld = new THREE.Vector3();
-        if (!raycaster.ray.intersectPlane(ground, startWorld)) startWorld.copy(group.position);
+        if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(group.position);
         dragRef.current = {
           id,
           mode: tool === 'rotate' ? 'rotate' : 'move',
+          axis: tool === 'rotate' ? 'y' : 'xz',
           startX: e.clientX,
+          startY: e.clientY,
           startWorld,
+          dragPlane,
           origPos: group.position.clone(),
           origEuler: quatToEulerDeg([group.quaternion.x, group.quaternion.y, group.quaternion.z, group.quaternion.w]),
+          origGizmoPos: handles.gizmoGroup.position.clone(),
           moved: false,
         };
         controls.enabled = false;
@@ -504,39 +604,70 @@ export function Scene3D({
     const onPointerMove = (e: PointerEvent) => {
       const d = dragRef.current;
       if (!d) return;
+      const comp = docRef.current.components[d.id];
+      if (!comp || comp.locked) return;
       const group = handles.compGroups.get(d.id);
       if (!group) return;
+      if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 3 && !d.moved) return;
       updatePointer(e);
       if (d.mode === 'move') {
-        const planeY = d.origPos.y;
-        const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), -planeY);
         const pt = new THREE.Vector3();
-        if (!raycaster.ray.intersectPlane(ground, pt)) return;
-        let nx = d.origPos.x + (pt.x - d.startWorld.x);
-        let nz = d.origPos.z + (pt.z - d.startWorld.z);
-        if (snapOnRef.current) {
-          nx = Math.round(nx / 0.5) * 0.5;
-          nz = Math.round(nz / 0.5) * 0.5;
+        if (!raycaster.ray.intersectPlane(d.dragPlane, pt)) return;
+        let nx = d.origPos.x;
+        let ny = d.origPos.y;
+        let nz = d.origPos.z;
+        const dx = pt.x - d.startWorld.x;
+        const dy = pt.y - d.startWorld.y;
+        const dz = pt.z - d.startWorld.z;
+        if (d.axis === 'x') {
+          nx = d.origPos.x + dx;
+          if (snapOnRef.current) nx = Math.round(nx / 0.5) * 0.5;
+        } else if (d.axis === 'y') {
+          ny = d.origPos.y + dy;
+          if (snapOnRef.current) ny = Math.round(ny / 0.5) * 0.5;
+        } else if (d.axis === 'z') {
+          nz = d.origPos.z + dz;
+          if (snapOnRef.current) nz = Math.round(nz / 0.5) * 0.5;
+        } else {
+          nx = d.origPos.x + dx;
+          nz = d.origPos.z + dz;
+          if (snapOnRef.current) {
+            nx = Math.round(nx / 0.5) * 0.5;
+            nz = Math.round(nz / 0.5) * 0.5;
+          }
         }
-        group.position.x = nx;
-        group.position.z = nz;
-        // Snap down onto the build plate or the top surface of a CAD chassis.
-        let surfaceY = 0;
-        if (snapOnRef.current && cadGroup.children.length > 0) {
-          const surfHits = raycaster.intersectObjects(cadGroup.children, true).filter((h) => h.object.visible);
-          if (surfHits.length > 0) surfaceY = Math.max(0, surfHits[0].point.y);
-        }
-        group.position.y = surfaceY;
-        if (Math.abs(nx - d.origPos.x) > 0.01 || Math.abs(nz - d.origPos.z) > 0.01) d.moved = true;
-        showHud(`X: ${(nx / S).toFixed(1)} mm | Y: ${(surfaceY / S).toFixed(1)} mm | Z: ${(-nz / S).toFixed(1)} mm`, true);
+        group.position.set(nx, ny, nz);
+        handles.gizmoGroup.position.set(
+          d.origGizmoPos.x + (nx - d.origPos.x),
+          d.origGizmoPos.y + (ny - d.origPos.y),
+          d.origGizmoPos.z + (nz - d.origPos.z),
+        );
+        refreshSelectionBox(handles, d.id);
+        d.moved = true;
+        const axisLabel = d.axis === 'xz' ? 'XZ' : d.axis === 'y' ? 'Z-Height' : d.axis === 'x' ? 'X' : 'Y';
+        showHud(`[${axisLabel}] X: ${(nx / S).toFixed(1)} mm · Y: ${(-nz / S).toFixed(1)} mm · Z: ${(ny / S).toFixed(1)} mm`, true);
       } else {
         const dx = e.clientX - d.startX;
-        let ry = d.origEuler.ry + dx * 0.6;
-        if (snapOnRef.current) ry = Math.round(ry / 15) * 15;
-        const q = eulerDegToQuat(d.origEuler.rx, ry, d.origEuler.rz);
+        const dy = e.clientY - d.startY;
+        const deltaDeg = (d.axis === 'y' ? dx : dx - dy) * 0.65;
+        let rx = d.origEuler.rx;
+        let ry = d.origEuler.ry;
+        let rz = d.origEuler.rz;
+        if (d.axis === 'x') rx = d.origEuler.rx + deltaDeg;
+        else if (d.axis === 'z') rz = d.origEuler.rz + deltaDeg;
+        else ry = d.origEuler.ry + deltaDeg;
+        if (snapOnRef.current) {
+          if (d.axis === 'x') rx = Math.round(rx / 15) * 15;
+          else if (d.axis === 'z') rz = Math.round(rz / 15) * 15;
+          else ry = Math.round(ry / 15) * 15;
+        }
+        const q = eulerDegToQuat(rx, ry, rz);
         group.quaternion.set(q[0], q[1], q[2], q[3]);
-        if (Math.abs(dx) > 2) d.moved = true;
-        showHud(`${Math.round(((ry % 360) + 360) % 360)}°`, true);
+        refreshSelectionBox(handles, d.id);
+        d.moved = true;
+        const activeDeg = d.axis === 'x' ? rx : d.axis === 'z' ? rz : ry;
+        const normDeg = Math.round(((activeDeg % 360) + 360) % 360);
+        showHud(`[Rot ${d.axis.toUpperCase()}] ${normDeg}°`, true);
       }
     };
 
@@ -552,6 +683,9 @@ export function Scene3D({
             position: [group.position.x / S, -group.position.z / S, group.position.y / S],
             rotation: [q.x, q.y, q.z, q.w],
           });
+        } else {
+          // Click without dragging: select the clicked component!
+          onSelectRef.current(d.id, e.shiftKey);
         }
         setHud(null);
         return;
@@ -638,6 +772,7 @@ export function Scene3D({
       renderer.dispose();
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
       handlesRef.current = null;
+      delete (window as any).__designRenderer;
     };
   }, []);
 
@@ -722,10 +857,6 @@ export function Scene3D({
       edges.position.y = ht / 2;
       edges.userData.componentId = cid;
       group.add(edges);
-
-      const label = makeLabelSprite(comp.label ?? part.name);
-      label.position.set(0, ht + 1.25, 0);
-      group.add(label);
 
       // Sensor detection cones / beams
       if (layers?.sensorCones && (part.behavioral?.kind === 'hc_sr04' || part.id.includes('ir-line-sensor') || part.id.includes('ir-obstacle-sensor'))) {
@@ -919,6 +1050,9 @@ export function Scene3D({
       g.clear();
     };
     dispose(h.gizmoGroup);
+    h.gizmoGroup.position.set(0, 0, 0);
+    h.renderer.domElement.style.cursor =
+      activeTool === 'move' ? 'move' : activeTool === 'rotate' ? 'grab' : activeTool === 'wire' || activeTool === 'measure' ? 'crosshair' : 'default';
     if (!selectedId || ghost) return;
     const group = h.compGroups.get(selectedId);
     if (!group) return;
@@ -927,27 +1061,56 @@ export function Scene3D({
     const center = bbox.getCenter(new THREE.Vector3());
     const origin = group.position.clone();
     const span = Math.max(size.x, size.z, 2.5);
+    const hitMat = () => new THREE.MeshBasicMaterial({ visible: false, depthTest: false });
     if (activeTool === 'move') {
-      const len = span * 0.85 + 1.8;
-      const ax = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), origin, len, 0xe02424, 0.6, 0.36);
-      const ay = new THREE.ArrowHelper(new THREE.Vector3(0, 1, 0), origin, Math.max(3.2, size.y * 0.9 + 1.6), 0x00b86b, 0.6, 0.36);
-      const az = new THREE.ArrowHelper(new THREE.Vector3(0, 0, 1), origin, len, 0x2563eb, 0.6, 0.36);
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), new THREE.MeshBasicMaterial({ color: 0xff5500 }));
+      const lenXZ = span * 0.85 + 2.0;
+      const lenY = Math.max(3.4, size.y * 0.9 + 1.8);
+      const mkAxis = (axis: 'x' | 'y' | 'z', dir: THREE.Vector3, len: number, color: number) => {
+        const arrow = new THREE.ArrowHelper(dir, origin, len, color, 0.72, 0.42);
+        arrow.traverse((o) => {
+          const mat = (o as THREE.Mesh).material as THREE.Material | undefined;
+          if (mat) mat.depthTest = false;
+          o.renderOrder = 999;
+          o.userData.gizmoAxis = axis;
+        });
+        const hitCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, len + 0.6, 8), hitMat());
+        hitCyl.position.copy(origin).addScaledVector(dir, len * 0.5);
+        if (axis === 'x') hitCyl.rotation.z = -Math.PI / 2;
+        else if (axis === 'z') hitCyl.rotation.x = Math.PI / 2;
+        hitCyl.userData.gizmoAxis = axis;
+        h.gizmoGroup.add(arrow, hitCyl);
+      };
+      mkAxis('x', new THREE.Vector3(1, 0, 0), lenXZ, 0xe02424);
+      mkAxis('y', new THREE.Vector3(0, 1, 0), lenY, 0x00b86b);
+      mkAxis('z', new THREE.Vector3(0, 0, 1), lenXZ, 0x2563eb);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.3, 14, 14), new THREE.MeshBasicMaterial({ color: 0xff5500, depthTest: false }));
       knob.position.copy(origin);
-      h.gizmoGroup.add(ax, ay, az, knob);
+      knob.renderOrder = 1000;
+      knob.userData.gizmoAxis = 'xz';
+      h.gizmoGroup.add(knob);
     } else if (activeTool === 'rotate') {
-      const r = span * 0.72 + 1.1;
+      const r = span * 0.72 + 1.2;
       const mkRing = (axis: 'x' | 'y' | 'z', color: number) => {
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.035, 8, 56), new THREE.MeshBasicMaterial({ color }));
-        if (axis === 'x') ring.rotation.y = Math.PI / 2;
-        else if (axis === 'y') ring.rotation.x = Math.PI / 2;
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.055, 8, 64), new THREE.MeshBasicMaterial({ color, depthTest: false }));
+        const hitRing = new THREE.Mesh(new THREE.TorusGeometry(r, 0.34, 8, 48), hitMat());
+        if (axis === 'x') {
+          ring.rotation.y = Math.PI / 2;
+          hitRing.rotation.y = Math.PI / 2;
+        } else if (axis === 'y') {
+          ring.rotation.x = Math.PI / 2;
+          hitRing.rotation.x = Math.PI / 2;
+        }
         ring.position.copy(center);
-        h.gizmoGroup.add(ring);
+        hitRing.position.copy(center);
+        ring.renderOrder = 999;
+        ring.userData.gizmoAxis = axis;
+        hitRing.userData.gizmoAxis = axis;
+        h.gizmoGroup.add(ring, hitRing);
       };
       mkRing('x', 0xe02424);
       mkRing('y', 0x00b86b);
       mkRing('z', 0x2563eb);
-      // 15° / 45° / 90° tick marks around the elevation ring
+      // 15° / 45° / 90° tick marks around the yaw ring
       const pts: number[] = [];
       for (let deg = 0; deg < 360; deg += 15) {
         const major = deg % 90 === 0;
@@ -955,12 +1118,12 @@ export function Scene3D({
         const a = (deg * Math.PI) / 180;
         const r1 = r;
         const r2 = r + (major ? 0.55 : mid ? 0.36 : 0.22);
-        pts.push(center.x + Math.cos(a) * r1, center.y + Math.sin(a) * r1, center.z);
-        pts.push(center.x + Math.cos(a) * r2, center.y + Math.sin(a) * r2, center.z);
+        pts.push(center.x + Math.cos(a) * r1, center.y, center.z + Math.sin(a) * r1);
+        pts.push(center.x + Math.cos(a) * r2, center.y, center.z + Math.sin(a) * r2);
       }
       const tickGeo = new THREE.BufferGeometry();
       tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-      h.gizmoGroup.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({ color: 0x5c5c57 })));
+      h.gizmoGroup.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({ color: 0x5c5c57, depthTest: false })));
     }
   }, [doc, catalog, selectedId, activeTool, ghost]);
 
@@ -1047,22 +1210,47 @@ export function Scene3D({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frameRequest]);
 
-  const cadPreviewsKey = (cadPreviews ?? []).map((c) => `${c.id}:${c.kind}:${c.visible === false ? 0 : 1}:${c.stlBase64.length}`).join('|');
+  const cadPreviewsKey = (cadPreviews ?? [])
+    .map((c) => {
+      const s = c.stlBase64;
+      const len = s.length;
+      let h = 0x811c9dc5;
+      const mix = (start: number, end: number, step = 1) => {
+        for (let i = start; i < end; i += step) {
+          h ^= s.charCodeAt(i);
+          h = Math.imul(h, 0x01000193);
+        }
+      };
+      if (len <= 8192) {
+        mix(0, len);
+      } else {
+        mix(0, 2048);
+        const mid = (len >> 1) - 1024;
+        mix(mid, mid + 2048);
+        mix(len - 2048, len);
+        mix(0, len, Math.max(1, Math.floor(len / 512)));
+      }
+      return `${c.id}:${c.kind}:${c.visible === false ? 0 : 1}:${len}:${(h >>> 0).toString(36)}`;
+    })
+    .join('|');
 
   // ── Printable CAD previews (multi-part, X-Ray aware) ───────────────────────
   useEffect(() => {
     const h = handlesRef.current;
     if (!h) return;
-    const dispose = (g: THREE.Group) => {
-      g.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
+    const old: THREE.Object3D[] = [];
+    for (const child of h.cadGroup.children) {
+      if (!child.userData.isSinglePreview) old.push(child);
+    }
+    for (const obj of old) {
+      h.cadGroup.remove(obj);
+      obj.traverse((sub) => {
+        const mesh = sub as THREE.Mesh;
         if (mesh.geometry) mesh.geometry.dispose();
         const mat = (mesh as any).material as THREE.Material | undefined;
         if (mat) mat.dispose();
       });
-      g.clear();
-    };
-    dispose(h.cadGroup);
+    }
     const xray = !!layers?.xray;
     for (const item of cadPreviews ?? []) {
       if (item.visible === false) continue;
@@ -1103,17 +1291,21 @@ export function Scene3D({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cadPreviewsKey, layers?.xray]);
 
-  // ── CAD STL preview overlay ───────────────────────────────────────────────
+  // ── CAD STL preview overlay (isolated from multi-part cadPreviews) ────────
   useEffect(() => {
     const h = handlesRef.current;
     if (!h) return;
-    h.cadGroup.traverse((obj) => {
+    const old: THREE.Object3D[] = [];
+    for (const child of h.cadGroup.children) {
+      if (child.userData.isSinglePreview) old.push(child);
+    }
+    for (const obj of old) {
+      h.cadGroup.remove(obj);
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
       const mat = (mesh as any).material as THREE.Material | undefined;
       if (mat) mat.dispose();
-    });
-    h.cadGroup.clear();
+    }
     if (!previewStlBase64) return;
     try {
       const bin = atob(previewStlBase64);
@@ -1134,6 +1326,7 @@ export function Scene3D({
       mesh.rotation.x = -Math.PI / 2;
       mesh.scale.setScalar(S);
       mesh.userData.isCadPreview = true;
+      mesh.userData.isSinglePreview = true;
       h.cadGroup.add(mesh);
     } catch {
       /* ignore malformed STL previews */

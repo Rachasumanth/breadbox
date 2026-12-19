@@ -104,6 +104,13 @@ export const projectDocSchema = z.object({
         .optional(),
       cad: z.array(z.record(z.string(), z.unknown())).optional(),
       cadCutouts: z.array(z.record(z.string(), z.unknown())).optional(),
+      // Simulation arena / battery SoC persisted with the project so agent
+      // `configure_sim_arena` changes survive cloud save + reload.
+      arena: z.record(z.string(), z.unknown()).optional(),
+      initialSoc: z.number().min(0).max(1).optional(),
+      // Simulated physical environment for generic IoT sensors (soil moisture, LDR,
+      // gas, temperature, etc.): componentId -> normalized 0..1 reading.
+      environment: z.record(z.string(), z.number().min(0).max(1)).optional(),
     })
     .optional(),
 });

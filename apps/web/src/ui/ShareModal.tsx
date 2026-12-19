@@ -24,7 +24,10 @@ export function ShareModal({
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const isLocalProject = doc.meta.ownerId === 'local';
+
   const load = async () => {
+    if (isLocalProject) return;
     try {
       const [inv, mem] = await Promise.all([listInvites(doc.id), listMembers(doc.id)]);
       setInvites(inv.invites);
@@ -101,7 +104,12 @@ export function ShareModal({
             <Icon name="x" size={16} />
           </button>
         </div>
-        <p className="share-sub">One-link multiplayer invite — collaborators click the link, verify their email and drop straight into this live workspace.</p>
+        <p className="share-sub">One-link multiplayer invite — collaborators click the link and drop straight into this live workspace (no email needed to join).</p>
+        {isLocalProject && (
+          <div className="auth-error">
+            <Icon name="warning" size={13} /> This project is stored only on this device. Sign in with email to save it to the cloud, then invite links will work.
+          </div>
+        )}
 
         <div className="share-grid">
           <label className="share-field">
@@ -119,7 +127,7 @@ export function ShareModal({
               <option value="never">Never</option>
             </select>
           </label>
-          <button type="button" className="btn btn-primary" onClick={() => void generate()} disabled={!!busy || !isOwner && me?.role !== 'editor' && !me}>
+          <button type="button" className="btn btn-primary" onClick={() => void generate()} disabled={isLocalProject || !!busy || !isOwner && me?.role !== 'editor' && !me}>
             {busy ? <Spinner small /> : <Icon name="share" size={14} />} Create invite link
           </button>
         </div>

@@ -17,8 +17,9 @@ import { generateCad } from '@breadbox/cad';
 import { runCoSim } from '@breadbox/physics';
 import { attachCollab } from './collab.js';
 import { attachRlProxy, checkRlBackend } from './rlProxy.js';
-import { registerAuthRoutes, authUserFromRequest, isVerified, parseCookies, SESSION_COOKIE, requireVerified } from './auth.js';
+import { registerAuthRoutes, authUserFromRequest, parseCookies, SESSION_COOKIE, requireVerified } from './auth.js';
 import { registerSocialRoutes } from './social.js';
+import { registerVoiceRoutes } from './voice.js';
 import { registerAgentRuntime } from '../../../backend/agent-runtime/src/index.js';
 import { addProjectMember, deleteProjectRow, ensureProjectRow, getMemberRole, getProjectMeta, getUserBySession, listProjectsForUser, updateProjectYState } from './db.js';
 import { compileVfsProject } from '../../../backend/compiler/compiler_service.js';
@@ -82,7 +83,7 @@ try {
 }
 let activeCatalog: Catalog = offersSnapshot ? applyOffersSnapshot(curatedCatalog, offersSnapshot) : curatedCatalog;
 
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' } });
+const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, bodyLimit: 16 * 1024 * 1024 });
 await app.register(cors, { origin: true });
 
 const hub = attachCollab(app, {
@@ -97,7 +98,9 @@ const hub = attachCollab(app, {
     const cookies = parseCookies(req.headers.cookie);
     const token = cookies[SESSION_COOKIE] ?? (req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7).trim() : undefined);
     const user = getUserBySession(token);
-    if (!user || !isVerified(user)) return null;
+    // Multiplayer is open to any session (guests included) via direct invite links;
+    // membership still decides the role. Unauthenticated sockets are rejected.
+    if (!user) return null;
     const role = getMemberRole(projectId, user.id) ?? (getProjectMeta(projectId)?.owner_id === user.id ? 'owner' : null);
     if (!role) return null;
     return { user: { id: user.id, email: user.email, name: user.name }, role: role as 'owner' | 'editor' | 'viewer' };
@@ -125,6 +128,7 @@ registerSocialRoutes(app, {
   hub,
 });
 registerAgentRuntime(app, { getUser: (req) => authUserFromRequest(req) ?? null });
+registerVoiceRoutes(app);
 
 
 app.get('/sourcing/status', async () => ({
@@ -182,24 +186,15 @@ app.get('/templates', async () => ({
   templates: TEMPLATES.map((t) => ({ id: t.id, name: t.meta.name, description: t.meta.description, doc: t })),
 }));
 
-function projectRole(req: any, projectId: string): { user: any; role: 'owner' | 'editor' | 'viewer' } | null {
-  const user = authUserFromRequest(req);
-  if (!user || !isVerified(user)) return null;
-  const role = getMemberRole(projectId, user.id) ?? (getProjectMeta(projectId)?.owner_id === user.id ? 'owner' : null);
-  if (!role) return null;
-  return { user, role: role as any };
-}
-
 function checkProjectAccess(req: any, reply: any, projectId: string, minRole: 'viewer' | 'editor' | 'owner' = 'viewer'): { user: any; role: 'owner' | 'editor' | 'viewer' } | null {
   const user = authUserFromRequest(req);
   if (!user) {
-    reply.code(401).send({ error: 'Sign in with a verified email to access cloud projects', code: 'AUTH_REQUIRED' });
+    reply.code(401).send({ error: 'A session is required to open this project', code: 'AUTH_REQUIRED' });
     return null;
   }
-  if (!isVerified(user)) {
-    reply.code(403).send({ error: 'Verify your email to save and sync projects across devices', code: 'EMAIL_VERIFIED_REQUIRED' });
-    return null;
-  }
+  // No verified-email requirement: guests with a direct-link invite (members) can
+  // open and edit shared cloud projects. Only creating/listing your own cloud
+  // projects (handlers below) is email-gated.
   const role = getMemberRole(projectId, user.id) ?? (getProjectMeta(projectId)?.owner_id === user.id ? 'owner' : null);
   if (!role) {
     reply.code(403).send({ error: 'You are not a member of this project', code: 'NOT_A_MEMBER' });
@@ -213,6 +208,9 @@ function checkProjectAccess(req: any, reply: any, projectId: string, minRole: 'v
   return { user, role: role as any };
 }
 
+// Cloud project save/sync: listing + creating YOUR cloud projects requires a
+// verified email. Opening/editing an existing shared project (via direct invite
+// link) is session+membership gated only — see checkProjectAccess above.
 async function listProjectsHandler(req: any, reply: any) {
   const user = requireVerified(req, reply);
   if (!user) return;
@@ -398,9 +396,9 @@ app.post('/artifacts/guide', async (req, reply) => {
   };
 });
 
-const CAD_KINDS = new Set(['plate', 'enclosure', 'standoffs', 'bracket-motor', 'bracket-servo', 'bracket-ultrasonic']);
+const CAD_KINDS = new Set(['plate', 'enclosure', 'standoffs', 'bracket-motor', 'bracket-servo', 'bracket-ultrasonic', 'custom']);
 app.post('/cad/generate', async (req, reply) => {
-  const body = (req.body ?? {}) as { doc?: ProjectDoc; kind?: string; options?: Record<string, number | string> };
+  const body = (req.body ?? {}) as { doc?: ProjectDoc; kind?: string; options?: Record<string, any> };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
   const kind = body.kind && CAD_KINDS.has(body.kind) ? (body.kind as any) : 'enclosure';
   return generateCad(body.doc, activeCatalog, kind, body.options ?? {});
@@ -443,6 +441,8 @@ app.post('/fix', async (req, reply) => {
   return { doc, errors: report.errors, warnings: report.warnings, diagnostics: report.diagnostics };
 });
 
+// Legacy single-shot agent loop (pre-SDK). The UI uses /api/agent/run (SDK + SSE);
+// kept only for backward compatibility with older scripts/smoke tests.
 app.post('/agent', async (req, reply) => {
   const body = (req.body ?? {}) as {
     doc?: ProjectDoc;
@@ -464,7 +464,7 @@ app.post('/agent', async (req, reply) => {
     doc: body.doc,
     catalog: activeCatalog,
     config,
-    maxTurns: body.maxTurns ?? 20,
+    maxTurns: body.maxTurns ?? Number.POSITIVE_INFINITY,
     lockedComponents: body.lockedComponents,
     lockedNets: body.lockedNets,
   });

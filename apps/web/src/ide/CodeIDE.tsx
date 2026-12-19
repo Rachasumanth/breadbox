@@ -152,12 +152,15 @@ export function CodeIDE(props: Props) {
     .join(',');
   const libsSig = (doc.firmware.libraries ?? []).join(',');
   useEffect(() => {
+    // Never write pins-header/VFS syncs back to the live document while previewing a
+    // staged proposal or the agent's live shadow snapshot.
+    if (previewing) return;
     const ensured = syncPinsHeaders(ensureVfs(doc, catalog), catalog);
     if (vfsChanged(doc, ensured) || JSON.stringify(doc.firmware.files) !== JSON.stringify(ensured.firmware.files)) {
       onDocChange(() => ensured, { history: false });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.id, wiringSig, boardSig, libsSig, catalog.length]);
+  }, [doc.id, wiringSig, boardSig, libsSig, catalog.length, previewing]);
 
   useEffect(() => {
     if (boards.length > 0 && !boards.some((b) => b.id === activeBoardId)) {

@@ -26,6 +26,7 @@ import { downloadBase64, downloadText, flashHexViaWebSerial } from './serial';
 import { CollabClient, type CollabStatus } from './collab';
 import { connectHil, type HilConnection } from './hil';
 import { instrumentFirmware } from '@breadbox/telemetry';
+import { compileDigitalTwin, defaultArena, arenaSpecSchema, type ArenaSpec, type DigitalTwinManifest } from '@breadbox/digital-twin';
 import type { PeerInfo } from '@breadbox/collab';
 import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, Vec3, VerifyResponse } from './types';
 import { connectPins, disconnectPin, findNetOfPin, nextComponentId, nextFreePosition, removeComponent, type PinRef } from './wiring';
@@ -34,17 +35,20 @@ import { PartsPanel, OutlinerContent } from './ui/PartsPanel';
 import { InspectorPanel, NetInspector, NetlistPanel } from './ui/Inspector';
 import { buildExplanation, fixStepsFor, type ChatMessage } from './ui/AIPanel';
 import { AgentPanel } from './ui/AgentPanel';
-import { streamAgentRun, steerAgent, stopAgent } from './agentApi';
-import type { AgentEvent, AgentMode, AgentSessionRecord, PlanStep, StagedProposal } from './agentTypes';
+import { streamAgentRun, steerAgent, stopAgent, getSkillsLibrary, sendAgentScreenshotResponse } from './agentApi';
+import { buildSkillPrompt, executeSlashCommand, formatSkillDetail, formatSkillsList, formatUsageReport, summarizeConversation, type SlashEffect } from './agentCommands';
+import type { AgentAttachment, AgentEvent, AgentHistoryEntry, AgentMode, AgentProjectSnapshot, AgentSessionRecord, PlanStep, ProjectDiff, StagedProposal } from './agentTypes';
+import { MAX_ATTACHMENTS } from './ui/agent/Attachments';
+import { captureAgentScreenshot, dataUrlByteSize } from './agentScreenshots';
 import './agent-panel.css';
 import { TelemetryDrawer } from './ui/Telemetry';
-import { useSimEngine } from './sim/useSimEngine';
+import { useSimEngine, useSimState } from './sim/useSimEngine';
 import { SimArena } from './sim/render/SimArena';
 import { SimulateLayer } from './ui/sim/SimulateLayer';
 import { TelemetryPanel } from './ui/sim/TelemetryPanel';
 import type { CameraMode } from './sim/render/SimRenderer';
 import { useRlStudio, rlBackendBadge } from './ui/sim/useRlStudio';
-import { fetchRlArtifact, fetchRlArtifactText, rlArtifactUrl } from './ui/sim/rlApi';
+import { fetchRlArtifact, fetchRlArtifactText, loadRlPolicyBundle, rlArtifactUrl, stopRlJob } from './ui/sim/rlApi';
 import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, type Tool, type ViewCubeView } from './ui/CanvasOverlays';
 import { CodeIDE } from './ide/CodeIDE';
 import { syncLegacyEntryFromVfs, ensureVfs } from './ide/vfs';
@@ -64,7 +68,7 @@ import {
   snapToSurface,
   type AlignMode,
 } from './design/utils';
-import { ExportKit, type CadItemState, type ExportTab } from './ui/ExportKit';
+import { ExportKit, cadItemKey, type CadItemState, type ExportTab } from './ui/ExportKit';
 import { Welcome, type RecentProject } from './ui/Welcome';
 import { authApi, isAuthGateError, localProjectDelete, setClientGuestMode, type AuthUser } from './auth';
 import { AuthModal } from './ui/AuthModal';
@@ -95,12 +99,154 @@ function slug(name: string): string {
   return name.replace(/[^a-z0-9]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'robot';
 }
 
-function defaultCadOptions(kind: string): Record<string, number | string> {
+/**
+ * Normalize an agent-provided arena (legacy `type`/`rampDeg` obstacles or partial
+ * objects) into a canonical ArenaSpec accepted by the physics sandbox. Returns
+ * null when the input cannot be salvaged, so callers can keep the current arena.
+ */
+function sanitizeAgentArena(raw: unknown): ArenaSpec | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, any>;
+  const base = defaultArena();
+  const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+  const isVec3 = (v: unknown): v is [number, number, number] => Array.isArray(v) && v.length === 3 && v.every(isNum);
+  let obstacles = base.obstacles;
+  if (Array.isArray(r.obstacles)) {
+    obstacles = [];
+    for (const o of r.obstacles) {
+      if (!o || typeof o !== 'object') continue;
+      const kind = ['wall', 'box', 'cylinder', 'ramp'].includes(o.kind)
+        ? o.kind
+        : ['wall', 'box', 'cylinder', 'ramp'].includes(o.type)
+          ? o.type
+          : undefined;
+      if (!kind || !isVec3(o.position) || !isVec3(o.size)) continue;
+      const yaw = isNum(o.yaw) ? o.yaw : 0;
+      const tilt = isNum(o.tilt) ? o.tilt : isNum(o.rampDeg) ? (o.rampDeg * Math.PI) / 180 : 0;
+      obstacles.push({
+        id: typeof o.id === 'string' && o.id ? o.id : `obs-${Math.random().toString(36).slice(2, 8)}`,
+        kind,
+        position: o.position,
+        size: o.size,
+        yaw,
+        tilt,
+        ...(isNum(o.friction) && o.friction > 0 ? { friction: o.friction } : {}),
+        ...(isNum(o.reflectance) ? { reflectance: Math.max(0, Math.min(1, o.reflectance)) } : {}),
+        ...(typeof o.color === 'string' ? { color: o.color } : {}),
+        ...(typeof o.label === 'string' ? { label: o.label } : {}),
+      });
+    }
+  }
+  const candidate = {
+    ...base,
+    ...(isVec3(r.gravity) ? { gravity: r.gravity } : {}),
+    ...(r.ground && typeof r.ground === 'object' && isNum(r.ground.friction) && isNum(r.ground.reflectance) && typeof r.ground.color === 'string' ? { ground: r.ground } : {}),
+    ...(r.spawn && typeof r.spawn === 'object' && isNum(r.spawn.x) && isNum(r.spawn.y) && isNum(r.spawn.yaw) ? { spawn: r.spawn } : {}),
+    obstacles,
+    patches: Array.isArray(r.patches) ? r.patches : base.patches,
+  };
+  const parsed = arenaSpecSchema.safeParse(candidate);
+  return parsed.success ? parsed.data : null;
+}
+
+function defaultCadOptions(kind: string): Record<string, any> {
   if (kind === 'plate') return { thicknessMm: 3, marginMm: 8, filletMm: 6, slotCount: 2, holeDiameterMm: 3.2 };
   if (kind === 'enclosure') return { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3, ventCount: 4, filletMm: 5 };
   if (kind === 'standoffs') return { holeDiameterMm: 3.2, pillarHeightMm: 8 };
   if (kind === 'bracket-servo') return { thicknessMm: 3, holeDiameterMm: 2.2 };
+  if (kind === 'custom') return {};
   return { thicknessMm: 3, holeDiameterMm: 3.2 };
+}
+
+const MAX_AGENT_SESSIONS = 30;
+const MAX_AGENT_SESSIONS_BYTES = 2_000_000;
+const AGENT_TEXT_LIMIT = 4000;
+const AGENT_HISTORY_LIMIT = 12;
+const AGENT_HISTORY_CHARS = 4000;
+
+function round3(n: unknown): number {
+  return typeof n === 'number' && Number.isFinite(n) ? Math.round(n * 1000) / 1000 : 0;
+}
+
+/** Build the compact conversation history replayed to the agent for follow-up turns. */
+function buildAgentHistory(events: AgentEvent[]): AgentHistoryEntry[] {
+  const msgs: AgentHistoryEntry[] = [];
+  for (const ev of events) {
+    if (ev.type === 'clarification') {
+      // Replay the clarification pause as an assistant turn so the model has the
+      // question/options context when the user answers ("option 2", "the OLED", …).
+      const q = ev.question.trim();
+      if (!q) continue;
+      const opts = ev.choices?.length ? `\nOptions: ${ev.choices.map((c, i) => `${i + 1}) ${c}`).join(' | ')}` : '';
+      msgs.push({ role: 'assistant', content: `[Asked the user for clarification] ${q}${opts}`.slice(0, AGENT_HISTORY_CHARS) });
+      continue;
+    }
+    if (ev.type !== 'user' && ev.type !== 'assistant') continue;
+    const content = ev.content.trim();
+    if (!content) continue;
+    msgs.push({ role: ev.type, content: content.slice(0, AGENT_HISTORY_CHARS) });
+  }
+  return msgs.slice(-AGENT_HISTORY_LIMIT);
+}
+
+function trimStoredText(text: string, max = AGENT_TEXT_LIMIT): string {
+  if (!text || text.length <= max) return text ?? '';
+  return `${text.slice(0, max)}\n…[truncated ${text.length - max} chars]`;
+}
+
+function sanitizeDiffForStorage(diff: ProjectDiff, maxText = AGENT_TEXT_LIMIT): ProjectDiff {
+  return {
+    ...diff,
+    code: {
+      files: (diff.code?.files ?? []).map((f) => ({
+        ...f,
+        before: trimStoredText(f.before ?? '', maxText),
+        after: trimStoredText(f.after ?? '', maxText),
+        unified: (f.unified ?? []).slice(0, 160).map((l) => trimStoredText(l, 2000)),
+      })),
+    },
+  };
+}
+
+function sanitizeProposalForStorage(p: StagedProposal, maxText = AGENT_TEXT_LIMIT): StagedProposal {
+  let simConfig = p.shadow?.simConfig;
+  if (simConfig && typeof simConfig === 'object' && 'telemetry' in simConfig) {
+    const { telemetry: _telemetry, ...rest } = simConfig as Record<string, unknown>;
+    simConfig = rest;
+  }
+  return {
+    ...p,
+    diff: sanitizeDiffForStorage(p.diff, maxText),
+    toolCalls: (p.toolCalls ?? []).map(({ rawResult: _rawResult, ...rest }) => rest),
+    shadow: p.shadow ? { ...p.shadow, simConfig } : p.shadow,
+  };
+}
+
+function sanitizeSessionRecordForStorage(rec: AgentSessionRecord, keepShadow: boolean): AgentSessionRecord {
+  const events: AgentEvent[] = [];
+  for (const ev of rec.events ?? []) {
+    if (ev.type === 'tool_result') {
+      const { rawResult: _rawResult, ...rest } = ev;
+      events.push(rest);
+    } else if (ev.type === 'diff') {
+      events.push({ ...ev, diff: sanitizeDiffForStorage(ev.diff) });
+    } else if (ev.type === 'proposal') {
+      if (keepShadow) events.push({ ...ev, proposal: sanitizeProposalForStorage(ev.proposal) });
+    } else if (ev.type === 'user' || ev.type === 'assistant' || ev.type === 'assistant_delta' || ev.type === 'reasoning') {
+      events.push({ ...ev, content: trimStoredText(ev.content, 8000) });
+    } else if (ev.type === 'error') {
+      events.push({ ...ev, message: trimStoredText(ev.message, 2000) });
+    } else if (ev.type === 'shadow') {
+      // Live shadow snapshots are ephemeral — never persist them in session history.
+    } else {
+      events.push(ev);
+    }
+  }
+  return {
+    ...rec,
+    events,
+    proposal: keepShadow && rec.proposal ? sanitizeProposalForStorage(rec.proposal) : null,
+  };
 }
 
 export default function App() {
@@ -174,7 +320,7 @@ export default function App() {
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authReason, setAuthReason] = useState('Sign in with your email to sync projects and collaborate.');
+  const [authReason, setAuthReason] = useState('Sign in with your email to save projects to the cloud and run off-laptop RL training.');
   const [shareOpen, setShareOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -199,7 +345,7 @@ export default function App() {
   // ── Simulation / telemetry state ──────────────────────────────────────────
   const [compileRes, setCompileRes] = useState<any>(null);
   const [debugSession, setDebugSession] = useState(false);
-  const [simSubMode, setSimSubMode] = useState<'sandbox' | 'rl'>('sandbox');
+  const [simSubMode, setSimSubMode] = useState<'sandbox' | 'scenarios' | 'rl'>('sandbox');
   const [policyCompile, setPolicyCompile] = useState<{ status: 'idle' | 'busy' | 'ok' | 'error'; message?: string; sizeBytes?: number; hexBase64?: string }>({ status: 'idle' });
   const [cameraMode, setCameraMode] = useState<CameraMode>('orbit');
   const [telemetryOpen, setTelemetryOpen] = useState(true);
@@ -209,12 +355,12 @@ export default function App() {
   const [hilConnected, setHilConnected] = useState(false);
   const hilConnRef = useRef<HilConnection | null>(null);
 
-  // Real-time WebGPU physics sandbox engine (worker + MuJoCo WASM + coupled solver)
-  const simEngine = useSimEngine({ active: view === 'workspace' && (mode === 'simulate' || (mode === 'code' && debugSession)), doc, catalog });
-
   // ── Breadbox Agent SDK state (unified across DESIGN / WIRE / CODE / SIMULATE) ──
   const [agentPrompt, setAgentPrompt] = useState('');
+  const [agentAttachments, setAgentAttachments] = useState<AgentAttachment[]>([]);
   const [proposal, setProposal] = useState<StagedProposal | null>(null);
+  // Live shadow snapshot streamed by the running agent (for real-time Design/Wire/Code/Sim sync).
+  const [liveShadow, setLiveShadow] = useState<AgentProjectSnapshot | null>(null);
   const [agentEvents, setAgentEvents] = useState<AgentEvent[]>([]);
   const [agentPlan, setAgentPlan] = useState<PlanStep[]>([]);
   const [agentSkills, setAgentSkills] = useState<string[]>([]);
@@ -228,6 +374,14 @@ export default function App() {
     }
   });
   const [agentProvider, setAgentProvider] = useState('auto');
+  const [agentGoal, setAgentGoal] = useState<string>(() => {
+    try {
+      return localStorage.getItem('breadbox-agent-goal') ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [agentModelTier, setAgentModelTier] = useState<'auto' | 'fast' | 'reasoning'>('auto');
   const [agentLog, setAgentLog] = useState<string | null>(null);
   const [previewProposal, setPreviewProposal] = useState(true);
   const [agentBusy, setAgentBusy] = useState(false);
@@ -240,8 +394,17 @@ export default function App() {
   const agentSessionIdRef = useRef<string | null>(null);
   const agentUndoDocRef = useRef<string | null>(null);
   const agentBaseDocRef = useRef<string | null>(null);
+  const agentRunDocMetaRef = useRef<{ docId: string; docRev: number } | null>(null);
+  // Anti-loop guard for the agent's `capture_screenshot` client action (auto visual-check runs).
+  const autoScreenshotCyclesRef = useRef<{ count: number; firstAt: number }>({ count: 0, firstAt: 0 });
   const userRef = useRef<AuthUser | null>(null);
   userRef.current = user;
+  // Owner user id that created the active agent session (server binds sessions to
+  // the owner; after sign-in we must mint a fresh session id, keeping history).
+  const agentSessionOwnerRef = useRef<string | null>(null);
+  const catalogRef = useRef<Part[]>([]);
+  catalogRef.current = catalog;
+  const appliedSimBuildRef = useRef<string>('');
 
   // ── Export kit state ───────────────────────────────────────────────────────
   const [exportOpen, setExportOpen] = useState(false);
@@ -256,6 +419,9 @@ export default function App() {
   ]);
   const [cadBusy, setCadBusy] = useState(false);
   const [cadError, setCadError] = useState<string | null>(null);
+  const [liveCadPreviews, setLiveCadPreviews] = useState<Array<{ id: string; kind: CadKind; stlBase64: string; visible: boolean }>>([]);
+  const liveCadSigRef = useRef<string>('');
+  const liveCadPendingRef = useRef<Promise<void> | null>(null);
   const cadSigRef = useRef<string>('');
   const cadItemsRef = useRef<CadItemState[]>(cadItems);
   cadItemsRef.current = cadItems;
@@ -351,9 +517,11 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Yjs real-time collaboration (one room per project; verified members only) ──
+  // ── Yjs real-time collaboration (one room per project; members only — guests
+  // who joined via a direct invite link connect too; the server rejects
+  // non-members. Local (offline) projects never open a room.) ──
   useEffect(() => {
-    if (!doc || readOnly || !user?.verifiedEmail) {
+    if (!doc || readOnly || !user || doc.meta.ownerId === 'local') {
       setCollabStatus('off');
       setPeers([]);
       return;
@@ -389,7 +557,7 @@ export default function App() {
       setCollabStatus('off');
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc?.id, readOnly, user?.id, user?.verifiedEmail]);
+  }, [doc?.id, readOnly, user?.id, doc?.meta.ownerId]);
 
 
 
@@ -403,8 +571,12 @@ export default function App() {
   }, [mode]);
 
   useEffect(() => {
-    if (!doc || !user?.verifiedEmail) {
+    if (!doc || doc.meta.ownerId === 'local') {
       setMyRole('owner');
+      return;
+    }
+    if (!user) {
+      setMyRole('viewer');
       return;
     }
     let alive = true;
@@ -414,14 +586,16 @@ export default function App() {
         const me = res.members.find((m) => m.userId === user.id);
         if (me) setMyRole(me.role);
         else if (doc.meta.ownerId === user.id) setMyRole('owner');
+        else setMyRole('viewer');
       })
       .catch(() => {
-        if (alive && doc.meta.ownerId === user.id) setMyRole('owner');
+        if (alive) setMyRole(doc.meta.ownerId === user.id ? 'owner' : 'viewer');
       });
     return () => {
       alive = false;
     };
-  }, [doc?.id, user?.id, user?.verifiedEmail, doc?.meta.ownerId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.id, user?.id, doc?.meta.ownerId]);
 
   // ── Verify + BOM on doc change (debounced) ────────────────────────────────
   useEffect(() => {
@@ -481,19 +655,116 @@ export default function App() {
   }, [selectedId, extraSelectedIds, doc]);
   const collisions = useMemo(() => (doc ? computeCollisions(doc, catalog) : []), [doc, catalog]);
   const collisionText = collisionSummary(collisions);
-  const selectedCadItem = cadItems.find((i) => i.kind === selectedCadKind) ?? null;
-  const cadPreviews = useMemo(
-    () =>
-      cadItems
-        .filter((i) => i.status === 'done' && i.res?.stlBase64 && !cadHidden.has(i.kind))
-        .map((i) => ({ id: i.kind, kind: i.kind, stlBase64: i.res!.stlBase64!, visible: true })),
-    [cadItems, cadHidden],
-  );
+  const selectedCadItem = cadItems.find((i) => cadItemKey(i) === selectedCadKind) ?? null;
   const errorCount = verifyRes?.errors ?? 0;
   const warningCount = verifyRes?.warnings ?? 0;
   const faultComponents = useMemo(() => diagnosticComponentIds(verifyRes?.diagnostics ?? []), [verifyRes]);
   const previewing = !!(proposal && previewProposal && !proposal.autoApplied && proposal.diff.hasChanges);
-  const viewerReadOnly = myRole === 'viewer' && !!user?.verifiedEmail && !readOnly;
+  // Live preview: while the agent runs, the latest shadow snapshot is streamed over SSE and
+  // shown in Design/Wire/Code/Simulate so progress is visible before a proposal is finalized.
+  const liveShadowDoc = liveShadow?.doc ?? null;
+  const previewDoc = (previewing && proposal ? proposal.shadow.doc : null) ?? liveShadowDoc;
+  const viewPreviewing = previewing || !!liveShadowDoc;
+  const cadPreviews = useMemo(() => {
+    const base = cadItems
+      .filter((i) => i.status === 'done' && i.res?.stlBase64 && !cadHidden.has(cadItemKey(i)))
+      .map((i) => ({ id: cadItemKey(i), kind: i.kind, stlBase64: i.res!.stlBase64!, visible: true }));
+    if (viewPreviewing && previewDoc) {
+      const rawPlan = (previewDoc as any)?.build?.cad;
+      if (Array.isArray(rawPlan)) {
+        if (rawPlan.length === 0) return [];
+        const allowedIds = new Set(
+          rawPlan.map((item: { kind?: string; options?: Record<string, any> }) =>
+            cadItemKey({ kind: item.kind ?? 'plate', options: { ...defaultCadOptions(item.kind ?? 'plate'), ...(item.options ?? {}) } }),
+          ),
+        );
+        const merged = new Map<string, { id: string; kind: CadKind; stlBase64: string; visible: boolean }>();
+        for (const b of base) {
+          if (allowedIds.has(b.id) && !cadHidden.has(b.id)) merged.set(b.id, b);
+        }
+        for (const l of liveCadPreviews) {
+          if (allowedIds.has(l.id) && !cadHidden.has(l.id)) merged.set(l.id, l);
+        }
+        return [...merged.values()];
+      }
+      if (liveCadPreviews.length > 0) {
+        const merged = new Map<string, { id: string; kind: CadKind; stlBase64: string; visible: boolean }>();
+        for (const b of base) merged.set(b.id, b);
+        for (const l of liveCadPreviews) merged.set(l.id, l);
+        return [...merged.values()];
+      }
+    }
+    return base;
+  }, [cadItems, cadHidden, viewPreviewing, previewDoc, liveCadPreviews]);
+
+  // Live 3D CAD mesh preview while the agent is working or staging a proposal — ensures
+  // BOTH the user and mid-run `capture_screenshot(view="design")` actually SEE custom CAD!
+  const previewCadSig = useMemo(() => {
+    const plan = ((previewDoc as any)?.build?.cad ?? []) as Array<{ kind?: string; options?: Record<string, any> }>;
+    if (!viewPreviewing || plan.length === 0) return '';
+    try {
+      const comps = Object.entries(previewDoc?.components ?? {})
+        .map(([id, c]) => `${id}:${c.transform.position.map((n) => Math.round(n)).join(',')}`)
+        .sort()
+        .join('|');
+      return `${JSON.stringify(plan)}::${comps}`;
+    } catch {
+      return '';
+    }
+  }, [previewDoc, viewPreviewing]);
+
+  useEffect(() => {
+    if (!previewCadSig || !previewDoc) {
+      if (liveCadSigRef.current) {
+        liveCadSigRef.current = '';
+        setLiveCadPreviews([]);
+      }
+      liveCadPendingRef.current = null;
+      return;
+    }
+    if (previewCadSig === liveCadSigRef.current) return;
+    let cancelled = false;
+    let resolvePending!: () => void;
+    const pendingPromise = new Promise<void>((r) => {
+      resolvePending = r;
+    });
+    liveCadPendingRef.current = pendingPromise;
+    const finishPending = () => {
+      if (liveCadPendingRef.current === pendingPromise) liveCadPendingRef.current = null;
+      resolvePending();
+    };
+    const timer = setTimeout(() => {
+      const plan = ((previewDoc as any)?.build?.cad ?? []) as Array<{ kind: string; options?: Record<string, any> }>;
+      void Promise.all(
+        plan.map(async (item) => {
+          const kind = (item.kind ?? 'plate') as CadKind;
+          const opts = { ...defaultCadOptions(kind), ...(item.options ?? {}) };
+          try {
+            const res = await generateCad(previewDoc, kind, opts);
+            if (res.ok && res.stlBase64) {
+              return { id: cadItemKey({ kind, options: opts }), kind, stlBase64: res.stlBase64, visible: true };
+            }
+          } catch {
+            /* ignore live preview error */
+          }
+          return null;
+        }),
+      )
+        .then((rows) => {
+          if (cancelled) return;
+          const okRows = rows.filter((r): r is { id: string; kind: CadKind; stlBase64: string; visible: boolean } => !!r);
+          liveCadSigRef.current = previewCadSig;
+          setLiveCadPreviews(okRows);
+        })
+        .finally(finishPending);
+    }, 120);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      finishPending();
+    };
+  }, [previewCadSig, previewDoc]);
+  const viewerReadOnly = myRole === 'viewer' && !readOnly;
   const visibleDoc = useMemo(() => {
     if (!doc || hiddenIds.size === 0) return doc;
     const d = structuredClone(doc);
@@ -507,7 +778,52 @@ export default function App() {
     }
     return d;
   }, [doc, hiddenIds]);
-  const sceneDocMaybe = previewing && proposal ? proposal.shadow.doc : visibleDoc;
+  const sceneDocMaybe = previewDoc ?? visibleDoc;
+
+  // Real-time WebGPU physics sandbox engine (worker + MuJoCo WASM + coupled solver).
+  // Fed the preview doc so SIMULATE reflects live agent progress (and staged proposals).
+  const simDoc = previewDoc ?? doc;
+  const simEngine = useSimEngine({ active: view === 'workspace' && (mode === 'simulate' || (mode === 'code' && debugSession)), doc: simDoc, catalog });
+  // Rare engine state changes (status / arena / policy) — used to push persisted
+  // `doc.build.arena` / `build.initialSoc` into the engine once it becomes ready.
+  const simState = useSimState(simEngine);
+
+  // Apply the project's persisted sim config (arena / initial SoC) to the engine
+  // whenever the doc's build config changes and a twin is loaded. Applied once per
+  // (project, arena, soc) key so live sandbox arena edits are never reverted.
+  useEffect(() => {
+    if (!simDoc || simState.status !== 'ready') return;
+    const build = (simDoc as any).build ?? {};
+    const arenaKey = build.arena ? JSON.stringify(build.arena) : '';
+    const envKey = build.environment ? JSON.stringify(build.environment) : '';
+    const key = `${simDoc.id}:${arenaKey}:${typeof build.initialSoc === 'number' ? build.initialSoc : ''}:${envKey}`;
+    if (appliedSimBuildRef.current === key) return;
+    appliedSimBuildRef.current = key;
+    if (build.arena && typeof build.arena === 'object' && Object.keys(build.arena).length > 0) {
+      const clean = sanitizeAgentArena(build.arena);
+      if (clean) {
+        try {
+          simEngine.setArena(clean, { keepState: true });
+        } catch {
+          /* engine not ready for this arena — keep doc state authoritative */
+        }
+      }
+    }
+    if (typeof build.initialSoc === 'number') {
+      try {
+        simEngine.setInitialSoc(build.initialSoc);
+      } catch {
+        /* ignore */
+      }
+    }
+    if (build.environment && typeof build.environment === 'object') {
+      try {
+        simEngine.applySensorValues(build.environment as Record<string, number>);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [simDoc, simState.status, simEngine]);
   const canUndo = historyRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
 
@@ -585,8 +901,10 @@ export default function App() {
     setAgentSkills([]);
     setAgentSessionId(null);
     agentSessionIdRef.current = null;
+    agentSessionOwnerRef.current = null;
     agentUndoDocRef.current = null;
     agentBaseDocRef.current = null;
+    setAgentAttachments([]);
     setAgentError(null);
     setAgentLog(null);
     setCompileRes(null);
@@ -601,6 +919,27 @@ export default function App() {
     setCompletedSteps(new Set());
     setGuide(null);
     cadSigRef.current = '';
+    const cadPlan = (((d as any).build?.cad ?? []) as Array<{ kind: string; options?: Record<string, unknown> }>);
+    if (cadPlan.length > 0) {
+      setCadItems(
+        cadPlan.map((item) => {
+          const opts = (item.options ?? {}) as Record<string, any>;
+          return { id: cadItemKey({ kind: item.kind, options: opts }), kind: item.kind as CadKind, status: 'idle' as const, options: opts };
+        }),
+      );
+      setTimeout(() => {
+        for (const item of cadPlan) {
+          const key = cadItemKey({ kind: item.kind, options: item.options as Record<string, any> });
+          const opts = { ...defaultCadOptions(item.kind), ...(item.options ?? {}) };
+          void runCadItem(d, item.kind, opts, key);
+        }
+      }, 60);
+    } else {
+      setCadItems([
+        { kind: 'enclosure', status: 'idle' },
+        { kind: 'plate', status: 'idle' },
+      ]);
+    }
     if (!opts?.keepExport) {
       setExportOpen(false);
       setMobileTab('workspace');
@@ -845,7 +1184,7 @@ export default function App() {
   };
 
   const handleSceneSelect = (id: string | null, additive = false) => {
-    if (previewing) return;
+    if (viewPreviewing) return;
     if (!id) {
       if (!additive) {
         setSelectedId(null);
@@ -1194,17 +1533,64 @@ export default function App() {
 
   const persistAgentSessions = (updater: (prev: AgentSessionRecord[]) => AgentSessionRecord[]) => {
     setAgentSessions((prev) => {
-      const next = updater(prev).slice(0, 30);
-      try {
-        localStorage.setItem('breadbox-agent-sessions', JSON.stringify(next));
-      } catch {
-        /* quota exceeded — keep in memory only */
+      const base = updater(prev).slice(0, MAX_AGENT_SESSIONS);
+      // Keep full shadow/proposal for the newest 5 records; summarize older ones
+      // (strip shadow, rawResult, heavy diff text) so localStorage stays bounded.
+      let next = base.map((rec, idx) => sanitizeSessionRecordForStorage(rec, idx < 5));
+      const sizeOf = (arr: AgentSessionRecord[]) => {
+        try {
+          return JSON.stringify(arr).length;
+        } catch {
+          return Number.POSITIVE_INFINITY;
+        }
+      };
+      // Over ~2MB: drop proposal shadows from the oldest records first.
+      for (let i = next.length - 1; i >= 0 && sizeOf(next) > MAX_AGENT_SESSIONS_BYTES; i--) {
+        if (next[i].proposal || next[i].events.some((e) => e.type === 'proposal')) {
+          next = next.map((r, j) => (j === i ? sanitizeSessionRecordForStorage(r, false) : r));
+        }
+      }
+      // Still too big: shrink event history and drop non-active proposals.
+      let pass = 0;
+      while (sizeOf(next) > MAX_AGENT_SESSIONS_BYTES && pass < 4) {
+        pass++;
+        next = next.map((r, idx) => ({
+          ...r,
+          events: idx === 0 ? r.events.slice(-60) : r.events.slice(-20),
+          proposal: idx === 0 ? r.proposal : null,
+        }));
+      }
+      const write = (arr: AgentSessionRecord[]) => {
+        try {
+          localStorage.setItem('breadbox-agent-sessions', JSON.stringify(arr));
+          return true;
+        } catch {
+          return false;
+        }
+      };
+      let saved = write(next);
+      // Quota exceeded: progressively drop oldest records / shadows until it fits.
+      while (!saved && next.length > 1) {
+        next = next.slice(0, Math.max(1, Math.floor(next.length / 2)));
+        saved = write(next);
+      }
+      if (!saved) {
+        next = next.map((r) => sanitizeSessionRecordForStorage(r, false));
+        saved = write(next);
+      }
+      if (!saved) {
+        try {
+          localStorage.removeItem('breadbox-agent-sessions');
+        } catch {
+          /* ignore */
+        }
       }
       return next;
     });
   };
 
   const finishAgentSession = (p: StagedProposal, evs: AgentEvent[]) => {
+    const runMeta = agentRunDocMetaRef.current;
     const record: AgentSessionRecord = {
       id: p.sessionId,
       title: p.prompt.slice(0, 46),
@@ -1214,8 +1600,16 @@ export default function App() {
       events: evs.slice(-120),
       proposal: p,
       provider: p.provider,
+      docId: runMeta?.docId ?? p.shadow?.doc?.id,
+      docRev: runMeta?.docRev ?? p.shadow?.doc?.meta?.rev ?? 0,
     };
-    persistAgentSessions((prev) => [record, ...prev.filter((x) => x.id !== record.id)]);
+    persistAgentSessions((prev) => {
+      const existing = prev.find((x) => x.id === record.id);
+      const merged = existing
+        ? { ...record, title: existing.title, prompt: existing.prompt, createdAt: existing.createdAt }
+        : record;
+      return [merged, ...prev.filter((x) => x.id !== record.id)];
+    });
   };
 
   const rebaseProposalOnto = (baseDoc: ProjectDoc, shadowDoc: ProjectDoc, currentDoc: ProjectDoc): ProjectDoc => {
@@ -1241,15 +1635,25 @@ export default function App() {
       else if (bf[path] !== sf[path]) cf[path] = sf[path];
     }
     for (const path of Object.keys(bf)) if (!(path in sf)) delete cf[path];
+    // Sync firmware metadata changed by the agent (e.g. library_install).
+    const bFw = baseDoc.firmware as any;
+    const sFw = shadowDoc.firmware as any;
+    const mFw = merged.firmware as any;
+    for (const key of ['board', 'entry', 'framework'] as const) {
+      if (bFw[key] !== sFw[key]) mFw[key] = sFw[key];
+    }
+    if (JSON.stringify(bFw.libraries ?? []) !== JSON.stringify(sFw.libraries ?? [])) {
+      mFw.libraries = [...(sFw.libraries ?? [])];
+    }
     if (JSON.stringify((baseDoc as any).build ?? null) !== JSON.stringify((shadowDoc as any).build ?? null)) {
       (merged as any).build = structuredClone((shadowDoc as any).build);
     }
     return merged;
   };
 
-  const applyProposalSnapshot = (p: StagedProposal) => {
+  const applyProposalSnapshot = (p: StagedProposal): ProjectDoc | null => {
     const cur = docRef.current;
-    if (!cur) return;
+    if (!cur) return null;
     agentUndoDocRef.current = JSON.stringify(cur);
     let nextDoc = structuredClone(p.shadow.doc);
     // Multiplayer lock safety: if a teammate edited the project while the proposal was staged,
@@ -1265,19 +1669,355 @@ export default function App() {
       }
     }
     agentBaseDocRef.current = null;
+    // P0-8: merge staged simConfig (arena / initial SoC) into the live doc.
+    // Done after any rebase so both direct-apply and rebased paths persist it.
+    const simCfg = (p.shadow?.simConfig ?? null) as { arena?: unknown; initialSoc?: unknown; environment?: unknown } | null;
+    const simArena = simCfg?.arena;
+    const hasRawArena = !!simArena && typeof simArena === 'object' && Object.keys(simArena as Record<string, unknown>).length > 0;
+    const cleanArena = hasRawArena ? sanitizeAgentArena(simArena) : null;
+    const hasSimArena = !!cleanArena;
+    const hasInitialSoc = typeof simCfg?.initialSoc === 'number' && Number.isFinite(simCfg.initialSoc);
+    const cleanEnvironment: Record<string, number> = {};
+    if (simCfg?.environment && typeof simCfg.environment === 'object') {
+      for (const [k, v] of Object.entries(simCfg.environment as Record<string, unknown>)) {
+        if (typeof v === 'number' && Number.isFinite(v)) cleanEnvironment[k] = Math.max(0, Math.min(1, v));
+      }
+    }
+    const hasEnvironment = Object.keys(cleanEnvironment).length > 0;
+    if (hasSimArena || hasInitialSoc || hasEnvironment) {
+      const build = ((nextDoc as any).build ??= {});
+      if (cleanArena) build.arena = structuredClone(cleanArena);
+      if (hasInitialSoc) build.initialSoc = Math.max(0, Math.min(1, Number(simCfg!.initialSoc)));
+      if (hasEnvironment) build.environment = cleanEnvironment;
+    }
+    const hasCadPlan = Array.isArray((nextDoc as any).build?.cad);
     const cadPlan = ((nextDoc as any).build?.cad ?? []) as Array<{ kind: string; options?: Record<string, unknown> }>;
-    if (cadPlan.length > 0) {
+    if (hasCadPlan) {
+      const nextKeys = new Set(cadPlan.map((item) => cadItemKey({ kind: item.kind, options: item.options as Record<string, any> })));
       setCadItems((prev) => {
-        const next = [...prev];
+        const next = prev.filter((i) => nextKeys.has(cadItemKey(i)));
         for (const item of cadPlan) {
-          const idx = next.findIndex((i) => i.kind === item.kind);
-          if (idx >= 0) next[idx] = { ...next[idx], options: { ...(next[idx].options ?? {}), ...(item.options ?? {}) } as Record<string, string | number> };
-          else next.push({ kind: item.kind as CadKind, status: 'idle', options: item.options as any });
+          const itemKey = cadItemKey({ kind: item.kind, options: item.options as Record<string, any> });
+          const idx = next.findIndex((i) => cadItemKey(i) === itemKey);
+          if (idx >= 0) next[idx] = { ...next[idx], options: { ...(next[idx].options ?? {}), ...(item.options ?? {}) } as Record<string, any> };
+          else next.push({ id: itemKey, kind: item.kind as CadKind, status: 'idle', options: (item.options ?? {}) as Record<string, any> });
         }
         return next;
       });
+      if (cadPlan.length > 0) {
+        // Immediately build STL previews for agent-generated CAD so custom 3D models show in DESIGN.
+        setTimeout(() => {
+          for (const item of cadPlan) {
+            const key = cadItemKey({ kind: item.kind, options: item.options as Record<string, any> });
+            const opts = { ...defaultCadOptions(item.kind), ...(item.options ?? {}) };
+            void runCadItem(nextDoc, item.kind, opts, key);
+          }
+        }, 60);
+      }
     }
     replaceDocWithHistory(nextDoc);
+    // Refresh the live sim engine if it already has a loaded twin (status 'idle'
+    // means no worker yet — the doc.build sync effect applies it once ready).
+    if ((hasSimArena || hasInitialSoc || hasEnvironment) && simEngine.state.status !== 'idle') {
+      if (cleanArena) {
+        try {
+          simEngine.setArena(cleanArena as any, { keepState: true });
+        } catch {
+          /* ignore */
+        }
+      }
+      if (hasInitialSoc) {
+        try {
+          simEngine.setInitialSoc(Number(simCfg!.initialSoc));
+        } catch {
+          /* ignore */
+        }
+      }
+      if (hasEnvironment) {
+        try {
+          simEngine.applySensorValues(cleanEnvironment);
+        } catch {
+          /* ignore */
+        }
+      }
+      const nb = (nextDoc as any).build ?? {};
+      appliedSimBuildRef.current = `${nextDoc.id}:${nb.arena ? JSON.stringify(nb.arena) : ''}:${typeof nb.initialSoc === 'number' ? nb.initialSoc : ''}:${nb.environment ? JSON.stringify(nb.environment) : ''}`;
+    }
+    return nextDoc;
+  };
+
+  const proposalIsStale = (p: StagedProposal | null, cur: ProjectDoc | null): boolean => {
+    if (!p || !cur) return false;
+    const rec = agentSessions.find((s) => s.id === p.sessionId);
+    if (!rec || !rec.docId) return false;
+    if (rec.docId !== cur.id) return true;
+    return typeof rec.docRev === 'number' && rec.docRev !== cur.meta.rev;
+  };
+
+  const buildRlManifestFor = (docArg?: ProjectDoc | null): DigitalTwinManifest => {
+    const cur = docArg ?? docRef.current;
+    if (!cur) throw new Error('No project is open.');
+    const parts = catalogRef.current;
+    const byId = new Map(parts.map((p) => [p.id, p]));
+    const lookup = { version: '0.1.0', get: (id: string) => byId.get(id) as any, all: () => parts as any[] };
+    const build = (cur as any).build ?? {};
+    const arena = build.arena && typeof build.arena === 'object' && Object.keys(build.arena).length > 0 ? build.arena : undefined;
+    const initialSoc = typeof build.initialSoc === 'number' ? build.initialSoc : undefined;
+    try {
+      return compileDigitalTwin(cur, lookup as any, {
+        ...(arena ? { arena } : {}),
+        ...(initialSoc !== undefined ? { initialSoc } : {}),
+      });
+    } catch {
+      // Stored arena may be partial (e.g. from an agent tool) — fall back to default arena.
+      return compileDigitalTwin(cur, lookup as any);
+    }
+  };
+
+  const executeClientActionsNow = async (
+    actions: NonNullable<StagedProposal['clientActions']>,
+    docOverride?: ProjectDoc | null,
+  ) => {
+    for (const action of actions) {
+      try {
+        if (action.type === 'submit_rl_job') {
+          const params = (action.params ?? {}) as { taskPreset?: string; totalTimesteps?: number; name?: string; prompt?: string };
+          const preset = params.taskPreset ?? 'obstacle_avoidance';
+          const totalTimesteps = Number(params.totalTimesteps) > 0 ? Math.round(Number(params.totalTimesteps)) : 2048;
+          const name = params.name?.trim() || 'Agent RL run';
+          const manifest = buildRlManifestFor(docOverride ?? null);
+          if (!manifest.capabilities.rl) {
+            throw new Error(manifest.capabilities.rlReason ?? 'RL tasks require a mobile robot with driven wheels.');
+          }
+          const jobId = await rl.submit({
+            manifest,
+            task: { preset, ...(params.prompt ? { prompt: params.prompt } : {}) },
+            hyperparams: {
+              total_timesteps: totalTimesteps,
+              n_envs: 8,
+              seed: 1,
+              domain_randomization: true,
+              checkpoint_every: Math.max(256, Math.round(totalTimesteps / 4)),
+              eval_every: Math.max(256, Math.round(totalTimesteps / 6)),
+            },
+            name,
+            ...(params.prompt ? { prompt: params.prompt } : {}),
+          });
+          toast(`RL training launched on the backend VM (${jobId.slice(0, 8)}…) — ${name}`);
+        } else if (action.type === 'stop_rl_job') {
+          const jobId = action.jobId ?? rl.activeJobId;
+          if (!jobId) throw new Error('No RL job id to stop.');
+          await stopRlJob(jobId);
+          if (jobId === rl.activeJobId) rl.selectJob(jobId);
+          void rl.refreshJobs();
+          toast(`Stop requested for RL job ${jobId.slice(0, 8)}…`);
+        } else if (action.type === 'load_onnx_policy') {
+          const jobId = action.jobId ?? rl.activeJobId;
+          if (!jobId) throw new Error('No RL job id to load a policy from.');
+          if (jobId !== rl.activeJobId) rl.selectJob(jobId);
+          const { onnx, spec } = await loadRlPolicyBundle(jobId);
+          simEngine.loadPolicy(onnx, spec);
+          simEngine.reset();
+          toast(`Trained policy from job ${jobId.slice(0, 8)}… loaded into the simulation sandbox.`);
+        } else if (action.type === 'set_sim_environment') {
+          const params = (action.params ?? {}) as {
+            values?: Record<string, number>;
+            reset?: boolean;
+            arenaEnvironment?: Record<string, any>;
+            spawnPose?: { x: number; y: number; yaw: number; z?: number; pitch?: number; roll?: number };
+          };
+          const values: Record<string, number> = { ...(params.values && typeof params.values === 'object' ? params.values : {}) };
+          if (params.reset) {
+            for (const s of simState.manifest?.sensors ?? []) {
+              if ((s.type === 'analog_env' || s.type === 'digital_env') && values[s.id] === undefined) values[s.id] = 0.5;
+            }
+          }
+          simEngine.applySensorValues(values);
+          if (params.arenaEnvironment && typeof params.arenaEnvironment === 'object') {
+            simEngine.setEnvironment(params.arenaEnvironment);
+          }
+          if (params.spawnPose && typeof params.spawnPose === 'object') {
+            simEngine.setSpawnPose(params.spawnPose, true);
+          }
+          const count = Object.keys(values).length;
+          const fx: string[] = [];
+          if (count > 0) fx.push(`${count} sensor${count === 1 ? '' : 's'}`);
+          if (params.arenaEnvironment) fx.push('3D physics FX');
+          if (params.spawnPose) fx.push('3D spawn pose');
+          toast(fx.length > 0 ? `Simulated environment applied (${fx.join(', ')}).` : 'Simulated environment cleared.');
+        } else if (action.type === 'capture_screenshot') {
+          const params = (action.params ?? {}) as { view?: 'design' | 'simulate' | 'auto'; note?: string };
+          // Guard against auto-capture feedback loops (agent requesting another screenshot forever).
+          const now = Date.now();
+          const guard = autoScreenshotCyclesRef.current;
+          if (now - guard.firstAt > 120_000) autoScreenshotCyclesRef.current = { count: 0, firstAt: 0 };
+          if (autoScreenshotCyclesRef.current.count >= 2) {
+            toast('Auto screenshot limit reached (2 visual-check cycles). Use the camera button in the agent panel to capture again.');
+            continue;
+          }
+          if (autoScreenshotCyclesRef.current.count === 0) autoScreenshotCyclesRef.current.firstAt = now;
+          autoScreenshotCyclesRef.current.count += 1;
+          const requestedView = params.view ?? 'auto';
+          const dataUrl = await captureAgentScreenshot(requestedView);
+          if (!dataUrl) {
+            toast(`Could not capture the ${requestedView === 'auto' ? 'current 3D' : requestedView} view — open that view and try again.`);
+            continue;
+          }
+          const cur = docOverride ?? docRef.current;
+          if (!cur) {
+            toast('No project is open — screenshot visual check skipped.');
+            continue;
+          }
+          const label = requestedView === 'simulate' ? 'SIMULATE (3D physics sandbox)' : requestedView === 'design' ? 'DESIGN (3D workbench)' : 'current 3D';
+          const attachment: AgentAttachment = {
+            kind: 'image',
+            name: `${requestedView === 'simulate' ? 'simulate' : requestedView === 'design' ? 'design' : 'view'}-screenshot.jpg`,
+            mime: 'image/jpeg',
+            dataUrl,
+            size: dataUrlByteSize(dataUrl),
+          };
+          const noteSuffix = params.note?.trim() ? ` Focus: ${params.note.trim()}` : '';
+          toast('Screenshot captured — running a visual check…');
+          void runAgentWith(
+            cur,
+            `Visual check requested. Screenshot of the ${label} view is attached — inspect the robot/design for visual problems (misplaced/overlapping parts, missing components, wrong wiring, UI faults) and fix them, then verify.${noteSuffix}`,
+            { attachments: [attachment], mode: dial },
+          );
+        } else {
+          toast(`Unsupported agent client action: ${action.type}`);
+        }
+      } catch (e) {
+        toast(`Client action "${action.type}" failed: ${(e as Error).message}`);
+      }
+    }
+  };
+
+  const runClientActionsWithAuth = (
+    actions: NonNullable<StagedProposal['clientActions']>,
+    docOverride?: ProjectDoc | null,
+  ) => {
+    if (!actions || actions.length === 0) return;
+    // Only backend-VM RL actions require a verified email. Local sandbox actions
+    // (environment overrides, screenshots) must run immediately for guests too.
+    const rlActionTypes = new Set(['submit_rl_job', 'stop_rl_job', 'load_onnx_policy']);
+    const localActions = actions.filter((a) => !rlActionTypes.has(a.type));
+    const rlActions = actions.filter((a) => rlActionTypes.has(a.type));
+    if (localActions.length > 0) void executeClientActionsNow(localActions, docOverride);
+    if (rlActions.length === 0) return;
+    if (userRef.current?.verifiedEmail) {
+      void executeClientActionsNow(rlActions, docOverride);
+      return;
+    }
+    toast('Verify your email to run RL actions on the backend VM.');
+    requireVerified('Verify your email to run uninterrupted RL training on the backend VM', () => {
+      void executeClientActionsNow(rlActions, docOverride);
+    });
+  };
+
+  const buildSimTelemetrySnapshot = () => {
+    const frame = simEngine.latestFrame;
+    if (!frame) return null;
+    const serialTail = simEngine.serial
+      .slice(-10)
+      .map((s) => s.text)
+      .join('\n')
+      .slice(-800);
+    const motors: Record<string, { duty: number; currentA: number; stalled: boolean; omega: number }> = {};
+    for (const [id, m] of Object.entries(frame.electrical?.motors ?? {})) {
+      motors[id] = { duty: round3(m.duty), currentA: round3(m.currentA), stalled: !!m.stalled, omega: round3(m.omega) };
+    }
+    const rails: Record<string, { voltageV: number; currentA: number; brownout: boolean }> = {};
+    for (const [id, r] of Object.entries(frame.electrical?.rails ?? {})) {
+      rails[id] = { voltageV: round3(r.voltageV), currentA: round3(r.currentA), brownout: !!r.brownout };
+    }
+    const sensors: Record<string, { value: number; unit?: string }> = {};
+    for (const [id, s] of Object.entries(frame.sensors ?? {}).slice(0, 12)) {
+      sensors[id] = { value: round3(s.value), ...(s.unit ? { unit: s.unit } : {}) };
+    }
+    const pins = frame.mcu?.pins
+      ? Object.fromEntries(Object.entries(frame.mcu.pins).slice(0, 24).map(([k, v]) => [k, round3(v)]))
+      : null;
+    return {
+      timeMs: Math.round(frame.simTime * 1000),
+      running: frame.status === 'running',
+      status: frame.status,
+      paused: simEngine.state.paused,
+      controllerMode: frame.controller?.mode,
+      inputs: { pins, firmwareRunning: !!frame.controller?.firmwareRunning, policyLoaded: !!frame.controller?.policyLoaded },
+      power: {
+        batteryV: round3(frame.electrical?.batteryV),
+        batteryA: round3(frame.electrical?.batteryA),
+        soc: round3(frame.electrical?.soc),
+        totalCurrentA: round3(frame.electrical?.totalCurrentA),
+        brownout: !!frame.electrical?.brownout,
+        brownoutCount: frame.electrical?.brownoutCount ?? 0,
+        rails,
+      },
+      motors,
+      leds: frame.mcu?.leds ?? null,
+      sensors,
+      serialTail,
+      faults: {
+        brownoutNets: frame.faults?.brownoutNets ?? [],
+        collision: !!frame.faults?.collision,
+        stalledMotors: frame.faults?.stalledMotors ?? [],
+      },
+    };
+  };
+
+  const buildAgentSnapshot = (docArg: ProjectDoc): AgentProjectSnapshot => {
+    const build = (docArg as any).build ?? {};
+    const rawArena = build.arena && typeof build.arena === 'object' && Object.keys(build.arena).length > 0 ? build.arena : undefined;
+    const arena = rawArena ? sanitizeAgentArena(rawArena) ?? rawArena : undefined;
+    const simConfig: Record<string, unknown> = { arena: arena ?? {}, telemetry: buildSimTelemetrySnapshot() };
+    if (typeof build.initialSoc === 'number') simConfig.initialSoc = build.initialSoc;
+    if (build.environment && typeof build.environment === 'object') simConfig.environment = build.environment;
+    const rlJobs = rl.jobs.slice(0, 8).map((j) => ({
+      id: j.id,
+      name: j.name,
+      status: j.status,
+      task: j.task,
+      preset: j.preset,
+      step: j.step,
+      total_steps: j.total_steps,
+      progress: Math.round((j.progress ?? 0) * 100) / 100,
+      latest_reward: j.latest_reward ?? null,
+      success_rate: j.success_rate ?? null,
+    }));
+    const cadSolids = cadItemsRef.current.slice(0, 12).map((it) => {
+      const name =
+        typeof it.options?.name === 'string'
+          ? it.options.name
+          : typeof (it.options?.custom as any)?.name === 'string'
+            ? (it.options!.custom as any).name
+            : undefined;
+      const metaOpts: Record<string, unknown> = {
+        ...(name ? { name } : {}),
+        ...(it.options?.multiPart !== undefined ? { multiPart: it.options.multiPart } : {}),
+        ...(it.options?.waiveThinWall !== undefined ? { waiveThinWall: it.options.waiveThinWall } : {}),
+      };
+      return {
+        kind: it.kind,
+        ...(name ? { name } : {}),
+        ...(Object.keys(metaOpts).length > 0 ? { options: metaOpts } : {}),
+        status: it.status,
+        error: it.error ?? null,
+        printability: it.res?.printability ?? null,
+        dfm: it.res?.dfm
+          ? {
+              bboxMm: it.res.dfm.bboxMm,
+              watertight: it.res.dfm.watertight,
+              volumeMm3: it.res.dfm.volumeMm3,
+              bodies: it.res.dfm.bodies,
+              minWallMm: it.res.dfm.minWallMm,
+              ...(typeof (it.res.dfm as any).overhangAreaPct === 'number' ? { overhangAreaPct: (it.res.dfm as any).overhangAreaPct } : {}),
+              ...(typeof (it.res.dfm as any).flatBase === 'boolean' ? { flatBase: (it.res.dfm as any).flatBase } : {}),
+              ...(typeof (it.res.dfm as any).multiPart === 'boolean' ? { multiPart: (it.res.dfm as any).multiPart } : {}),
+            }
+          : null,
+      };
+    });
+    return { doc: docArg, simConfig, rlJobs, cadSolids };
   };
 
   const undoAgentRun = () => {
@@ -1298,14 +2038,49 @@ export default function App() {
     toast('Auto-Pilot run undone.');
   };
 
-  const runAgentWith = async (docArg: ProjectDoc, promptArg: string, opts?: { mode?: AgentMode }) => {
+  const addAgentAttachments = (next: AgentAttachment[]) => {
+    if (!next.length) return;
+    setAgentAttachments((prev) => {
+      const room = Math.max(0, MAX_ATTACHMENTS - prev.length);
+      if (room <= 0) {
+        toast(`You can attach up to ${MAX_ATTACHMENTS} files per message.`);
+        return prev;
+      }
+      if (next.length > room) toast(`Only ${room} more attachment${room === 1 ? '' : 's'} allowed (max ${MAX_ATTACHMENTS}).`);
+      return [...prev, ...next.slice(0, room)];
+    });
+  };
+
+  const removeAgentAttachment = (index: number) => {
+    setAgentAttachments((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const runAgentWith = async (
+    docArg: ProjectDoc,
+    promptArg: string,
+    opts?: { mode?: AgentMode; attachments?: AgentAttachment[]; modelTier?: 'fast' | 'reasoning'; skills?: string[] },
+  ) => {
     if (readOnly) return;
     if (agentAbortRef.current) agentAbortRef.current.abort();
     const controller = new AbortController();
     agentAbortRef.current = controller;
-    const sid = `sess_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4)}`;
+    // P1-12 multi-turn continuity: reuse the active session id + conversation
+    // history on follow-ups; "New Task" / "Clear Context" resets both.
+    // Sessions are owner-bound server-side, so after sign-in / user change we
+    // keep the conversation history but mint a fresh session id.
+    const continuing = !!agentSessionIdRef.current;
+    const currentOwnerId = userRef.current?.id ?? null;
+    const sameOwner = agentSessionOwnerRef.current === currentOwnerId;
+    const sid = continuing && sameOwner ? agentSessionIdRef.current! : `sess_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e4)}`;
+    agentSessionOwnerRef.current = currentOwnerId;
+    const history = continuing ? buildAgentHistory(agentEventsRef.current) : [];
+    const runAttachments = opts?.attachments ?? agentAttachments;
+    const attachmentEvent = runAttachments.length > 0 ? { attachments: runAttachments } : {};
+    if (opts?.attachments === undefined) setAgentAttachments([]);
     agentBaseDocRef.current = JSON.stringify(docArg);
-    const initialEvents: AgentEvent[] = [{ type: 'user', content: promptArg }];
+    agentRunDocMetaRef.current = { docId: docArg.id, docRev: docArg.meta?.rev ?? 0 };
+    const userEvent: AgentEvent = { type: 'user', content: promptArg, ...attachmentEvent };
+    const initialEvents: AgentEvent[] = continuing ? [...agentEventsRef.current, userEvent] : [userEvent];
     agentEventsRef.current = initialEvents;
     setAgentEvents(initialEvents);
     setAgentPlan([]);
@@ -1317,12 +2092,74 @@ export default function App() {
     setAgentError(null);
     setAgentLog(null);
     setProposal(null);
+    setLiveShadow(null);
     setRightOpen(true);
     setRightTab('agent');
     if (isMobile) setMobileTab('agent');
 
     const runMode = opts?.mode ?? dial;
+    // A newer run (or New Task) may supersede this one (e.g. a capture_screenshot client action
+    // auto-starts a follow-up run). Only the current controller may mutate shared UI state.
+    const isCurrentRun = () => agentAbortRef.current === controller;
     const handleEvent = (ev: AgentEvent) => {
+      if (!isCurrentRun()) return;
+      if (ev.type === 'shadow') {
+        // Live sync: stream the agent's in-progress shadow workspace to the views
+        // (Design / Wire / Code / Simulate) without adding noise to the event feed.
+        setLiveShadow(ev.snapshot);
+        return;
+      }
+      if (ev.type === 'screenshot_request') {
+        // Live mid-run screenshot RPC: switch to requested view if needed, wait briefly
+        // for Three.js/SVG to render, capture the requested angle, and POST pixels back
+        // so the agent visually inspects its own work in the SAME run.
+        const reqEv = ev as {
+          type: 'screenshot_request';
+          requestId: string;
+          view: 'design' | 'simulate' | 'wire' | 'auto';
+          angle?: 'current' | 'iso' | 'top' | 'front' | 'side';
+          note?: string;
+        };
+        const activeSid = agentSessionIdRef.current ?? sid;
+        void (async () => {
+          try {
+            const targetView = reqEv.view === 'auto' ? (modeRef.current === 'simulate' ? 'simulate' : modeRef.current === 'wire' ? 'wire' : 'design') : reqEv.view;
+            const prevMode = modeRef.current;
+            const switched = targetView !== prevMode;
+            if (switched) {
+              setMode(targetView);
+              await new Promise((r) => setTimeout(r, targetView === 'simulate' ? 950 : 350));
+            }
+            if (targetView === 'design') {
+              // Give the liveCadPreviews debounce + in-flight /cad/generate requests time to settle.
+              if (!switched) await new Promise((r) => setTimeout(r, 150));
+              const deadline = Date.now() + 2000;
+              while (liveCadPendingRef.current && Date.now() < deadline) {
+                const pending = liveCadPendingRef.current;
+                await Promise.race([pending, new Promise<void>((r) => setTimeout(r, Math.max(50, deadline - Date.now())))]);
+              }
+              await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+            }
+            const dataUrl = await captureAgentScreenshot(targetView, reqEv.angle ?? 'iso');
+            if (dataUrl) {
+              await sendAgentScreenshotResponse({ sessionId: activeSid, requestId: reqEv.requestId, dataUrl, view: targetView });
+            } else {
+              await sendAgentScreenshotResponse({
+                sessionId: activeSid,
+                requestId: reqEv.requestId,
+                error: `Could not capture ${targetView} view canvas.`,
+              });
+            }
+          } catch (err) {
+            await sendAgentScreenshotResponse({
+              sessionId: activeSid,
+              requestId: reqEv.requestId,
+              error: (err as Error)?.message ?? 'Screenshot capture failed.',
+            });
+          }
+        })();
+        return;
+      }
       const next = [...agentEventsRef.current, ev];
       agentEventsRef.current = next;
       setAgentEvents(next);
@@ -1337,6 +2174,8 @@ export default function App() {
         setAgentError(ev.message);
       } else if (ev.type === 'proposal') {
         const p = ev.proposal;
+        // The finalized proposal (or the auto-applied doc) takes over from the live shadow.
+        setLiveShadow(null);
         setProposal(p);
         setAgentPlan(p.plan);
         setAgentSkills(p.skills);
@@ -1345,28 +2184,35 @@ export default function App() {
           `${p.turns} turns · ${p.toolCalls.length} tool calls · ${p.usage.totalTokens.toLocaleString()} tokens · $${p.usage.costUsd.toFixed(4)} · ${String(p.model).split('/').pop()}`,
         );
         if (p.autoApplied) {
-          applyProposalSnapshot(p);
+          const appliedDoc = applyProposalSnapshot(p);
           toast(`Auto-Pilot applied: ${p.diff.shortSummary}`);
+          if (p.clientActions && p.clientActions.length > 0) runClientActionsWithAuth(p.clientActions, appliedDoc);
         }
         finishAgentSession(p, next);
       }
     };
 
     try {
+      const runModelTier = opts?.modelTier ?? (agentModelTier === 'auto' ? undefined : agentModelTier);
+      const requestBody = {
+        prompt: promptArg,
+        snapshot: buildAgentSnapshot(docArg),
+        mode: runMode,
+        activeTab: modeRef.current.toUpperCase(),
+        selection: selectedId ?? null,
+        provider: agentProvider === 'auto' ? undefined : agentProvider,
+        sessionId: sid,
+        ...(history.length > 0 ? { history } : {}),
+        ...(runAttachments.length > 0 ? { attachments: runAttachments } : {}),
+        ...(runModelTier ? { modelTier: runModelTier } : {}),
+        ...(agentGoal ? { goal: agentGoal } : {}),
+        ...(opts?.skills?.length ? { skills: opts.skills } : {}),
+        user: userRef.current
+          ? { id: userRef.current.id, email: userRef.current.email ?? null, verifiedEmail: !!userRef.current.verifiedEmail }
+          : null,
+      };
       await streamAgentRun(
-        {
-          prompt: promptArg,
-          snapshot: { doc: docArg, simConfig: { arena: (docArg as any).build?.arena ?? {} }, rlJobs: [] },
-          mode: runMode,
-          activeTab: modeRef.current.toUpperCase(),
-          selection: selectedId ?? null,
-          provider: agentProvider === 'auto' ? undefined : agentProvider,
-          maxTurns: runMode === 'autopilot' ? 24 : 16,
-          sessionId: sid,
-          user: userRef.current
-            ? { id: userRef.current.id, email: userRef.current.email ?? null, verifiedEmail: !!userRef.current.verifiedEmail }
-            : null,
-        },
+        requestBody,
         {
           signal: controller.signal,
           onSession: (id) => {
@@ -1378,16 +2224,23 @@ export default function App() {
       );
     } catch (e) {
       const err = e as Error;
-      if (err.name === 'AbortError' || controller.signal.aborted) {
+      if (!isCurrentRun()) {
+        /* superseded by a newer run or New Task — do not touch its state */
+      } else if (err.name === 'AbortError' || controller.signal.aborted) {
         pushAgentEvent({ type: 'guard', kind: 'steer', message: 'Run stopped by user.' });
       } else {
         setAgentError(err.message);
         pushAgentEvent({ type: 'error', message: err.message });
       }
     } finally {
-      if (agentAbortRef.current === controller) agentAbortRef.current = null;
-      setAgentBusy(false);
-      setBusy(null);
+      if (isCurrentRun()) {
+        agentAbortRef.current = null;
+        // Any remaining live shadow is either superseded by the proposal preview or
+        // discarded (aborted / errored runs revert the views to the canonical doc).
+        setLiveShadow(null);
+        setAgentBusy(false);
+        setBusy(null);
+      }
     }
   };
 
@@ -1395,6 +2248,7 @@ export default function App() {
     const sid = agentSessionIdRef.current;
     agentAbortRef.current?.abort();
     if (sid) void stopAgent(sid).catch(() => {});
+    setLiveShadow(null);
     setAgentBusy(false);
     setBusy(null);
   };
@@ -1421,15 +2275,20 @@ export default function App() {
     setAgentPlan([]);
     setAgentSkills([]);
     setProposal(null);
+    setLiveShadow(null);
     setAgentError(null);
     setAgentLog(null);
     setAgentSessionId(null);
     agentSessionIdRef.current = null;
+    agentSessionOwnerRef.current = null;
     agentUndoDocRef.current = null;
     agentBaseDocRef.current = null;
+    agentRunDocMetaRef.current = null;
+    autoScreenshotCyclesRef.current = { count: 0, firstAt: 0 };
     setAgentBusy(false);
     setBusy(null);
     setAgentPrompt('');
+    setAgentAttachments([]);
   };
 
   const resumeAgentSession = (id: string) => {
@@ -1440,12 +2299,18 @@ export default function App() {
     agentEventsRef.current = rec.events;
     setAgentEvents(rec.events);
     setProposal(rec.proposal ?? null);
+    setLiveShadow(null);
+    const curDoc = docRef.current;
+    if (rec.proposal && rec.docId && curDoc && (rec.docId !== curDoc.id || (typeof rec.docRev === 'number' && rec.docRev !== curDoc.meta.rev))) {
+      toast('Warning: this session was staged on a different project revision — Accept is disabled until you re-run the task.');
+    }
     const lastPlan = [...rec.events].reverse().find((e) => e.type === 'plan') as Extract<AgentEvent, { type: 'plan' }> | undefined;
     const lastSkill = [...rec.events].reverse().find((e) => e.type === 'skill') as Extract<AgentEvent, { type: 'skill' }> | undefined;
     setAgentPlan(rec.proposal?.plan ?? lastPlan?.plan ?? []);
     setAgentSkills(rec.proposal?.skills ?? lastSkill?.skills ?? []);
     setAgentSessionId(rec.id);
     agentSessionIdRef.current = rec.id;
+    agentSessionOwnerRef.current = userRef.current?.id ?? null;
     setAgentError(null);
     setAgentLog(
       rec.proposal
@@ -1458,11 +2323,115 @@ export default function App() {
     if (isMobile) setMobileTab('agent');
   };
 
+  const setPersistentGoal = (goal: string | null) => {
+    const next = (goal ?? '').trim().slice(0, 500);
+    setAgentGoal(next);
+    try {
+      if (next) localStorage.setItem('breadbox-agent-goal', next);
+      else localStorage.removeItem('breadbox-agent-goal');
+    } catch {
+      /* ignore storage errors */
+    }
+  };
+
+  const clearAgentContext = () => {
+    newAgentTask();
+    setPersistentGoal(null);
+    toast('Chat/context and persistent goal cleared.');
+  };
+
+  const handleSlashEffect = async (effect: SlashEffect, rawCommand: string) => {
+    if (!doc) return;
+    const showInline = (text: string, tone?: 'normal' | 'error' | 'ok') => {
+      pushAgentEvent({ type: 'user', content: rawCommand });
+      pushAgentEvent({ type: 'assistant', content: text });
+      if (tone === 'error') setAgentError(text);
+      else setAgentError(null);
+    };
+    switch (effect.kind) {
+      case 'inline':
+        showInline(effect.text, effect.tone);
+        return;
+      case 'usage': {
+        const report = formatUsageReport(
+          { sessionId: agentSessionId, proposal, events: agentEventsRef.current },
+          agentSessions,
+        );
+        showInline(report);
+        return;
+      }
+      case 'goal':
+        setPersistentGoal(effect.action === 'clear' ? null : effect.goal ?? null);
+        showInline(effect.text);
+        return;
+      case 'run':
+        if (effect.mode) setDial(effect.mode);
+        void runAgentWith(doc, effect.runPrompt, effect.mode ? { mode: effect.mode } : undefined);
+        return;
+      case 'skills': {
+        try {
+          const lib = await getSkillsLibrary();
+          const all = lib.skills?.length ? lib.skills : [...lib.bundled, ...lib.installed];
+          showInline(formatSkillsList(all));
+        } catch (e) {
+          showInline(`Could not load skills library: ${(e as Error).message}`, 'error');
+        }
+        return;
+      }
+      case 'skill': {
+        try {
+          const lib = await getSkillsLibrary();
+          const all = lib.skills?.length ? lib.skills : [...lib.bundled, ...lib.installed];
+          const found = all.find((s) => s.id === effect.skillId);
+          if (!found) {
+            showInline(`Unknown skill "${effect.skillId}". Available skills: ${all.map((s) => s.id).join(', ') || '(none)'}`, 'error');
+            return;
+          }
+          if (effect.task) void runAgentWith(doc, buildSkillPrompt(found.id, effect.task), { skills: [found.id] });
+          else showInline(formatSkillDetail(found));
+        } catch (e) {
+          showInline(`Could not load skills library: ${(e as Error).message}`, 'error');
+        }
+        return;
+      }
+      case 'compact': {
+        if (agentBusy) {
+          showInline('Cannot compact while the agent is running — stop or wait for the run to finish.', 'error');
+          return;
+        }
+        const summary = summarizeConversation(agentEventsRef.current);
+        const next: AgentEvent[] = [{ type: 'compacted', summary }, { type: 'assistant', content: summary }];
+        agentEventsRef.current = next;
+        setAgentEvents(next);
+        setAgentPlan([]);
+        setAgentError(null);
+        toast('Conversation compacted — continuing with trimmed context.');
+        return;
+      }
+      case 'clear':
+        clearAgentContext();
+        return;
+      case 'new':
+        newAgentTask();
+        toast(agentGoal ? 'Started a new task — persistent goal kept.' : 'Started a new task.');
+        return;
+      case 'model':
+        setAgentModelTier(effect.tier);
+        showInline(effect.text);
+        return;
+    }
+  };
+
   const sendAgentPrompt = (text?: string) => {
     if (!doc || readOnly) return;
     const p = (text ?? agentPrompt).trim();
     if (!p) return;
     if (!text) setAgentPrompt('');
+    const effect = executeSlashCommand(p, { goal: agentGoal, modelTier: agentModelTier });
+    if (effect) {
+      void handleSlashEffect(effect, p);
+      return;
+    }
     void runAgentWith(doc, p);
   };
 
@@ -1515,19 +2484,27 @@ export default function App() {
 
   const acceptProposalAction = async () => {
     if (!doc || !proposal) return;
+    if (proposalIsStale(proposal, docRef.current)) {
+      const msg = 'This proposal is stale — the project changed since it was staged. Re-run the task before applying.';
+      setAgentError(msg);
+      toast(msg);
+      return;
+    }
     if (!proposal.verifiers.pass) {
       setAgentError('Resolve verifier errors before applying this proposal.');
       toast('Verifier gate: resolve critical errors before applying.');
       return;
     }
+    const clientActions = proposal.clientActions ?? [];
     setBusy('Applying proposal…');
     try {
-      applyProposalSnapshot(proposal);
+      const appliedDoc = applyProposalSnapshot(proposal);
       setProposal(null);
       setSelectedId(null);
       setPendingPin(null);
       setAgentError(null);
       toast('Agent proposal applied.');
+      if (clientActions.length > 0) runClientActionsWithAuth(clientActions, appliedDoc);
     } finally {
       setBusy(null);
     }
@@ -1551,19 +2528,30 @@ export default function App() {
 
   // ── Export kit ─────────────────────────────────────────────────────────────
   const cadSignature = (d: ProjectDoc) =>
-    `${d.id}:${Object.keys(d.components).length}:${Object.keys(d.wires).length}:${d.firmware.board}:${cadItemsRef.current.map((c) => `${c.kind}:${JSON.stringify(c.options ?? {})}`).join(',')}`;
+    `${d.id}:${Object.keys(d.components).length}:${Object.keys(d.wires).length}:${d.firmware.board}:${cadItemsRef.current.map((c) => `${cadItemKey(c)}:${JSON.stringify(c.options ?? {})}`).join(',')}`;
 
-  const runCadItem = async (docArg: ProjectDoc, kind: string, options: Record<string, number | string>) => {
-    setCadItems((prev) => prev.map((it) => (it.kind === kind ? { ...it, status: 'busy', options, error: undefined } : it)));
+  const runCadItem = async (docArg: ProjectDoc, kind: string, options: Record<string, any>, itemKey?: string) => {
+    const key = itemKey ?? (kind === 'custom' ? cadItemKey({ kind, options }) : kind);
+    setCadItems((prev) => prev.map((it) => (cadItemKey(it) === key ? { ...it, status: 'busy', options, error: undefined } : it)));
     try {
       const res = await generateCad(docArg, kind as CadKind, options);
       setCadItems((prev) =>
-        prev.map((it) => (it.kind === kind ? { ...it, status: res.ok ? 'done' : 'error', res, error: res.ok ? undefined : res.error ?? 'CAD generation failed', options } : it)),
+        prev.map((it) => (cadItemKey(it) === key ? { ...it, status: res.ok ? 'done' : 'error', res, error: res.ok ? undefined : res.error ?? 'CAD generation failed', options } : it)),
       );
       if (res.ok && kind === 'plate') {
         const t = Number(options.thicknessMm ?? 3);
         const cur = docRef.current;
-        if (cur && Object.values(cur.components).some((c) => !c.locked && c.transform.position[2] < t)) {
+        const hasCustomCad = cadItemsRef.current.some((i) => i.kind === 'custom');
+        const hasWheelOrBelowDeck = cur
+          ? Object.values(cur.components).some((c) => {
+              if (c.locked) return false;
+              const z = c.transform.position[2];
+              if (z < -0.5) return true;
+              const part = catalog.find((p) => p.id === c.partId);
+              return /\b(wheel|tire|tyre|motor|tt[-_ ]?gear)\b/i.test(`${c.partId} ${part?.name ?? ''}`) && z < t;
+            })
+          : false;
+        if (cur && !hasCustomCad && !hasWheelOrBelowDeck && Object.values(cur.components).some((c) => !c.locked && c.transform.position[2] < t)) {
           updateDoc((d) => {
             for (const c of Object.values(d.components)) if (!c.locked) c.transform.position[2] = Math.max(c.transform.position[2], t);
             return d;
@@ -1573,7 +2561,7 @@ export default function App() {
       return res;
     } catch (e) {
       const msg = (e as Error).message;
-      setCadItems((prev) => prev.map((it) => (it.kind === kind ? { ...it, status: 'error', error: msg, options } : it)));
+      setCadItems((prev) => prev.map((it) => (cadItemKey(it) === key ? { ...it, status: 'error', error: msg, options } : it)));
       return null;
     }
   };
@@ -1582,12 +2570,20 @@ export default function App() {
     setCadBusy(true);
     setCadError(null);
     const list = cadItemsRef.current.length > 0 ? cadItemsRef.current : [{ kind: 'enclosure' as CadKind, status: 'idle' as const }, { kind: 'plate' as CadKind, status: 'idle' as const }];
-    // Raise components onto the baseplate so the generated chassis sits accurately underneath them.
+    // Raise components onto the baseplate only when there is no custom CAD or authored wheel/below-deck placement.
     let workDoc = docArg;
     const plateItem = list.find((i) => i.kind === 'plate');
-    if (plateItem) {
+    const hasCustomCad = list.some((i) => i.kind === 'custom');
+    if (plateItem && !hasCustomCad) {
       const t = Number(plateItem.options?.thicknessMm ?? 3);
-      if (Object.values(workDoc.components).some((c) => !c.locked && c.transform.position[2] < t)) {
+      const hasWheelOrBelowDeck = Object.values(workDoc.components).some((c) => {
+        if (c.locked) return false;
+        const z = c.transform.position[2];
+        if (z < -0.5) return true;
+        const part = catalog.find((p) => p.id === c.partId);
+        return /\b(wheel|tire|tyre|motor|tt[-_ ]?gear)\b/i.test(`${c.partId} ${part?.name ?? ''}`) && z < t;
+      });
+      if (!hasWheelOrBelowDeck && Object.values(workDoc.components).some((c) => !c.locked && c.transform.position[2] < t)) {
         workDoc = structuredClone(workDoc);
         for (const c of Object.values(workDoc.components)) if (!c.locked) c.transform.position[2] = Math.max(c.transform.position[2], t);
         setDoc(workDoc);
@@ -1595,7 +2591,7 @@ export default function App() {
       }
     }
     try {
-      const results = await Promise.all(list.map((item) => runCadItem(workDoc, item.kind, item.options ?? defaultCadOptions(item.kind))));
+      const results = await Promise.all(list.map((item) => runCadItem(workDoc, item.kind, item.options ?? defaultCadOptions(item.kind), cadItemKey(item))));
       if (results.some((r) => r?.ok)) cadSigRef.current = cadSignature(workDoc);
       else setCadError('CAD generation failed');
     } finally {
@@ -1610,51 +2606,60 @@ export default function App() {
       const target = selectedId ?? Object.values(doc.components).find((c) => catalog.find((p) => p.id === c.partId)?.electrical.boardRules)?.id;
       if (target) options.targetComponentId = target;
     }
-    const exists = cadItemsRef.current.some((i) => i.kind === kind);
+    const key = kind === 'custom' ? cadItemKey({ kind, options }) : kind;
+    const exists = cadItemsRef.current.some((i) => cadItemKey(i) === key);
     if (!exists) {
-      setCadItems((prev) => [...prev, { kind: kind as CadKind, status: 'idle', options }]);
+      setCadItems((prev) => [...prev, { id: key, kind: kind as CadKind, status: 'idle', options }]);
     } else {
-      setCadItems((prev) => prev.map((i) => (i.kind === kind ? { ...i, options } : i)));
+      setCadItems((prev) => prev.map((i) => (cadItemKey(i) === key ? { ...i, options } : i)));
     }
-    setSelectedCadKind(kind);
+    setSelectedCadKind(key);
     setSelectedId(null);
     setExtraSelectedIds(new Set());
     setRightOpen(true);
     setRightTab('inspector');
     setLeftTab('outliner');
-    void runCadItem(doc, kind, options);
+    void runCadItem(doc, kind, options, key);
   };
 
-  const updateCadOption = (kind: string, patch: Record<string, number | string>) => {
-    setCadItems((prev) => prev.map((it) => (it.kind === kind ? { ...it, options: { ...(it.options ?? defaultCadOptions(kind)), ...patch } } : it)));
+  const updateCadOption = (key: string, patch: Record<string, any>) => {
+    setCadItems((prev) =>
+      prev.map((it) => {
+        if (cadItemKey(it) !== key) return it;
+        const base = { ...defaultCadOptions(it.kind), ...(it.options ?? {}) };
+        return { ...it, options: { ...base, ...patch } };
+      }),
+    );
   };
 
-  const regenerateCad = (kind: string) => {
+  const regenerateCad = (key: string) => {
     if (!doc || readOnly) return;
-    const item = cadItemsRef.current.find((i) => i.kind === kind);
-    const options = { ...defaultCadOptions(kind), ...(item?.options ?? {}) };
+    const item = cadItemsRef.current.find((i) => cadItemKey(i) === key);
+    if (!item) return;
+    const kind = item.kind;
+    const options = { ...defaultCadOptions(kind), ...(item.options ?? {}) };
     if (kind === 'standoffs' && !options.targetComponentId) {
       const target = selectedId ?? Object.values(doc.components).find((c) => catalog.find((p) => p.id === c.partId)?.electrical.boardRules)?.id;
       if (target) options.targetComponentId = target;
     }
-    void runCadItem(doc, kind, options);
+    void runCadItem(doc, kind, options, key);
   };
 
-  const deleteCadPart = (kind: string) => {
-    setCadItems((prev) => prev.filter((i) => i.kind !== kind));
-    if (selectedCadKind === kind) setSelectedCadKind(null);
+  const deleteCadPart = (key: string) => {
+    setCadItems((prev) => prev.filter((i) => cadItemKey(i) !== key));
+    if (selectedCadKind === key) setSelectedCadKind(null);
     setCadHidden((prev) => {
       const next = new Set(prev);
-      next.delete(kind);
+      next.delete(key);
       return next;
     });
   };
 
-  const toggleCadVisible = (kind: string) => {
+  const toggleCadVisible = (key: string) => {
     setCadHidden((prev) => {
       const next = new Set(prev);
-      if (next.has(kind)) next.delete(kind);
-      else next.add(kind);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
       return next;
     });
   };
@@ -1723,8 +2728,10 @@ export default function App() {
     const base = slug(doc.meta.name);
     for (const item of cadItems) {
       if (item.status === 'done' && item.res?.stlBase64) {
-        entries.push({ name: `${base}_${item.kind === 'enclosure' ? 'chassis_base' : 'mount_plate'}.stl`, data: base64ToBytes(item.res.stlBase64) });
-        if (item.res.stepBase64) entries.push({ name: `${base}_${item.kind}.step`, data: base64ToBytes(item.res.stepBase64) });
+        const customName = item.kind === 'custom' ? String(item.options?.name ?? item.options?.custom?.name ?? 'custom') : undefined;
+        const stem = item.kind === 'enclosure' ? 'chassis_base' : item.kind === 'plate' ? 'mount_plate' : item.kind === 'custom' ? `custom_${slug(customName ?? 'model')}` : item.kind;
+        entries.push({ name: `${base}_${stem}.stl`, data: base64ToBytes(item.res.stlBase64) });
+        if (item.res.stepBase64) entries.push({ name: `${base}_${stem}.step`, data: base64ToBytes(item.res.stepBase64) });
       }
     }
     if (entries.length === 0) {
@@ -1765,8 +2772,10 @@ export default function App() {
       for (const [name, content] of Object.entries(doc.firmware.files)) entries.push({ name: `firmware/${name}`, data: content });
       for (const item of cadItems) {
         if (item.status === 'done' && item.res?.stlBase64) {
-          entries.push({ name: `stl/${base}_${item.kind === 'enclosure' ? 'chassis_base' : 'mount_plate'}.stl`, data: base64ToBytes(item.res.stlBase64) });
-          if (item.res.stepBase64) entries.push({ name: `stl/${base}_${item.kind}.step`, data: base64ToBytes(item.res.stepBase64) });
+          const customName = item.kind === 'custom' ? String(item.options?.name ?? item.options?.custom?.name ?? 'custom') : undefined;
+          const stem = item.kind === 'enclosure' ? 'chassis_base' : item.kind === 'plate' ? 'mount_plate' : item.kind === 'custom' ? `custom_${slug(customName ?? 'model')}` : item.kind;
+          entries.push({ name: `stl/${base}_${stem}.stl`, data: base64ToBytes(item.res.stlBase64) });
+          if (item.res.stepBase64) entries.push({ name: `stl/${base}_${stem}.step`, data: base64ToBytes(item.res.stepBase64) });
         }
       }
       // Trained RL policy + quantized firmware (when a checkpoint job is active)
@@ -1861,20 +2870,18 @@ export default function App() {
 
   const shareProjectAction = () => {
     if (!doc) return;
-    requireVerified('Verify your email to share an invite link and keep your rover synced across devices', () => setShareOpen(true));
+    setShareOpen(true);
   };
 
   const openChatDrawer = () => {
-    requireVerified('Verify your email to chat with your team, create commit snapshots and restore checkpoints', () => {
-      setChatOpen(true);
-      setChatUnread(0);
-    });
+    setChatOpen(true);
+    setChatUnread(0);
   };
 
   const openProfile = () => {
     if (user?.verifiedEmail) setAccountOpen(true);
     else {
-      setAuthReason('Sign in with your email to sync projects across computers, collaborate live and run backend RL training.');
+      setAuthReason('Sign in with your email to save projects to the cloud and run off-laptop RL training.');
       pendingActionRef.current = null;
       setAuthOpen(true);
     }
@@ -2003,7 +3010,7 @@ export default function App() {
     setRightOpen(true);
     setRightTab('agent');
     if (isMobile) setMobileTab('agent');
-    setTimeout(() => document.querySelector<HTMLInputElement>('.ai-composer input')?.focus(), 80);
+    setTimeout(() => document.querySelector<HTMLElement>('.ai-composer textarea, .ai-composer input')?.focus(), 80);
   };
 
   const onDragPartStart = (part: Part, e: React.MouseEvent) => {
@@ -2133,7 +3140,7 @@ export default function App() {
           user={user}
           onJoined={(project, _projectId, joinedUser) => {
             setUser(joinedUser);
-            setClientGuestMode(false);
+            setClientGuestMode(!joinedUser.verifiedEmail);
             window.history.replaceState({}, '', '/');
             setJoinToken(null);
             openLoadedDoc(project);
@@ -2366,6 +3373,7 @@ export default function App() {
       }
     : null;
 
+  const proposalStale = proposalIsStale(proposal, doc);
   const agentPanelProps = {
     doc,
     catalog,
@@ -2385,6 +3393,9 @@ export default function App() {
     onProvider: setAgentProvider,
     prompt: agentPrompt,
     onPrompt: setAgentPrompt,
+    attachments: agentAttachments,
+    onAddAttachments: addAgentAttachments,
+    onRemoveAttachment: removeAgentAttachment,
     onSend: (text?: string) => sendAgentPrompt(text),
     onStop: () => stopAgentRun(),
     onSteer: (text: string) => void steerAgentRun(text),
@@ -2398,12 +3409,17 @@ export default function App() {
     onRequestAuth: (reason: string, resume: () => void) => {
       requireVerified(reason, resume);
     },
+    onRunClientActions: (actions: NonNullable<StagedProposal['clientActions']>) => runClientActionsWithAuth(actions),
+    proposalStale,
     readOnly,
     selectedId,
     proposalActiveBy: proposal && collabStatus === 'online' && peers.length > 0 ? user?.email?.split('@')[0] ?? user?.name ?? 'You' : null,
     onExplain: explainPhysics,
     onFix: runAutoFix,
     onDeterministicFix: () => void deterministicRepair(),
+    goal: agentGoal,
+    onClearGoal: () => setPersistentGoal(null),
+    modelTier: agentModelTier,
     busy,
     onToast: toast,
   };
@@ -2625,9 +3641,9 @@ export default function App() {
 
       {mode === 'code' ? (
         <CodeIDE
-          doc={doc}
+          doc={previewDoc ?? doc}
           catalog={catalog}
-          readOnly={readOnly || viewerReadOnly}
+          readOnly={readOnly || viewerReadOnly || viewPreviewing}
           compileRes={compileRes}
           busy={busy}
           flashStatus={flashStatus}
@@ -2636,7 +3652,7 @@ export default function App() {
           agentBusy={agentBusy}
           agentError={agentError}
           previewProposal={previewProposal}
-          previewing={previewing}
+          previewing={viewPreviewing}
           sceneDoc={sceneDoc}
           simEngine={simEngine}
           debugSession={debugSession}
@@ -2655,6 +3671,7 @@ export default function App() {
           onRunInSim={() => changeMode('simulate')}
           onToast={toast}
           onDocChange={(fn, opts) => {
+            if (viewPreviewing) return;
             if (opts?.history === false) updateDocSilent(fn);
             else updateDoc(fn);
           }}
@@ -2666,22 +3683,28 @@ export default function App() {
           className={`ws-stage mode-${mode}`}
           style={{
             ['--left-w' as string]: mode !== 'simulate' && leftOpen ? '318px' : '0px',
-            ['--right-w' as string]: rightOpen ? '338px' : '0px',
+            ['--right-w' as string]: rightOpen ? (rightTab === 'agent' ? '386px' : '338px') : '0px',
             ['--tele-bottom' as string]: telemetryOpen ? (isNarrow ? '372px' : '246px') : '16px',
           }}
         >
           <div className="dot-grid" />
           <div className="scene-layer">
             {mode === 'simulate' ? (
-              <SimArena engine={simEngine} cameraMode={cameraMode} />
+              <SimArena
+                engine={simEngine}
+                cameraMode={cameraMode}
+                cadPreviews={cadPreviews}
+                selectedComponentId={selectedId}
+                onSelectComponent={(id) => setSelectedId(id)}
+              />
             ) : mode === 'wire' ? (
               <Wire2D
                 doc={sceneDoc}
                 catalog={catalog}
-                readOnly={readOnly || viewerReadOnly || previewing}
-                selectedId={previewing ? null : selectedId}
+                readOnly={readOnly || viewerReadOnly || viewPreviewing}
+                selectedId={viewPreviewing ? null : selectedId}
                 selectedNetId={selectedNetId}
-                pendingPin={previewing || readOnly ? null : pendingPin}
+                pendingPin={viewPreviewing || readOnly ? null : pendingPin}
                 tool={activeTool}
                 snapOn={snapOn}
                 wireColorId={wireColorId}
@@ -2693,14 +3716,14 @@ export default function App() {
                 leftInset={leftOpen ? 346 : 24}
                 rightInset={rightOpen ? 366 : 24}
                 onSelectComponent={(id) => {
-                  if (!previewing) setSelectedId(id);
+                  if (!viewPreviewing) setSelectedId(id);
                 }}
                 onSelectNet={(nid) => {
                   setSelectedNetId(nid);
                   if (nid) setRightTab('inspector');
                 }}
                 onPinClick={(ref, waypoints) => {
-                  if (!previewing && !readOnly) handlePinAction(ref, waypoints);
+                  if (!viewPreviewing && !readOnly) handlePinAction(ref, waypoints);
                 }}
                 onCommitDoc={(fn) => updateDoc(fn)}
                 onCancelPending={() => setPendingPin(null)}
@@ -2712,19 +3735,19 @@ export default function App() {
               <Scene3D
                 doc={sceneDoc}
                 catalog={catalog}
-                selectedId={previewing ? null : selectedId}
+                selectedId={viewPreviewing ? null : selectedId}
                 onSelect={handleSceneSelect}
-                pendingPin={previewing || readOnly ? null : pendingPin}
+                pendingPin={viewPreviewing || readOnly ? null : pendingPin}
                 onPinClick={(ref) => {
-                  if (!previewing && !readOnly) handlePinAction(ref);
+                  if (!viewPreviewing && !readOnly) handlePinAction(ref);
                 }}
-                ghost={previewing}
-                readOnly={readOnly || viewerReadOnly || previewing}
+                ghost={viewPreviewing}
+                readOnly={readOnly || viewerReadOnly || viewPreviewing}
                 activeTool={activeTool}
                 snapOn={snapOn}
                 layers={layers}
-                cadPreviews={previewing ? [] : cadPreviews}
-                collisions={previewing ? [] : collisions}
+                cadPreviews={cadPreviews}
+                collisions={viewPreviewing ? [] : collisions}
                 viewCommand={viewCommand}
                 frameRequest={frameRequest}
                 onTransform={handleSceneTransform}
@@ -2753,7 +3776,7 @@ export default function App() {
             </div>
           )}
 
-          {pendingPin && !previewing && mode !== 'wire' && (
+          {pendingPin && !viewPreviewing && mode !== 'wire' && (
             <div className="canvas-banner is-orange">
               <Icon name="wire" size={14} /> Wiring from <b className="mono">{pendingPin.componentId}.{pendingPin.pinId}</b> — click another pin in 3D or the Inspector
               <button type="button" className="mini-btn" onClick={() => setPendingPin(null)}>
@@ -2761,9 +3784,12 @@ export default function App() {
               </button>
             </div>
           )}
-          {previewing && (
+          {viewPreviewing && (
             <div className="canvas-banner is-orange">
-              <Icon name="sparkles" size={14} /> Previewing AI proposal — staged changes are shown, not applied yet
+              <Icon name="sparkles" size={14} />{' '}
+              {previewing
+                ? 'Previewing AI proposal — staged changes are shown, not applied yet'
+                : 'Agent is working — live preview of staged changes (not applied yet)'}
             </div>
           )}
 
@@ -2888,6 +3914,7 @@ export default function App() {
             <>
               <SimulateLayer
                 doc={doc}
+                catalog={catalog}
                 engine={simEngine}
                 subMode={simSubMode}
                 onSubMode={setSimSubMode}
@@ -2901,20 +3928,40 @@ export default function App() {
                   requireVerified(reason, () => {});
                   return !!user?.verifiedEmail;
                 }}
+                selectedComponentId={selectedId}
+                onSelectComponent={setSelectedId}
+                onSaveTestScript={(path, content) => {
+                  if (readOnly) return;
+                  updateDoc((d) => {
+                    d.firmware.files[path] = content;
+                    return d;
+                  });
+                }}
+                onOpenDesign={() => changeMode('design')}
+                onAskAgent={() => {
+                  setRightOpen(true);
+                  setRightTab('agent');
+                }}
+                onLoadExample={templates[0] ? () => void openTemplate(templates[0].id) : undefined}
               />
-              <TelemetryDrawer
-                open={telemetryOpen}
-                onToggle={() => setTelemetryOpen(!telemetryOpen)}
-                title="Telemetry"
-                subtitle="MuJoCo WASM · 240 Hz · passive live monitor"
-              >
-                <TelemetryPanel
-                  engine={simEngine}
-                  hilStatus={hilStatus}
-                  hilConnected={hilConnected}
-                  onHilConnect={() => void hilConnectAction()}
-                />
-              </TelemetryDrawer>
+              {Object.keys(doc?.components ?? {}).length > 0 && (
+                <TelemetryDrawer
+                  open={telemetryOpen}
+                  onToggle={() => setTelemetryOpen(!telemetryOpen)}
+                  title="Telemetry"
+                  subtitle="MuJoCo WASM · 240 Hz · passive live monitor"
+                >
+                  <TelemetryPanel
+                    engine={simEngine}
+                    hilStatus={hilStatus}
+                    hilConnected={hilConnected}
+                    onHilConnect={() => void hilConnectAction()}
+                    doc={doc}
+                    catalog={catalog}
+                    onSelectComponent={setSelectedId}
+                  />
+                </TelemetryDrawer>
+              )}
             </>
           )}
         </div>
@@ -2931,9 +3978,9 @@ export default function App() {
       onSelect={setSelectedId}
       pendingPin={pendingPin}
       onPinClick={handlePinAction}
-      previewing={previewing}
+      previewing={viewPreviewing}
       sceneDoc={sceneDoc}
-      ghost={previewing}
+      ghost={viewPreviewing}
       readOnly={readOnly}
       mode={mode}
       onMode={changeMode}
@@ -3095,7 +4142,7 @@ export default function App() {
           onClose={() => { setAuthOpen(false); pendingActionRef.current = null; }}
           onVerified={(u, migratedId) => void handleVerified(u, migratedId)}
         />
-        {shareOpen && doc && user?.verifiedEmail && (
+        {shareOpen && doc && user && (
           <ShareModal doc={doc} user={user} onClose={() => setShareOpen(false)} onToast={toast} />
         )}
         {accountOpen && user?.verifiedEmail && (
@@ -3136,7 +4183,7 @@ export default function App() {
             </div>
           </div>
         )}
-        {chatOpen && doc && user?.verifiedEmail && (
+        {chatOpen && doc && user && (
           <TeamChatDrawer
             open={chatOpen}
             doc={doc}

@@ -1,15 +1,27 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { SimEngineClient } from '../SimEngineClient';
 import { useSimState } from '../useSimEngine';
 import { arenaUi, useArenaUi } from '../arena/arenaStore';
-import { SimRenderer, type CameraMode } from './SimRenderer';
+import { SimRenderer, type CadPreviewItem, type CameraMode } from './SimRenderer';
 
 /**
  * Hosts the WebGPURenderer arena for the active simulation engine.
  * The renderer reads frames directly from the engine in its own rAF loop, so
  * this component does not re-render at 60 Hz.
  */
-export function SimArena({ engine, cameraMode = 'orbit' }: { engine: SimEngineClient; cameraMode?: CameraMode }) {
+export function SimArena({
+  engine,
+  cameraMode = 'orbit',
+  cadPreviews,
+  selectedComponentId = null,
+  onSelectComponent,
+}: {
+  engine: SimEngineClient;
+  cameraMode?: CameraMode;
+  cadPreviews?: CadPreviewItem[];
+  selectedComponentId?: string | null;
+  onSelectComponent?: (componentId: string | null) => void;
+}) {
   const mountRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<SimRenderer | null>(null);
   const state = useSimState(engine);
@@ -19,9 +31,26 @@ export function SimArena({ engine, cameraMode = 'orbit' }: { engine: SimEngineCl
   manifestRef.current = state.manifest;
   const arenaRef = useRef(state.arena);
   arenaRef.current = state.arena;
+  const cadRef = useRef<CadPreviewItem[]>(cadPreviews ?? []);
+  cadRef.current = cadPreviews ?? [];
+  const selectedCompRef = useRef<string | null>(selectedComponentId ?? null);
+  selectedCompRef.current = selectedComponentId ?? null;
+  const onSelectCompRef = useRef(onSelectComponent);
+  onSelectCompRef.current = onSelectComponent;
   const readyRef = useRef(false);
   const cameraModeRef = useRef<CameraMode>(cameraMode);
   cameraModeRef.current = cameraMode;
+
+  const cadKey = useMemo(
+    () =>
+      (cadPreviews ?? [])
+        .map(
+          (c) =>
+            `${c.id ?? c.name ?? ''}:${c.visible === false ? 0 : 1}:${c.color ?? ''}:${c.stlBase64.length}:${c.stlBase64.slice(0, 24)}:${c.stlBase64.slice(-24)}`,
+        )
+        .join('|'),
+    [cadPreviews],
+  );
 
   // Create the renderer once a manifest is available.
   useEffect(() => {
@@ -30,9 +59,17 @@ export function SimArena({ engine, cameraMode = 'orbit' }: { engine: SimEngineCl
     const arena = arenaRef.current;
     if (!manifest || !arena) return;
     let cancelled = false;
-    const renderer = new SimRenderer(mountRef.current, engine, manifest, arena, {
-      onBackend: (backend, gpuRaycast) => engine.setClientBackend(backend, gpuRaycast),
-    });
+    const renderer = new SimRenderer(
+      mountRef.current,
+      engine,
+      manifest,
+      arena,
+      {
+        onBackend: (backend, gpuRaycast) => engine.setClientBackend(backend, gpuRaycast),
+        onSelectComponent: (cid) => onSelectCompRef.current?.(cid),
+      },
+      cadRef.current,
+    );
     rendererRef.current = renderer;
     readyRef.current = false;
     (window as any).__simRenderer = renderer;
@@ -41,9 +78,11 @@ export function SimArena({ engine, cameraMode = 'orbit' }: { engine: SimEngineCl
       readyRef.current = true;
       renderer.setCameraMode(cameraModeRef.current);
       renderer.syncToolState();
-      // catch up if arena/manifest changed while initializing
+      // catch up if arena/manifest/cad/selection changed while initializing
       const curArena = arenaRef.current;
       if (curArena && curArena !== arena) renderer.setArena(curArena);
+      renderer.setCadPreviews(cadRef.current);
+      renderer.setSelectedComponent(selectedCompRef.current);
     });
     return () => {
       cancelled = true;
@@ -59,11 +98,24 @@ export function SimArena({ engine, cameraMode = 'orbit' }: { engine: SimEngineCl
     rendererRef.current.updateManifest(state.manifest);
   }, [state.manifest]);
 
+  // Hot-swap custom CAD STL previews when Design/agent updates them
+  useEffect(() => {
+    if (!readyRef.current || !rendererRef.current) return;
+    rendererRef.current.setCadPreviews(cadRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cadKey]);
+
   // Hot-swap arena geometry on arena edits
   useEffect(() => {
     if (!readyRef.current || !state.arena || !rendererRef.current) return;
     rendererRef.current.setArena(state.arena);
   }, [state.arena]);
+
+  // Selected component highlight sync
+  useEffect(() => {
+    if (!readyRef.current || !rendererRef.current) return;
+    rendererRef.current.setSelectedComponent(selectedComponentId ?? null);
+  }, [selectedComponentId]);
 
   // Tool / selection sync
   useEffect(() => {

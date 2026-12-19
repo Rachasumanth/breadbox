@@ -1,5 +1,7 @@
 export type Vec3 = [number, number, number];
 
+export type CadKind = 'plate' | 'enclosure' | 'standoffs' | 'bracket-motor' | 'bracket-servo' | 'bracket-ultrasonic' | 'custom';
+
 export interface Pin {
   id: string;
   role: string;

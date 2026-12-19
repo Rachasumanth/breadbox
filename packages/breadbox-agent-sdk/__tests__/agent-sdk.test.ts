@@ -235,7 +235,7 @@ describe('Breadbox Agent SDK — Verifier Gate Enforcement', () => {
 });
 
 describe('Breadbox Agent SDK — Loop Guard, Budgets & Compaction', () => {
-  it('trips loop guard within 3 identical failing tool calls instead of spinning forever', async () => {
+  it('loop guard is advisory: it warns and injects a rethink but never stops the run', async () => {
     const snap = snapshotFromTemplate();
     const provider = new ScriptedProvider([
       () => toolCallResponse([{ name: 'inspect_part_specs', args: { partId: 'missing-part' } }]),
@@ -250,19 +250,25 @@ describe('Breadbox Agent SDK — Loop Guard, Budgets & Compaction', () => {
       catalog,
       mode: 'cobuild',
       provider,
-      maxTurns: 20,
+      maxTurns: 6,
+      skipVerifiers: ['mechanical', 'cad', 'erc', 'compile', 'sim'],
       onEvent: (e) => events.push(e),
     });
-    expect(proposal.stopReason).toBe('loop_guard');
-    expect(proposal.turns).toBe(3);
-    expect(provider.requests.length).toBe(3);
+    // No hard loop_guard stop: the run continues until the explicit turn cap (or completion).
+    expect(proposal.stopReason).toBe('max_turns');
+    expect(proposal.turns).toBe(6);
+    expect(provider.requests.length).toBe(6);
     expect(events.some((e) => e.type === 'guard' && e.kind === 'loop')).toBe(true);
+    expect(provider.requests.some((r) => r.messages.some((m) => m.role === 'user' && /LOOP DETECTED/.test(m.content ?? '')))).toBe(true);
     expect(LoopGuard.signature('x', { b: 1, a: 2 })).toBe(LoopGuard.signature('x', { a: 2, b: 1 }));
   });
 
-  it('enforces hard max-turn and token budgets and abort cancellation', async () => {
+  it('enforces hard max-turn limit, never stops on token usage, and supports abort cancellation', async () => {
     const snap = snapshotFromTemplate();
-    const loopProvider = new ScriptedProvider([() => toolCallResponse([{ name: 'get_project_summary' }])]);
+    const hugeUsage = { promptTokens: 150_000, completionTokens: 60_000, totalTokens: 210_000, costUsd: 0.0001 };
+    const loopProvider = new ScriptedProvider([
+      () => ({ ...toolCallResponse([{ name: 'get_project_summary' }]), usage: hugeUsage }),
+    ]);
     const events: AgentEvent[] = [];
     const proposal = await runBreadboxAgent({
       prompt: 'Keep inspecting',
@@ -275,11 +281,14 @@ describe('Breadbox Agent SDK — Loop Guard, Budgets & Compaction', () => {
     });
     expect(proposal.stopReason).toBe('max_turns');
     expect(proposal.turns).toBe(2);
+    expect(proposal.usage.totalTokens).toBe(420_000);
     expect(events.some((e) => e.type === 'guard' && e.kind === 'budget')).toBe(true);
+    expect(events.some((e) => e.type === 'guard' && /token budget/i.test(e.message))).toBe(false);
 
     const budget = new BudgetGuard({ maxTotalTokens: 100, maxTurns: 5, maxCostUsd: 1 });
     budget.addUsage({ promptTokens: 80, completionTokens: 40, totalTokens: 120, costUsd: 0.01 });
-    expect(budget.check().reason).toBe('token_budget');
+    expect(budget.check().ok).toBe(true);
+    expect(budget.usage().totalTokens).toBe(120);
 
     const ac = new AbortController();
     ac.abort();

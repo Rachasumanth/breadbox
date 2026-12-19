@@ -22,16 +22,28 @@ export const DEFAULT_ARENA_COLORS = {
  *   R = Rz(yaw) * Ry(-tilt)
  * so a positive tilt raises the local +X end of a ramp.
  */
-export function obstacleQuat(o: Pick<ArenaObstacle, 'yaw' | 'tilt'>): Quat {
+export function obstacleQuat(o: Pick<ArenaObstacle, 'yaw' | 'tilt' | 'roll'>): Quat {
   const yaw = o.yaw ?? 0;
   const tilt = o.tilt ?? 0;
-  // q = qz(yaw) * qy(-tilt)
+  const roll = o.roll ?? 0;
+  // q = qz(yaw) * qy(-tilt) * qx(roll)
   const cz = Math.cos(yaw / 2);
   const sz = Math.sin(yaw / 2);
   const cy = Math.cos(-tilt / 2);
   const sy = Math.sin(-tilt / 2);
-  // (w1,x1,y1,z1) = (cz,0,0,sz); (w2,x2,y2,z2) = (cy,0,sy,0)
-  return [cz * cy, -sz * sy, cz * sy, sz * cy];
+  const q1w = cz * cy;
+  const q1x = -sz * sy;
+  const q1y = cz * sy;
+  const q1z = sz * cy;
+  if (roll === 0) return [q1w, q1x, q1y, q1z];
+  const cx = Math.cos(roll / 2);
+  const sx = Math.sin(roll / 2);
+  return [
+    q1w * cx - q1x * sx,
+    q1w * sx + q1x * cx,
+    q1y * cx + q1z * sx,
+    q1z * cx - q1y * sx,
+  ];
 }
 
 /** Build a ramp whose low edge center sits on the ground at (anchorX, anchorY). */
@@ -159,6 +171,16 @@ export function frictionPatch(
     reflectance: p.reflectance,
     color: p.color,
     label: preset,
+  };
+}
+
+/** Default physical environment (bright daylight, calm wind, dry ground, 24°C). */
+export function defaultEnvironment() {
+  return {
+    light: 0.85,
+    temperatureC: 24,
+    wind: { speedMps: 0, dirDeg: 0, gustiness: 0.2 },
+    water: { enabled: false, levelM: 0.12, rain: 0, flowX: 0, flowY: 0 },
   };
 }
 

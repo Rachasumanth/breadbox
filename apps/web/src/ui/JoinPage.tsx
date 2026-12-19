@@ -101,21 +101,26 @@ export function JoinPage({
           </div>
         </div>
 
-        {currentUser?.verifiedEmail ? (
+        {currentUser ? (
           <>
             <div className="join-signed-in">
-              Signed in as <b>{currentUser.email}</b>
+              {currentUser.verifiedEmail
+                ? <>Signed in as <b>{currentUser.email}</b></>
+                : <>Joining instantly as <b>Guest</b> — no email needed</>}
             </div>
             {error && <div className="auth-error"><Icon name="warning" size={13} /> {error}</div>}
             <button type="button" className="btn btn-primary join-btn" onClick={() => void join()} disabled={joining}>
               {joining ? <Spinner small /> : <Icon name="arrowRight" size={15} />} Join {info.projectName}
             </button>
+            {!currentUser.verifiedEmail && (
+              <p className="join-sub">Direct-link multiplayer: you edit live in this workspace as a guest. Email is only needed later if you want to save projects to the cloud or run off-laptop RL training.</p>
+            )}
           </>
         ) : (
           <>
-            <p className="join-sub">Sign in with your email to join this live multiplayer workspace. Your existing solo guest project on this device stays safely stored.</p>
+            <p className="join-sub">Join this live multiplayer workspace — reload to start an instant guest session, or sign in with your email.</p>
             <EmailAuthCard
-              reason={`Verify your email to join “${info.projectName}” as ${info.role === 'editor' ? 'an editor' : 'a viewer'}`}
+              reason={`Join “${info.projectName}” as ${info.role === 'editor' ? 'an editor' : 'a viewer'}`}
               redirect={`/join/${token}`}
               onVerified={(u) => {
                 setVerifiedUser(u);
@@ -125,7 +130,7 @@ export function JoinPage({
           </>
         )}
         <div className="join-foot">
-          <Icon name="info" size={12} /> Email-only sign-in · zero third-party OAuth
+          <Icon name="info" size={12} /> Direct-link multiplayer · email only for cloud sync &amp; RL training
         </div>
       </div>
     </div>

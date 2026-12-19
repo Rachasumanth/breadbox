@@ -2,6 +2,23 @@ import type { DigitalTwinManifest, ArenaSpec } from '@breadbox/digital-twin';
 
 export type ControllerMode = 'firmware' | 'policy' | 'idle';
 
+export type SimFault = 'open' | 'short_gnd' | 'stuck' | 'rail_sag' | 'stall';
+
+export interface SimFaultSpec {
+  type: SimFault;
+  /** Optional parameter (e.g. target sagged rail voltage in V for 'rail_sag', or short current in A for 'short_gnd'). */
+  value?: number;
+}
+
+export type SimEnvKey =
+  | 'light'
+  | 'temperatureC'
+  | 'humidity'
+  | 'rain'
+  | 'waterLevel'
+  | 'pressureHpa'
+  | 'distanceM';
+
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
 
@@ -74,6 +91,8 @@ export interface SimFrame {
     servos: Record<string, { targetDeg: number; actualDeg: number; currentA: number; stalled: boolean }>;
     pumps: Record<string, { currentA: number; on: boolean }>;
     totalCurrentA: number;
+    /** Per-component live current draw in mA (solver loads, actuators, dynamic LED/RGB/buzzer draw, faults). */
+    deviceCurrentsMa?: Record<string, number>;
   };
   sensors: Record<string, { value: number; unit?: string; label?: string }>;
   faults: {
@@ -83,6 +102,8 @@ export interface SimFrame {
     stalledMotors: string[];
     overcurrent: boolean;
   };
+  /** Active user/scenario injected faults keyed by componentId. */
+  injectedFaults?: Record<string, SimFaultSpec>;
   controller: {
     mode: ControllerMode;
     firmwareLoaded: boolean;
@@ -98,6 +119,8 @@ export interface SimFrame {
   mcu?: {
     pins?: Record<string, number>;
     leds?: Record<string, number>;
+    /** Per-channel 0..1 PWM duties for RGB LED modules from AvrSimulator. */
+    rgbLeds?: Record<string, { r: number; g: number; b: number }>;
     buzzers?: Record<string, { on: boolean; freqHz: number }>;
     servos?: Record<string, number>;
     motors?: Record<string, { speed: number; duty: number; direction: number }>;
@@ -172,7 +195,11 @@ export type ToWorker =
   | { type: 'poke'; point: Vec3; dir: Vec3; magnitude: number }
   | { type: 'setButton'; componentId: string; pressed: boolean }
   | { type: 'setSensorValue'; sensorId: string; normalized: number }
-  | { type: 'setGoal'; x: number; y: number };
+  | { type: 'clearSensorOverride'; componentId: string }
+  | { type: 'setEnvKey'; key: SimEnvKey; value: number }
+  | { type: 'setFault'; componentId: string; fault: SimFaultSpec | null }
+  | { type: 'setGoal'; x: number; y: number }
+  | { type: 'setSpawnPose'; spawn: { x: number; y: number; yaw: number; z?: number; pitch?: number; roll?: number }; teleport?: boolean };
 
 export type FromWorker =
   | { type: 'ready'; manifest: DigitalTwinManifest; arena: ArenaSpec; stepHz: number; physicsVersion?: string }

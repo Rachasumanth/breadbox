@@ -181,7 +181,8 @@ void setup() {
 
 void loop() {
   int moisture = analogRead(SOIL_AO);
-  bool dry = moisture < 500;
+  // Resistive probe: wetter soil conducts more → lower AO voltage/reading.
+  bool dry = moisture > 500;
   bool manual = digitalRead(BUTTON) == LOW;
   if (dry || manual) {
     digitalWrite(RELAY, HIGH);

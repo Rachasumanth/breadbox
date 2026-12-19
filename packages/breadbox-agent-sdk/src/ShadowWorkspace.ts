@@ -65,7 +65,8 @@ export function diffSnapshots(before: AgentProjectSnapshot, after: AgentProjectS
   }
   for (const [id, c] of Object.entries(b.components)) if (!a.components[id]) design.removed.push({ id, partId: c.partId });
   design.cadChanged =
-    JSON.stringify(before.cadSolids ?? (b as any).build?.cad ?? null) !== JSON.stringify(after.cadSolids ?? (a as any).build?.cad ?? null) ||
+    JSON.stringify((b as any).build?.cad ?? null) !== JSON.stringify((a as any).build?.cad ?? null) ||
+    JSON.stringify(before.cadSolids ?? []) !== JSON.stringify(after.cadSolids ?? []) ||
     JSON.stringify((b as any).build?.cadCutouts ?? null) !== JSON.stringify((a as any).build?.cadCutouts ?? null);
 
   const wire = { added: [] as any[], removed: [] as any[], changed: [] as any[] };
@@ -81,6 +82,16 @@ export function diffSnapshots(before: AgentProjectSnapshot, after: AgentProjectS
     if (!b.wires[id] || JSON.stringify(b.wires[id]) !== JSON.stringify(w)) wire.changed.push({ id, wire: true });
   }
   for (const id of Object.keys(b.wires)) if (!a.wires[id]) wire.changed.push({ id, wire: true, removed: true });
+
+  // Firmware metadata (libraries, board, entry, framework) can change without touching file
+  // contents (e.g. library_install) — it must still count as a staged change.
+  const bfw = b.firmware as any;
+  const afw = a.firmware as any;
+  const firmwareMetaChanged =
+    bfw.board !== afw.board ||
+    bfw.entry !== afw.entry ||
+    bfw.framework !== afw.framework ||
+    JSON.stringify(bfw.libraries ?? []) !== JSON.stringify(afw.libraries ?? []);
 
   const files: ProjectFileDiff[] = [];
   const bf = b.firmware.files ?? {};
@@ -100,7 +111,10 @@ export function diffSnapshots(before: AgentProjectSnapshot, after: AgentProjectS
       files.push({ path, status: 'removed', added: d.added, removed: d.removed, unified: d.unified, before: content, after: '' });
     }
   }
-  const simChanged = JSON.stringify(before.simConfig ?? b.simulation ?? null) !== JSON.stringify(after.simConfig ?? a.simulation ?? null) || JSON.stringify(before.rlJobs ?? []) !== JSON.stringify(after.rlJobs ?? []);
+  const simChanged =
+    JSON.stringify(b.simulation ?? null) !== JSON.stringify(a.simulation ?? null) ||
+    JSON.stringify(before.simConfig ?? {}) !== JSON.stringify(after.simConfig ?? {}) ||
+    JSON.stringify(before.rlJobs ?? []) !== JSON.stringify(after.rlJobs ?? []);
   const counts = {
     partsAdded: design.added.length,
     partsRemoved: design.removed.length,
@@ -127,6 +141,7 @@ export function diffSnapshots(before: AgentProjectSnapshot, after: AgentProjectS
   if (counts.filesAdded) summaryLines.push(`+${counts.filesAdded} file${counts.filesAdded === 1 ? '' : 's'}`);
   if (counts.filesModified) summaryLines.push(`~${counts.filesModified} file${counts.filesModified === 1 ? '' : 's'} edited`);
   if (counts.filesRemoved) summaryLines.push(`-${counts.filesRemoved} file${counts.filesRemoved === 1 ? '' : 's'}`);
+  if (firmwareMetaChanged) summaryLines.push('~ firmware config changed');
   if (simChanged) summaryLines.push('~ simulation config changed');
   const hasChanges = summaryLines.length > 0;
   return {
@@ -161,12 +176,20 @@ export class ShadowWorkspace {
     this.history = [];
   }
 
-  mutate(fn: (draft: AgentProjectSnapshot) => void | AgentProjectSnapshot): void {
+  /**
+   * Snapshot the current shadow state BEFORE an in-place mutation (e.g. a tool handler
+   * that mutates `ctx.shadow` directly). `rollback()` restores this pre-mutation state.
+   */
+  checkpoint(): void {
     this.history.push(cloneSnapshot(this.shadow));
     if (this.history.length > 40) this.history.shift();
+  }
+
+  mutate(fn: (draft: AgentProjectSnapshot) => void | AgentProjectSnapshot): void {
+    this.checkpoint();
     const draft = cloneSnapshot(this.shadow);
     const result = fn(draft);
-    this.shadow = result ? cloneSnapshot(result) : draft;
+    this.shadow = result && result !== draft ? cloneSnapshot(result) : draft;
   }
 
   diff(): ProjectDiff {

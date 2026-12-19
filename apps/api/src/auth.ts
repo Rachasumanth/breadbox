@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Email-only authentication (6-digit OTP + optional magic link), anonymous guest
- * sessions, HttpOnly session cookies and server-side verified-email gates.
- * Zero third-party OAuth.
+ * sessions, HttpOnly session cookies and server-side access gates.
+ *
+ * Auth policy: a verified email is required ONLY for cloud project save/sync
+ * (listing/creating your cloud projects) and off-laptop RL training jobs.
+ * Multiplayer collaboration, invite links, team chat, commits, comments and
+ * sharing are open to any session — including anonymous guests joining via a
+ * direct link. Zero third-party OAuth.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { ProjectDoc } from '@breadbox/schema';
@@ -61,15 +66,25 @@ export function isVerified(user: DbUser | undefined): user is DbUser {
   return !!user && user.verifiedEmail === true && user.isAnonymous === false;
 }
 
-/** Fastify preHandler enforcing a verified email session (401/403 JSON). */
+/** Fastify preHandler enforcing a verified email session (401/403 JSON). Used only for cloud project save/sync and off-laptop RL training. */
 export function requireVerified(req: FastifyRequest, reply: FastifyReply): DbUser | undefined {
   const user = authUserFromRequest(req);
   if (!user) {
-    reply.code(401).send({ error: 'Email verification required', code: 'AUTH_REQUIRED' });
+    reply.code(401).send({ error: 'Sign in with your email to save projects to the cloud or run RL training', code: 'AUTH_REQUIRED' });
     return undefined;
   }
   if (!isVerified(user)) {
-    reply.code(403).send({ error: 'Verify your email to use cloud projects, multiplayer, chat, commits and RL training', code: 'EMAIL_VERIFIED_REQUIRED' });
+    reply.code(403).send({ error: 'Verify your email to save projects to the cloud and run off-laptop RL training', code: 'EMAIL_VERIFIED_REQUIRED' });
+    return undefined;
+  }
+  return user;
+}
+
+/** Fastify preHandler enforcing any session — anonymous guest sessions are accepted. */
+export function requireSession(req: FastifyRequest, reply: FastifyReply): DbUser | undefined {
+  const user = authUserFromRequest(req);
+  if (!user) {
+    reply.code(401).send({ error: 'A session is required — reload to start a guest session', code: 'AUTH_REQUIRED' });
     return undefined;
   }
   return user;

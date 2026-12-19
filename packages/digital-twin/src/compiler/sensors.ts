@@ -1,6 +1,7 @@
 import type { PartLookup, ProjectDoc } from '@breadbox/schema';
 import { pinKey, type Netlist } from '@breadbox/verifiers';
 import type { MechanicalBuildResult } from './mechanical.js';
+import { quatRotate } from './raycast.js';
 import type { SensorDef } from './schema.js';
 
 function num(v: unknown, d: number): number {
@@ -79,7 +80,8 @@ export function buildSensors(
       const sensor = String(params.sensor ?? '');
       if (sensor === 'ir_line') {
         const m = mount ?? { bodyId: mechanical.rootBodyId, pos: [0, 0, 0.01] as [number, number, number], quat: [1, 0, 0, 0] as [number, number, number, number], rootPos: [0, 0, 0.01] as [number, number, number] };
-        const sitePos: [number, number, number] = [m.pos[0], m.pos[1], m.pos[2] - 0.004];
+        const off = quatRotate(m.quat, [0, 0, -0.004]);
+        const sitePos: [number, number, number] = [m.pos[0] + off[0], m.pos[1] + off[1], m.pos[2] + off[2]];
         sensors.push({
           id: cid,
           componentId: cid,
@@ -87,7 +89,7 @@ export function buildSensors(
           bodyId: mechanical.rootBodyId,
           siteName: `site_ir_${cid}`,
           pos: sitePos,
-          quat: [1, 0, 0, 0],
+          quat: m.quat,
           params: { threshold: 0.5, digitalHighOnDark: true },
           pins: { signal: boardPinForComponentPin(netlist, cid, 'OUT') },
         });

@@ -4,6 +4,8 @@ import {
   type ControllerMode,
   type FromWorker,
   type PolicySpec,
+  type SimEnvKey,
+  type SimFaultSpec,
   type SimFrame,
   type TelemetrySample,
   type ToWorker,
@@ -34,6 +36,12 @@ export interface SimUiState {
   lowPower: boolean;
   controllerMode: ControllerMode;
   arena: ArenaSpec | null;
+  /** Simulated environment overrides for generic IoT sensors (componentId/sensorId → 0..1). */
+  sensorValues: Record<string, number>;
+  /** Global environment scalar values (incl. humidity/pressure/distance outside ArenaSpec). */
+  envValues: Partial<Record<SimEnvKey, number>>;
+  /** Active user/scenario injected faults keyed by componentId. */
+  injectedFaults: Record<string, SimFaultSpec>;
   manifest: DigitalTwinManifest | null;
   /** Base compiled manifest (never randomized) — used when submitting RL jobs. */
   baseManifest: DigitalTwinManifest | null;
@@ -61,6 +69,45 @@ export interface BrownoutEvent {
 const MAX_TELEMETRY = 900;
 const MAX_SERIAL = 300;
 
+function envClamp(key: SimEnvKey, raw: number): number {
+  const v = Number.isFinite(raw) ? raw : 0;
+  switch (key) {
+    case 'light':
+    case 'rain':
+      return Math.max(0, Math.min(1, v));
+    case 'humidity':
+      return Math.max(0, Math.min(100, v));
+    case 'temperatureC':
+      return Math.max(-40, Math.min(85, v));
+    case 'waterLevel':
+      return Math.max(0, Math.min(5, v));
+    case 'pressureHpa':
+      return Math.max(300, Math.min(1100, v));
+    case 'distanceM':
+      return Math.max(0, Math.min(10, v));
+  }
+}
+
+function sensorMatchesEnvKey(sensor: DigitalTwinManifest['sensors'][number], key: SimEnvKey): boolean {
+  const name = String(sensor.params?.sensor ?? '').toLowerCase();
+  switch (key) {
+    case 'light':
+      return /light|ldr|photo|lux|solar|sun|uv|bh1750/.test(name);
+    case 'temperatureC':
+      return /temp|dht|lm35|ds18|bme|bmp|therm|mpu/.test(name);
+    case 'humidity':
+      return /humid|dht|bme280|moisture|soil/.test(name);
+    case 'rain':
+      return /rain|water|flood|wet|moisture|soil/.test(name);
+    case 'waterLevel':
+      return /water|flood|level|submerg|liquid|soil|moisture/.test(name);
+    case 'pressureHpa':
+      return /press|bmp|bme|baro/.test(name);
+    case 'distanceM':
+      return sensor.type === 'ultrasonic' || /ultra|hc-sr04|vl53|tof|dist|lidar|range/.test(name);
+  }
+}
+
 /**
  * Main-thread store + Web Worker client for the Sandbox physics engine.
  * Frame updates are delivered through `subscribeTick` (throttled to React
@@ -87,6 +134,9 @@ export class SimEngineClient {
     lowPower: false,
     controllerMode: 'firmware',
     arena: null,
+    sensorValues: {},
+    envValues: {},
+    injectedFaults: {},
     manifest: null,
     baseManifest: null,
     firmware: { loaded: false, running: false },
@@ -165,6 +215,9 @@ export class SimEngineClient {
       randomization: rand,
       lowPower,
       arena: manifest.arena,
+      sensorValues: {},
+      envValues: {},
+      injectedFaults: {},
       manifest,
       baseManifest: manifest,
       firmware: { loaded: false, running: false },
@@ -194,6 +247,82 @@ export class SimEngineClient {
   setArena(arena: ArenaSpec, opts: { keepState?: boolean } = {}): void {
     this.setState({ arena });
     this.post({ type: 'setArena', arena, keepState: opts.keepState !== false });
+  }
+
+  /** Set a simulated physical environment reading (0..1) for an IoT sensor component. */
+  setSensorValue(sensorId: string, normalized: number): void {
+    const v = Math.max(0, Math.min(1, Number.isFinite(normalized) ? normalized : 0.5));
+    this.setState({ sensorValues: { ...this.state.sensorValues, [sensorId]: v } });
+    this.post({ type: 'setSensorValue', sensorId, normalized: v });
+  }
+
+  /** Clear a manual sensor override so the sensor returns to Auto world coupling. */
+  clearSensorOverride(componentId: string): void {
+    const next = { ...this.state.sensorValues };
+    let changed = false;
+    if (componentId in next) {
+      delete next[componentId];
+      changed = true;
+    }
+    const sensors = this.state.manifest?.sensors ?? [];
+    for (const s of sensors) {
+      if (s.id === componentId || s.componentId === componentId) {
+        if (s.id in next) { delete next[s.id]; changed = true; }
+        if (s.componentId in next) { delete next[s.componentId]; changed = true; }
+      }
+    }
+    if (changed) this.setState({ sensorValues: next });
+    this.post({ type: 'clearSensorOverride', componentId });
+  }
+
+  /** Update a single global environment variable and clear conflicting sensor overrides so Auto coupling takes effect. */
+  setEnvKey(key: SimEnvKey, value: number): void {
+    const v = envClamp(key, value);
+    const nextEnvValues = { ...this.state.envValues, [key]: v };
+    const nextSensorValues = { ...this.state.sensorValues };
+    for (const s of this.state.manifest?.sensors ?? []) {
+      if (sensorMatchesEnvKey(s, key)) {
+        delete nextSensorValues[s.id];
+        delete nextSensorValues[s.componentId];
+      }
+    }
+    let nextArena = this.state.arena;
+    if (nextArena && (key === 'light' || key === 'temperatureC' || key === 'rain' || key === 'waterLevel')) {
+      nextArena = structuredClone(nextArena);
+      const env = nextArena.environment ? { ...nextArena.environment } : {};
+      if (key === 'light') env.light = v;
+      else if (key === 'temperatureC') env.temperatureC = v;
+      else if (key === 'rain' || key === 'waterLevel') {
+        const w = env.water ? { ...env.water } : { enabled: false, levelM: 0.12, rain: 0, flowX: 0, flowY: 0 };
+        if (key === 'rain') w.rain = v;
+        if (key === 'waterLevel') {
+          w.levelM = v;
+          if (v > 0) w.enabled = true;
+        }
+        env.water = w;
+      }
+      nextArena.environment = env;
+    }
+    this.setState({ envValues: nextEnvValues, sensorValues: nextSensorValues, ...(nextArena ? { arena: nextArena } : {}) });
+    this.post({ type: 'setEnvKey', key, value: v });
+  }
+
+  /** Inject or clear a fault on a component ('open' | 'short_gnd' | 'stuck' | 'rail_sag' | 'stall'). */
+  setFault(componentId: string, fault: SimFaultSpec | null): void {
+    const next = { ...this.state.injectedFaults };
+    if (fault === null) delete next[componentId];
+    else next[componentId] = { ...fault };
+    this.setState({ injectedFaults: next });
+    this.post({ type: 'setFault', componentId, fault });
+  }
+
+  /** Apply a map of sensor overrides (e.g. from the agent's set_sim_environment tool). */
+  applySensorValues(values: Record<string, number>): void {
+    for (const [sensorId, raw] of Object.entries(values ?? {})) {
+      const v = Math.max(0, Math.min(1, Number.isFinite(Number(raw)) ? Number(raw) : 0.5));
+      this.setState({ sensorValues: { ...this.state.sensorValues, [sensorId]: v } });
+      this.post({ type: 'setSensorValue', sensorId, normalized: v });
+    }
   }
 
   reset(opts: { initialSoc?: number; seed?: number } = {}): void {
@@ -281,6 +410,80 @@ export class SimEngineClient {
   setGoal(x: number, y: number): void {
     this.goal = { x, y };
     this.post({ type: 'setGoal', x, y });
+  }
+
+  /** Arrange the robot in 3D space (x/y/z in m, yaw/pitch/roll in rad) and optionally teleport it there. */
+  setSpawnPose(
+    spawn: { x: number; y: number; yaw: number; z?: number; pitch?: number; roll?: number },
+    teleport = true,
+  ): void {
+    const arena = this.state.arena;
+    if (arena) {
+      const next = structuredClone(arena);
+      next.spawn = {
+        x: Number.isFinite(spawn.x) ? spawn.x : next.spawn.x,
+        y: Number.isFinite(spawn.y) ? spawn.y : next.spawn.y,
+        yaw: Number.isFinite(spawn.yaw) ? spawn.yaw : next.spawn.yaw,
+        ...(spawn.z !== undefined ? { z: Math.max(0, Math.min(10, spawn.z)) } : next.spawn.z !== undefined ? { z: next.spawn.z } : {}),
+        ...(spawn.pitch !== undefined ? { pitch: spawn.pitch } : next.spawn.pitch !== undefined ? { pitch: next.spawn.pitch } : {}),
+        ...(spawn.roll !== undefined ? { roll: spawn.roll } : next.spawn.roll !== undefined ? { roll: next.spawn.roll } : {}),
+      };
+      this.setState({ arena: next });
+      this.post({ type: 'setSpawnPose', spawn: next.spawn, teleport });
+    } else {
+      this.post({ type: 'setSpawnPose', spawn, teleport });
+    }
+  }
+
+  /** Update physical environment effects (light, water, rain, wind, temperature) on the live arena. */
+  setEnvironment(patch: NonNullable<ArenaSpec['environment']>): void {
+    const arena = this.state.arena;
+    if (!arena) return;
+    const prev = arena.environment ?? {};
+    const nextEnv: NonNullable<ArenaSpec['environment']> = {
+      ...prev,
+      ...patch,
+      ...(patch.wind || prev.wind
+        ? {
+            wind: {
+              speedMps: patch.wind?.speedMps ?? prev.wind?.speedMps ?? 0,
+              dirDeg: patch.wind?.dirDeg ?? prev.wind?.dirDeg ?? 0,
+              gustiness: patch.wind?.gustiness ?? prev.wind?.gustiness ?? 0.2,
+            },
+          }
+        : {}),
+      ...(patch.water || prev.water
+        ? {
+            water: {
+              enabled: patch.water?.enabled ?? prev.water?.enabled ?? false,
+              levelM: patch.water?.levelM ?? prev.water?.levelM ?? 0.12,
+              rain: patch.water?.rain ?? prev.water?.rain ?? 0,
+              flowX: patch.water?.flowX ?? prev.water?.flowX ?? 0,
+              flowY: patch.water?.flowY ?? prev.water?.flowY ?? 0,
+            },
+          }
+        : {}),
+    };
+    const next = structuredClone(arena);
+    next.environment = nextEnv;
+    // Clear conflicting manual sensor overrides so global environment sliders always take effect.
+    const nextSensorValues = { ...this.state.sensorValues };
+    const nextEnvValues = { ...this.state.envValues };
+    const clearKeys: SimEnvKey[] = [];
+    if (patch.light !== undefined) { clearKeys.push('light'); nextEnvValues.light = patch.light; }
+    if (patch.temperatureC !== undefined) { clearKeys.push('temperatureC'); nextEnvValues.temperatureC = patch.temperatureC; }
+    if (patch.water?.rain !== undefined) { clearKeys.push('rain'); nextEnvValues.rain = patch.water.rain; }
+    if (patch.water?.levelM !== undefined) { clearKeys.push('waterLevel'); nextEnvValues.waterLevel = patch.water.levelM; }
+    if (clearKeys.length > 0) {
+      for (const s of this.state.manifest?.sensors ?? []) {
+        if (clearKeys.some((k) => sensorMatchesEnvKey(s, k))) {
+          delete nextSensorValues[s.id];
+          delete nextSensorValues[s.componentId];
+        }
+      }
+    }
+    this.setState({ arena: next, sensorValues: nextSensorValues, envValues: nextEnvValues });
+    this.post({ type: 'setArena', arena: next, keepState: true });
   }
 
   // ── Worker messages ────────────────────────────────────────────────────────

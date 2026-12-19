@@ -10,14 +10,16 @@ import {
 } from '@breadbox/digital-twin';
 import type { SimEngineClient } from '../SimEngineClient';
 import type { SimFrame } from '../protocol';
-import { RobotAssembly, physToThreeQuat, toThree } from './robotAssembly';
+import { RobotAssembly, physToThreeQuat, toThree, type CadPreviewItem } from './robotAssembly';
 import { GpuRaycastBatch } from './raycastCompute';
 import { arenaUi, moveEntity, placeObstacle, removeEntity } from '../arena/arenaStore';
 
+export type { CadPreviewItem };
 export type CameraMode = 'orbit' | 'follow' | 'top' | 'pov';
 
 export interface SimRendererCallbacks {
   onBackend?: (backend: 'webgpu' | 'webgl2', gpuRaycast: string) => void;
+  onSelectComponent?: (componentId: string | null) => void;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -51,6 +53,10 @@ export class SimRenderer {
   private robot: RobotAssembly | null = null;
   private manifest: DigitalTwinManifest;
   private arena: ArenaSpec;
+  private cadPreviews: CadPreviewItem[] = [];
+  private selectedComponentId: string | null = null;
+  private componentHelper: THREE.BoxHelper | null = null;
+  private pointerDownPos: { x: number; y: number } | null = null;
   private colliders: Collider[] = [];
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -75,6 +81,16 @@ export class SimRenderer {
   private collisionRing: THREE.Mesh;
   private goalRing: THREE.Mesh;
   private selectedHelper: THREE.BoxHelper | null = null;
+  private hemiLight: THREE.HemisphereLight | null = null;
+  private sunLight: THREE.DirectionalLight | null = null;
+  private rimLight: THREE.DirectionalLight | null = null;
+  private waterMesh: THREE.Mesh;
+  private windArrow: THREE.ArrowHelper;
+  private windParticles: THREE.LineSegments;
+  private windSeeds: Float32Array;
+  private rainParticles: THREE.LineSegments;
+  private rainSeeds: Float32Array;
+  private fxTime = 0;
 
   // interactions
   private drag: {
@@ -89,12 +105,20 @@ export class SimRenderer {
   private tmpV = new THREE.Vector3();
   private tmpV2 = new THREE.Vector3();
 
-  constructor(mount: HTMLElement, engine: SimEngineClient, manifest: DigitalTwinManifest, arena: ArenaSpec, cb: SimRendererCallbacks = {}) {
+  constructor(
+    mount: HTMLElement,
+    engine: SimEngineClient,
+    manifest: DigitalTwinManifest,
+    arena: ArenaSpec,
+    cb: SimRendererCallbacks = {},
+    cadPreviews: CadPreviewItem[] = [],
+  ) {
     this.mount = mount;
     this.engine = engine;
     this.manifest = manifest;
     this.arena = arena;
     this.cb = cb;
+    this.cadPreviews = cadPreviews;
     this.scene.background = new THREE.Color(0xf1f1ee);
     this.scene.fog = new THREE.Fog(0xf1f1ee, 7, 16);
     this.arenaGroup.name = 'arena';
@@ -120,6 +144,7 @@ export class SimRenderer {
     gpuGeo.setDrawRange(0, 0);
     this.gpuScanLines = new THREE.LineSegments(gpuGeo, new THREE.LineBasicMaterial({ color: 0x2a9df4, transparent: true, opacity: 0.55 }));
     this.gpuScanLines.frustumCulled = false;
+    this.gpuScanLines.visible = false;
     this.scene.add(this.gpuScanLines);
 
     this.velArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 0.1, 0x00a86b, 0.045, 0.028);
@@ -145,6 +170,62 @@ export class SimRenderer {
     );
     this.goalRing.rotation.x = -Math.PI / 2;
     this.scene.add(this.goalRing);
+
+    // Environment effects: translucent water volume, wind vector + airflow streaks, rain streaks
+    this.waterMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 12, 1, 1),
+      new THREE.MeshStandardMaterial({
+        color: 0x2d8fd5,
+        transparent: true,
+        opacity: 0.44,
+        roughness: 0.14,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    this.waterMesh.rotation.x = -Math.PI / 2;
+    this.waterMesh.visible = false;
+    this.waterMesh.renderOrder = 2;
+    this.scene.add(this.waterMesh);
+
+    this.windArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0.25, 0), 0.35, 0x0ea5e9, 0.06, 0.035);
+    this.windArrow.visible = false;
+    this.scene.add(this.windArrow);
+
+    const windCount = 60;
+    this.windSeeds = new Float32Array(windCount * 3);
+    for (let i = 0; i < windCount; i++) {
+      this.windSeeds[i * 3 + 0] = (Math.random() - 0.5) * 4;
+      this.windSeeds[i * 3 + 1] = 0.08 + Math.random() * 1.4;
+      this.windSeeds[i * 3 + 2] = (Math.random() - 0.5) * 4;
+    }
+    const windGeo = new THREE.BufferGeometry();
+    windGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(windCount * 2 * 3), 3));
+    this.windParticles = new THREE.LineSegments(
+      windGeo,
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 }),
+    );
+    this.windParticles.visible = false;
+    this.windParticles.frustumCulled = false;
+    this.scene.add(this.windParticles);
+
+    const rainCount = 120;
+    this.rainSeeds = new Float32Array(rainCount * 3);
+    for (let i = 0; i < rainCount; i++) {
+      this.rainSeeds[i * 3 + 0] = (Math.random() - 0.5) * 4.5;
+      this.rainSeeds[i * 3 + 1] = Math.random() * 2.4;
+      this.rainSeeds[i * 3 + 2] = (Math.random() - 0.5) * 4.5;
+    }
+    const rainGeo = new THREE.BufferGeometry();
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rainCount * 2 * 3), 3));
+    this.rainParticles = new THREE.LineSegments(
+      rainGeo,
+      new THREE.LineBasicMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.6 }),
+    );
+    this.rainParticles.visible = false;
+    this.rainParticles.frustumCulled = false;
+    this.scene.add(this.rainParticles);
   }
 
   async init(): Promise<void> {
@@ -180,11 +261,18 @@ export class SimRenderer {
 
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.camera.position.set(0.55, 0.58, 0.95);
-    this.camera.lookAt(0.3, 0.03, 0);
+    const isStatic = !this.manifest.robot.mobile;
+    if (isStatic) {
+      this.camera.position.set(0.36, 0.34, 0.52);
+      this.camera.lookAt(0, 0.14, 0);
+    } else {
+      this.camera.position.set(0.55, 0.58, 0.95);
+      this.camera.lookAt(0.3, 0.03, 0);
+    }
 
     // Lights
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0xc9c9c0, 1.15));
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xc9c9c0, 1.15);
+    this.scene.add(this.hemiLight);
     const sun = new THREE.DirectionalLight(0xffffff, 2.4);
     sun.position.set(2.6, 4.2, 2.2);
     sun.castShadow = true;
@@ -198,13 +286,15 @@ export class SimRenderer {
     sun.shadow.bias = -0.0006;
     this.scene.add(sun);
     this.scene.add(sun.target);
+    this.sunLight = sun;
     const rim = new THREE.DirectionalLight(0xffe2cc, 0.55);
     rim.position.set(-2.5, 1.8, -2.2);
     this.scene.add(rim);
+    this.rimLight = rim;
 
     // Controls
     this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.target.set(0.3, 0.03, 0);
+    this.controls.target.set(isStatic ? 0 : 0.3, isStatic ? 0.14 : 0.03, 0);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.09;
     this.controls.maxPolarAngle = Math.PI * 0.49;
@@ -249,6 +339,36 @@ export class SimRenderer {
 
   getBackend(): 'webgpu' | 'webgl2' {
     return this.backend;
+  }
+
+  /**
+   * Render the current frame synchronously and return the canvas so callers can
+   * read pixels for screenshot capture (WebGPU/WebGL buffers may otherwise be
+   * presented/cleared before a later toDataURL/drawImage call).
+   */
+  captureCanvas(angle?: 'current' | 'iso' | 'top' | 'front' | 'side'): HTMLCanvasElement | null {
+    if (!this.renderer) return null;
+    const prevPos = this.camera.position.clone();
+    const prevQuat = this.camera.quaternion.clone();
+    const target = this.engine.latestFrame ? toThree(this.engine.latestFrame.pose.rootPos) : new THREE.Vector3(0, 0.05, 0);
+    if (angle && angle !== 'current') {
+      if (angle === 'top') this.camera.position.set(target.x, target.y + 1.6, target.z + 0.001);
+      else if (angle === 'front') this.camera.position.set(target.x + 1.1, target.y + 0.25, target.z);
+      else if (angle === 'side') this.camera.position.set(target.x, target.y + 0.25, target.z + 1.1);
+      else this.camera.position.set(target.x + 0.72, target.y + 0.56, target.z + 0.85);
+      this.camera.lookAt(target);
+    }
+    try {
+      this.renderer.render(this.scene, this.camera);
+    } catch {
+      /* fall through — the rAF loop keeps a fresh frame on screen */
+    } finally {
+      if (angle && angle !== 'current') {
+        this.camera.position.copy(prevPos);
+        this.camera.quaternion.copy(prevQuat);
+      }
+    }
+    return (this.renderer.domElement as HTMLCanvasElement) ?? null;
   }
 
   setCameraMode(mode: CameraMode): void {
@@ -322,6 +442,10 @@ export class SimRenderer {
     this.buildArena();
   }
 
+  private hasRangeSensor(): boolean {
+    return this.manifest.sensors.some((s) => s.type === 'ultrasonic' || (s.type as string) === 'lidar' || (s.type as string) === 'tof');
+  }
+
   // ── Robot ──────────────────────────────────────────────────────────────────
 
   private buildRobot(): void {
@@ -329,7 +453,7 @@ export class SimRenderer {
       this.scene.remove(this.robot.group);
       this.robot.dispose();
     }
-    this.robot = new RobotAssembly(this.manifest);
+    this.robot = new RobotAssembly(this.manifest, this.cadPreviews);
     this.scene.add(this.robot.group);
     // fault markers per motor
     for (const m of this.faultMarkers.values()) {
@@ -359,8 +483,27 @@ export class SimRenderer {
   updateManifest(manifest: DigitalTwinManifest): void {
     this.manifest = manifest;
     if (!this.renderer) return;
+    if (!this.hasRangeSensor()) {
+      this.gpuScanLines.visible = false;
+      this.gpuScanLines.geometry.setDrawRange(0, 0);
+    }
     this.buildRobot();
     this.refreshSelectionHelper();
+    this.refreshComponentHelper();
+  }
+
+  setCadPreviews(cadPreviews: CadPreviewItem[]): void {
+    this.cadPreviews = cadPreviews;
+    this.robot?.setCadPreviews(cadPreviews);
+  }
+
+  setSelectedComponent(id: string | null): void {
+    this.selectedComponentId = id;
+    this.refreshComponentHelper();
+  }
+
+  getComponentIds(): string[] {
+    return this.robot?.getComponentIds() ?? [];
   }
 
   // ── Selection helper ───────────────────────────────────────────────────────
@@ -381,6 +524,22 @@ export class SimRenderer {
     this.selectedHelper = helper;
   }
 
+  private refreshComponentHelper(): void {
+    if (this.componentHelper) {
+      this.scene.remove(this.componentHelper);
+      this.componentHelper.geometry.dispose();
+      (this.componentHelper.material as THREE.Material).dispose();
+      this.componentHelper = null;
+    }
+    const id = this.selectedComponentId;
+    if (!id || !this.robot) return;
+    const obj = this.robot.getComponentObject(id);
+    if (!obj) return;
+    const helper = new THREE.BoxHelper(obj, 0x06b6d4);
+    this.scene.add(helper);
+    this.componentHelper = helper;
+  }
+
   // ── Frame update ───────────────────────────────────────────────────────────
 
   private tick(): void {
@@ -395,9 +554,118 @@ export class SimRenderer {
       this.updateCamera(frame, dt);
       this.updateOverlays(frame, now);
     }
+    this.updateEnvironmentEffects(dt, frame);
     this.goalRing.position.set(this.engine.goal.x, 0.004, -this.engine.goal.y);
     if (this.selectedHelper) this.selectedHelper.update();
+    if (this.componentHelper) this.componentHelper.update();
     this.renderer.render(this.scene, this.camera);
+  }
+
+  private updateEnvironmentEffects(dt: number, frame: SimFrame | null): void {
+    this.fxTime += dt;
+    const env = this.arena.environment;
+    // 1. Light (0 = night, 0.45 = dusk, 0.85+ = daylight)
+    const light = env?.light ?? 0.85;
+    if (this.sunLight && this.hemiLight && this.rimLight) {
+      this.sunLight.intensity = 0.08 + light * 2.6;
+      this.hemiLight.intensity = 0.12 + light * 1.1;
+      this.rimLight.intensity = 0.08 + light * 0.5;
+      // Warm dusk tint around light=0.3..0.55, cool moonlight below 0.25
+      if (light < 0.25) {
+        this.sunLight.color.setHex(0x7c93c3);
+        const sky = new THREE.Color(0x0f172a).lerp(new THREE.Color(0x273549), light / 0.25);
+        this.scene.background = sky;
+        if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(sky);
+      } else if (light < 0.6) {
+        const t = (light - 0.25) / 0.35;
+        this.sunLight.color.setHex(0xffc999).lerp(new THREE.Color(0xffffff), t);
+        const sky = new THREE.Color(0x273549).lerp(new THREE.Color(0xdfe2dd), t);
+        this.scene.background = sky;
+        if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(sky);
+      } else {
+        this.sunLight.color.setHex(0xffffff);
+        const t = (light - 0.6) / 0.4;
+        const sky = new THREE.Color(0xdfe2dd).lerp(new THREE.Color(0xf6f6f2), t);
+        this.scene.background = sky;
+        if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(sky);
+      }
+    }
+
+    // 2. Water plane + gentle ripple wobble
+    const water = env?.water;
+    const waterOn = !!water?.enabled && (water.levelM ?? 0) > 0.001;
+    this.waterMesh.visible = waterOn;
+    if (waterOn && water) {
+      this.waterMesh.position.y = water.levelM + Math.sin(this.fxTime * 2.1) * 0.0025;
+      (this.waterMesh.material as THREE.MeshStandardMaterial).opacity = 0.32 + Math.min(0.28, water.levelM * 0.6);
+    }
+
+    // 3. Rain streaks
+    const rain = water?.rain ?? 0;
+    this.rainParticles.visible = rain > 0.02;
+    if (rain > 0.02) {
+      const attr = this.rainParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const count = Math.floor((this.rainSeeds.length / 3) * Math.min(1, rain));
+      const windSpeed = env?.wind?.speedMps ?? 0;
+      const windRad = ((env?.wind?.dirDeg ?? 0) * Math.PI) / 180;
+      const dx = Math.cos(windRad) * windSpeed * 0.012;
+      const dz = -Math.sin(windRad) * windSpeed * 0.012;
+      for (let i = 0; i < count; i++) {
+        let x = this.rainSeeds[i * 3 + 0] + Math.cos(windRad) * windSpeed * dt * 0.15;
+        let y = this.rainSeeds[i * 3 + 1] - (2.8 + rain * 2.0) * dt;
+        let z = this.rainSeeds[i * 3 + 2] - Math.sin(windRad) * windSpeed * dt * 0.15;
+        if (y < 0) y += 2.4;
+        if (x > 2.25) x -= 4.5;
+        if (x < -2.25) x += 4.5;
+        if (z > 2.25) z -= 4.5;
+        if (z < -2.25) z += 4.5;
+        this.rainSeeds[i * 3 + 0] = x;
+        this.rainSeeds[i * 3 + 1] = y;
+        this.rainSeeds[i * 3 + 2] = z;
+        attr.setXYZ(i * 2, x, y, z);
+        attr.setXYZ(i * 2 + 1, x - dx, y + 0.08 + rain * 0.06, z - dz);
+      }
+      attr.needsUpdate = true;
+      this.rainParticles.geometry.setDrawRange(0, count * 2);
+      (this.rainParticles.material as THREE.LineBasicMaterial).opacity = 0.25 + rain * 0.55;
+    }
+
+    // 4. Wind arrow + drifting airflow streaks
+    const wind = env?.wind;
+    const wSpeed = wind?.speedMps ?? 0;
+    const windOn = wSpeed > 0.1;
+    this.windArrow.visible = windOn;
+    this.windParticles.visible = windOn;
+    if (windOn && wind) {
+      const dirRad = (wind.dirDeg * Math.PI) / 180;
+      const gust = 1 + wind.gustiness * (0.55 * Math.sin(this.fxTime * 2.1) + 0.35 * Math.sin(this.fxTime * 5.7 + 1.3));
+      const wx = Math.cos(dirRad);
+      const wz = -Math.sin(dirRad);
+      const root = frame ? toThree(frame.pose.rootPos) : new THREE.Vector3(0, 0.1, 0);
+      this.windArrow.position.set(root.x, root.y + 0.24, root.z);
+      this.windArrow.setDirection(new THREE.Vector3(wx, 0, wz));
+      this.windArrow.setLength(Math.min(0.85, 0.18 + wSpeed * gust * 0.04), 0.06, 0.036);
+
+      const attr = this.windParticles.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const count = this.windSeeds.length / 3;
+      const streakLen = Math.min(0.45, 0.08 + wSpeed * gust * 0.025);
+      for (let i = 0; i < count; i++) {
+        let x = this.windSeeds[i * 3 + 0] + wx * wSpeed * gust * dt * 0.35;
+        const y = this.windSeeds[i * 3 + 1];
+        let z = this.windSeeds[i * 3 + 2] + wz * wSpeed * gust * dt * 0.35;
+        if (x > 2) x -= 4;
+        if (x < -2) x += 4;
+        if (z > 2) z -= 4;
+        if (z < -2) z += 4;
+        this.windSeeds[i * 3 + 0] = x;
+        this.windSeeds[i * 3 + 2] = z;
+        attr.setXYZ(i * 2, x, y, z);
+        attr.setXYZ(i * 2 + 1, x - wx * streakLen, y, z - wz * streakLen);
+      }
+      attr.needsUpdate = true;
+      this.windParticles.geometry.setDrawRange(0, count * 2);
+      (this.windParticles.material as THREE.LineBasicMaterial).opacity = Math.min(0.85, 0.22 + wSpeed * 0.05);
+    }
   }
 
   private updateCamera(frame: SimFrame, dt: number): void {
@@ -527,14 +795,18 @@ export class SimRenderer {
       this.collisionRing.scale.setScalar(pulse);
     }
 
-    // GPU compute scan fan (WebGPU only)
-    if (this.gpuRaycast?.available && now - this.lastGpuScan > 220) {
+    // GPU compute scan fan (WebGPU only, and ONLY when a real range sensor is present)
+    if (!this.hasRangeSensor()) {
+      this.gpuScanLines.visible = false;
+      this.gpuScanLines.geometry.setDrawRange(0, 0);
+    } else if (this.gpuRaycast?.available && now - this.lastGpuScan > 220) {
       this.lastGpuScan = now;
+      this.gpuScanLines.visible = true;
       const yaw = Math.atan2(2 * (frame.pose.rootQuat[0] * frame.pose.rootQuat[3] + frame.pose.rootQuat[1] * frame.pose.rootQuat[2]), 1 - 2 * (frame.pose.rootQuat[2] ** 2 + frame.pose.rootQuat[3] ** 2));
       const origin: PhysVec3 = [frame.pose.rootPos[0], frame.pose.rootPos[1], 0.12];
       const rays = GpuRaycastBatch.fanRays(origin, yaw, 48, 2.5, Math.PI * 0.9);
       void this.gpuRaycast.run(rays).then((hits) => {
-        if (!hits || this.disposed) return;
+        if (!hits || this.disposed || !this.hasRangeSensor()) return;
         const arr = this.gpuScanLines.geometry.getAttribute('position') as THREE.BufferAttribute;
         const o3 = toThree(origin);
         for (let i = 0; i < hits.length && i < 128; i++) {
@@ -574,6 +846,26 @@ export class SimRenderer {
     return null;
   }
 
+  pickComponent(clientX?: number, clientY?: number): string | null {
+    if (!this.robot || !this.renderer) return null;
+    if (clientX !== undefined && clientY !== undefined) {
+      const rect = (this.renderer.domElement as HTMLCanvasElement).getBoundingClientRect();
+      this.pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+    }
+    const hits = this.raycaster.intersectObjects(this.robot.getPickableObjects(), true);
+    for (const h of hits) {
+      let cur: THREE.Object3D | null = h.object;
+      while (cur) {
+        const cid = cur.userData?.componentId;
+        if (typeof cid === 'string' && cid.length > 0) return cid;
+        cur = cur.parent;
+      }
+    }
+    return null;
+  }
+
   private pickRobot(): boolean {
     if (!this.robot) return false;
     const hits = this.raycaster.intersectObject(this.robot.group, true);
@@ -582,12 +874,14 @@ export class SimRenderer {
 
   private onPointerDown = (e: PointerEvent): void => {
     if (e.button !== 0) return;
+    this.pointerDownPos = { x: e.clientX, y: e.clientY };
     this.setPointer(e);
     const tool = arenaUi.state.tool;
     if (tool === 'select') {
       const ent = this.pickEntity();
       if (ent) {
         arenaUi.select(ent.id);
+        this.cb.onSelectComponent?.(null);
         const g = this.groundPoint();
         if (g) {
           const o = this.arena.obstacles.find((it) => it.id === ent.id);
@@ -682,7 +976,18 @@ export class SimRenderer {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
-    if (!this.drag) return;
+    const downPos = this.pointerDownPos;
+    this.pointerDownPos = null;
+    if (!this.drag) {
+      if (e.button === 0 && downPos && arenaUi.state.tool === 'select') {
+        const movePx = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+        if (movePx < 6) {
+          const cid = this.pickComponent(e.clientX, e.clientY);
+          this.cb.onSelectComponent?.(cid);
+        }
+      }
+      return;
+    }
     const drag = this.drag;
     this.drag = null;
     try {
@@ -745,6 +1050,8 @@ export class SimRenderer {
     }
     this.controls?.dispose();
     this.robot?.dispose();
+    this.componentHelper = null;
+    this.selectedHelper = null;
     disposeObject(this.arenaGroup);
     disposeObject(this.scene);
     try {

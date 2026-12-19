@@ -59,7 +59,7 @@ export class LCD1602Device {
 
   text(): string[] {
     const rows: string[] = [];
-    const offsets = [0x00, 0x40];
+    const offsets = [0x00, 0x40, 0x14, 0x54];
     for (let r = 0; r < this.rows; r++) {
       let line = '';
       for (let c = 0; c < this.cols; c++) {

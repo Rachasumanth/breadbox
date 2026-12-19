@@ -22,6 +22,18 @@ import type { ProjectDoc, PartLookup } from '@breadbox/schema';
 import { hexToProgram } from './hex.js';
 import { SSD1306Device } from './devices/ssd1306.js';
 import { LCD1602Device } from './devices/lcd1602.js';
+import { MPU6050Device } from './devices/mpu6050.js';
+import { BH1750Device } from './devices/bh1750.js';
+import { BMP280Device } from './devices/bmp280.js';
+import { VL53L0XDevice } from './devices/vl53l0x.js';
+import { DHTDevice } from './devices/dht.js';
+
+export type SimFaultType = 'open' | 'short_gnd' | 'stuck' | 'rail_sag' | 'stall';
+
+export interface SimFault {
+  type: SimFaultType;
+  value?: number;
+}
 
 const F_CPU = 16_000_000;
 const DUTY_WINDOW_CYCLES = Math.round(F_CPU * 0.02); // 20 ms
@@ -60,6 +72,12 @@ interface DeviceBinding {
   distanceCm?: number;
   oled?: SSD1306Device;
   lcd?: LCD1602Device;
+  mpu6050?: MPU6050Device;
+  bh1750?: BH1750Device;
+  bmp280?: BMP280Device;
+  vl53l0x?: VL53L0XDevice;
+  dht?: DHTDevice;
+  isRgbLed?: boolean;
   motor?: { driverId: string; in1?: string; in2?: string; en?: string };
   relayIn?: string;
   analogVolts?: number;
@@ -70,6 +88,7 @@ export interface SimState {
   timeMs: number;
   pins: Record<string, number>;
   leds: Record<string, number>;
+  rgbLeds: Record<string, { r: number; g: number; b: number }>;
   buzzers: Record<string, { on: boolean; freqHz: number }>;
   servos: Record<string, number>;
   motors: Record<string, { speed: number; duty: number; direction: number }>;
@@ -84,6 +103,8 @@ export interface SimState {
   sensors: Record<string, { value: number; unit?: string; label?: string }>;
   /** Per-component activity derived from connected board pin levels — drives generic 3D actuators/sensors. */
   activity: Record<string, { signal: number; powered: boolean }>;
+  /** Active injected faults keyed by component id (or "rail" for global rail sag). */
+  faults?: Record<string, SimFault>;
   serial: string;
   power?: DynamicPowerState;
 }
@@ -169,7 +190,7 @@ class I2CBus implements TWIEventHandler {
 
 const DRIVER_CHANNEL_MAP: Record<
   string,
-  Record<'A' | 'B', { in1: string; in2: string; en: string; outs: string[] }>
+  Partial<Record<'A' | 'B', { in1: string; in2: string; en?: string; outs: string[] }>>
 > = {
   l298n: {
     A: { in1: 'IN1', in2: 'IN2', en: 'ENA', outs: ['OUT1', 'OUT2'] },
@@ -178,6 +199,13 @@ const DRIVER_CHANNEL_MAP: Record<
   tb6612: {
     A: { in1: 'AIN1', in2: 'AIN2', en: 'PWMA', outs: ['AO1', 'AO2'] },
     B: { in1: 'BIN1', in2: 'BIN2', en: 'PWMB', outs: ['BO1', 'BO2'] },
+  },
+  drv8833: {
+    A: { in1: 'AIN1', in2: 'AIN2', outs: ['AOUT1', 'AOUT2'] },
+    B: { in1: 'BIN1', in2: 'BIN2', outs: ['BOUT1', 'BOUT2'] },
+  },
+  l9110s: {
+    A: { in1: 'IA', in2: 'IB', outs: ['OA', 'OB'] },
   },
 };
 
@@ -194,7 +222,9 @@ export class AvrSimulator {
   private readonly transitions = new Map<string, Array<{ cycle: number; value: number }>>();
   private readonly pinValues = new Map<string, number>();
   private readonly riseCycle = new Map<string, number>();
+  private readonly toneFreqHz = new Map<string, number>();
   private readonly servoPulseUs = new Map<string, number>();
+  private readonly faults = new Map<string, SimFault>();
   private readonly pending: Array<{ atCycle: number; fn: () => void }> = [];
   private serialBuffer = '';
   private powerModel?: PowerModel;
@@ -303,9 +333,44 @@ export class AvrSimulator {
           binding.boardPins.echo = this.boardPinForComponentPin(componentId, 'ECHO');
           binding.distanceCm = 100;
           break;
-        case 'analog_sensor':
-          binding.boardPins.signal = this.boardPinForComponentPin(componentId, 'OUT') ?? this.boardPinForComponentPin(componentId, 'AO');
+        case 'analog_sensor': {
+          const sensorName = String(params.sensor ?? '').toLowerCase();
+          binding.boardPins.signal =
+            this.boardPinForComponentPin(componentId, 'OUT') ??
+            this.boardPinForComponentPin(componentId, 'AO') ??
+            this.boardPinForComponentPin(componentId, 'S');
+          if (sensorName === 'mpu6050') {
+            const dev = new MPU6050Device();
+            binding.mpu6050 = dev;
+            const addr = typeof params.address === 'number' ? params.address : 0x68;
+            this.i2cDevices.set(addr, dev);
+          } else if (sensorName === 'bh1750') {
+            const dev = new BH1750Device();
+            binding.bh1750 = dev;
+            const addr = typeof params.address === 'number' ? params.address : 0x23;
+            this.i2cDevices.set(addr, dev);
+          } else if (sensorName === 'bmp280' || sensorName === 'bme280') {
+            const dev = new BMP280Device(sensorName === 'bme280' ? 'bme280' : 'bmp280');
+            binding.bmp280 = dev;
+            const addr = typeof params.address === 'number' ? params.address : 0x76;
+            this.i2cDevices.set(addr, dev);
+          } else if (sensorName === 'vl53l0x') {
+            const dev = new VL53L0XDevice();
+            binding.vl53l0x = dev;
+            const addr = typeof params.address === 'number' ? params.address : 0x29;
+            this.i2cDevices.set(addr, dev);
+          }
           break;
+        }
+        case 'display_generic': {
+          if (params.displayType === 'rgb') {
+            binding.isRgbLed = true;
+            binding.boardPins.r = this.boardPinForComponentPin(componentId, 'R');
+            binding.boardPins.g = this.boardPinForComponentPin(componentId, 'G');
+            binding.boardPins.b = this.boardPinForComponentPin(componentId, 'B');
+          }
+          break;
+        }
         case 'oled_ssd1306': {
           const oled = new SSD1306Device();
           binding.oled = oled;
@@ -332,14 +397,18 @@ export class AvrSimulator {
             const driverType = driverPart?.behavioral?.kind === 'motor_driver' ? String(driverPart.behavioral.params.type ?? '') : '';
             const channels = DRIVER_CHANNEL_MAP[driverType];
             if (channels) {
-              const channel = channels.A.outs.includes(driverPin.pin.id) ? 'A' : channels.B.outs.includes(driverPin.pin.id) ? 'B' : undefined;
-              if (channel) {
-                const ch = channels[channel];
+              const channel = channels.A?.outs.includes(driverPin.pin.id)
+                ? 'A'
+                : channels.B?.outs.includes(driverPin.pin.id)
+                  ? 'B'
+                  : undefined;
+              const ch = channel ? channels[channel] : undefined;
+              if (ch) {
                 binding.motor = {
                   driverId: driverPin.componentId,
                   in1: this.boardPinForComponentPin(driverPin.componentId, ch.in1),
                   in2: this.boardPinForComponentPin(driverPin.componentId, ch.in2),
-                  en: this.boardPinForComponentPin(driverPin.componentId, ch.en),
+                  ...(ch.en ? { en: this.boardPinForComponentPin(driverPin.componentId, ch.en) } : {}),
                 };
               }
             }
@@ -361,9 +430,11 @@ export class AvrSimulator {
           binding.boardPins.signal = this.boardPinForComponentPin(componentId, 'DIN') ?? this.boardPinForComponentPin(componentId, 'IN');
           break;
         case 'dht11':
-        case 'dht22':
+        case 'dht22': {
           binding.boardPins.signal = this.boardPinForComponentPin(componentId, 'DATA');
+          binding.dht = new DHTDevice(kind);
           break;
+        }
         default:
           break;
       }
@@ -395,8 +466,14 @@ export class AvrSimulator {
     while (list.length > 2 && list[0].cycle < cutoff) list.shift();
     this.pinValues.set(pinId, value);
 
-    // Servo pulse measurement
+    // Servo pulse measurement & tone() frequency tracking
     if (value === 1) {
+      const prevRise = this.riseCycle.get(pinId);
+      if (prevRise !== undefined && cycle > prevRise) {
+        const periodCycles = cycle - prevRise;
+        const hz = F_CPU / periodCycles;
+        if (hz >= 20 && hz <= 20000) this.toneFreqHz.set(pinId, Math.round(hz));
+      }
       this.riseCycle.set(pinId, cycle);
     } else if (prev === 1) {
       const rise = this.riseCycle.get(pinId);
@@ -404,6 +481,20 @@ export class AvrSimulator {
         const pulseUs = (cycle - rise) / (F_CPU / 1_000_000);
         this.servoPulseUs.set(pinId, pulseUs);
       }
+    }
+
+    // DHT11/DHT22 single-wire start pulse detection
+    const cyclesPerUs = F_CPU / 1_000_000;
+    for (const b of this.bindings.values()) {
+      if (!b.dht || b.boardPins.signal !== pinId) continue;
+      if (this.faults.get(b.componentId)?.type === 'open' || this.faults.get(b.componentId)?.type === 'short_gnd') continue;
+      b.dht.onHostPinChange(
+        value,
+        cycle,
+        cyclesPerUs,
+        (at, fn) => this.schedule(at, fn),
+        (v) => this.driveBoardInput(pinId, v),
+      );
     }
 
     // HC-SR04 trigger → schedule echo pulse
@@ -574,11 +665,18 @@ export class AvrSimulator {
       batteryA = pm.baseLoadsA / 0.85 + motorA;
     }
     const batteryV = Math.max(0, pm.vocV - batteryA * pm.rintOhm);
-    const railTarget = pm.usbImplicit
+    let railTarget = pm.usbImplicit
       ? Math.min(pm.mainRailV, Math.max(0, batteryV))
       : pm.vinFed
         ? Math.min(pm.mainRailV, Math.max(0, batteryV - pm.dropoutV))
         : Math.min(pm.mainRailV, Math.max(0, batteryV));
+    // Apply any injected rail_sag fault
+    for (const f of this.faults.values()) {
+      if (f.type === 'rail_sag') {
+        const sagV = typeof f.value === 'number' && Number.isFinite(f.value) ? f.value : Math.max(0, pm.brownoutV - 0.3);
+        railTarget = Math.min(railTarget, sagV);
+      }
+    }
     if (pm.capFarads > 0) {
       const tauMs = Math.max(0.01, pm.rintOhm * pm.capFarads * 1000);
       const alpha = 1 - Math.exp(-dtMs / tauMs);
@@ -607,7 +705,200 @@ export class AvrSimulator {
       this.transitions.clear();
       this.servoPulseUs.clear();
       this.riseCycle.clear();
+      this.toneFreqHz.clear();
     }
+  }
+
+  /** Inject or clear a hardware fault on a component (or "rail" for rail_sag). */
+  setFault(componentId: string, fault: SimFault | null): boolean {
+    if (!fault) {
+      this.faults.delete(componentId);
+      if (this.powerModel) {
+        const m = this.powerModel.motors.find((x) => x.componentId === componentId);
+        if (m) m.stalled = false;
+      }
+      return true;
+    }
+    this.faults.set(componentId, { ...fault });
+    const b = this.bindings.get(componentId);
+    if (fault.type === 'stall') {
+      this.setMotorStall(componentId, true);
+    } else if (fault.type === 'short_gnd' && b) {
+      for (const pin of Object.values(b.boardPins)) {
+        if (!pin) continue;
+        this.setBoardAnalog(pin, 0);
+      }
+      if (b.analogVolts !== undefined) b.analogVolts = 0;
+      if (b.digitalValue !== undefined) b.digitalValue = 0;
+    }
+    return true;
+  }
+
+  /** Active injected faults keyed by component id. */
+  getFaults(): Record<string, SimFault> {
+    const out: Record<string, SimFault> = {};
+    for (const [k, v] of this.faults) out[k] = { ...v };
+    return out;
+  }
+
+  /** Feed live IMU readings (m/s², rad/s, optional °C) to all attached MPU6050 devices. */
+  setImuSample(ax: number, ay: number, az: number, gx: number, gy: number, gz: number, tempC?: number): number {
+    let count = 0;
+    for (const b of this.bindings.values()) {
+      if (!b.mpu6050) continue;
+      const ft = this.faults.get(b.componentId)?.type;
+      if (ft === 'stuck') continue;
+      if (ft === 'open' || ft === 'short_gnd') {
+        b.mpu6050.setSample(0, 0, 0, 0, 0, 0, 0);
+      } else {
+        b.mpu6050.setSample(ax, ay, az, gx, gy, gz, tempC);
+      }
+      count++;
+    }
+    return count;
+  }
+
+  /** Set DHT11/DHT22 temperature (°C) and humidity (%RH) directly. */
+  setDhtSample(componentId: string, tempC: number, humidityPct: number): boolean {
+    const b = this.bindings.get(componentId);
+    if (!b?.dht) return false;
+    const ft = this.faults.get(componentId)?.type;
+    if (ft === 'stuck') return true;
+    if (ft === 'open' || ft === 'short_gnd') {
+      b.dht.setSample(0, 0);
+      return true;
+    }
+    b.dht.setSample(tempC, humidityPct);
+    return true;
+  }
+
+  /**
+   * Set a physical sensor value by componentId OR global env key:
+   * 'light' (0..1 -> 0..65535 lux), 'lux', 'temperatureC', 'humidity',
+   * 'pressureHpa', 'rain' (0..1), 'waterLevel' (0..1), 'distanceM'.
+   */
+  setSensorPhysical(keyOrComponentId: string, value: number): boolean {
+    if (!Number.isFinite(value)) return false;
+    const direct = this.bindings.get(keyOrComponentId);
+    if (direct) {
+      const ft = this.faults.get(keyOrComponentId)?.type;
+      if (ft === 'stuck') return true;
+      if (ft === 'open' || ft === 'short_gnd') return true;
+      if (direct.bh1750) {
+        direct.bh1750.setLux(value);
+        return true;
+      }
+      if (direct.vl53l0x) {
+        direct.vl53l0x.setDistanceM(value);
+        return true;
+      }
+      if (direct.bmp280) {
+        direct.bmp280.setTemperatureC(value);
+        return true;
+      }
+      if (direct.dht) {
+        direct.dht.setTemperatureC(value);
+        return true;
+      }
+      if (direct.kind === 'hc_sr04') {
+        direct.distanceCm = Math.max(2, Math.min(400, value * 100));
+        return true;
+      }
+      return this.setEnvironmentValue(keyOrComponentId, value);
+    }
+
+    let matched = false;
+    const key = keyOrComponentId;
+    for (const [cid, b] of this.bindings) {
+      const ft = this.faults.get(cid)?.type;
+      const sensorName = String(b.params?.sensor ?? '').toLowerCase();
+      if (key === 'light' || key === 'lux') {
+        const lux = key === 'light' ? Math.max(0, Math.min(1, value)) * 65535 : Math.max(0, Math.min(65535, value));
+        const norm = key === 'light' ? Math.max(0, Math.min(1, value)) : Math.max(0, Math.min(1, lux / 1000));
+        if (b.bh1750) {
+          if (ft !== 'stuck') b.bh1750.setLux(ft === 'open' || ft === 'short_gnd' ? 0 : lux);
+          matched = true;
+        } else if (/light|ldr|photo|lux|solar|uv/.test(sensorName)) {
+          this.setEnvironmentValue(cid, norm);
+          matched = true;
+        }
+      } else if (key === 'temperatureC') {
+        if (b.bmp280) {
+          if (ft !== 'stuck') b.bmp280.setTemperatureC(ft === 'open' || ft === 'short_gnd' ? 0 : value);
+          matched = true;
+        }
+        if (b.dht) {
+          if (ft !== 'stuck') b.dht.setTemperatureC(ft === 'open' || ft === 'short_gnd' ? 0 : value);
+          matched = true;
+        }
+        if (b.mpu6050) {
+          if (ft !== 'stuck') b.mpu6050.setTemperatureC(value);
+          matched = true;
+        }
+        if (sensorName === 'lm35') {
+          this.setEnvironmentValue(cid, Math.max(0, Math.min(1, value / 100)));
+          matched = true;
+        } else if (/temp|ds18|therm/.test(sensorName) && !b.bmp280 && !b.dht) {
+          this.setEnvironmentValue(cid, Math.max(0, Math.min(1, (value + 10) / 60)));
+          matched = true;
+        }
+      } else if (key === 'humidity') {
+        if (b.bmp280 && b.bmp280.variant === 'bme280') {
+          if (ft !== 'stuck') b.bmp280.setHumidity(ft === 'open' || ft === 'short_gnd' ? 0 : value);
+          matched = true;
+        }
+        if (b.dht) {
+          if (ft !== 'stuck') b.dht.setHumidity(ft === 'open' || ft === 'short_gnd' ? 0 : value);
+          matched = true;
+        }
+      } else if (key === 'pressureHpa') {
+        if (b.bmp280) {
+          if (ft !== 'stuck') b.bmp280.setPressureHpa(ft === 'open' || ft === 'short_gnd' ? 0 : value);
+          matched = true;
+        }
+      } else if (key === 'rain') {
+        if (/rain|flood|wet/.test(sensorName)) {
+          this.setEnvironmentValue(cid, Math.max(0, Math.min(1, value)));
+          matched = true;
+        }
+      } else if (key === 'waterLevel') {
+        if (/water|soil|moisture|flood|level|liquid/.test(sensorName)) {
+          this.setEnvironmentValue(cid, Math.max(0, Math.min(1, value)));
+          matched = true;
+        }
+      } else if (key === 'distanceM') {
+        if (b.vl53l0x) {
+          if (ft !== 'stuck') b.vl53l0x.setDistanceM(ft === 'open' || ft === 'short_gnd' ? 0 : value);
+          matched = true;
+        }
+        if (b.kind === 'hc_sr04') {
+          if (ft !== 'stuck') b.distanceCm = ft === 'open' || ft === 'short_gnd' ? 0 : Math.max(2, Math.min(400, value * 100));
+          matched = true;
+        }
+      }
+    }
+    return matched;
+  }
+
+  /** Per-channel PWM duties (0..1) for all RGB LED modules. */
+  getRgbLeds(): Record<string, { r: number; g: number; b: number }> {
+    const out: Record<string, { r: number; g: number; b: number }> = {};
+    for (const [cid, b] of this.bindings) {
+      if (!b.isRgbLed) continue;
+      const ft = this.faults.get(cid)?.type;
+      if (ft === 'open' || ft === 'short_gnd') {
+        out[cid] = { r: 0, g: 0, b: 0 };
+        continue;
+      }
+      const invert = b.params?.commonAnode === true;
+      const ch = (pinId?: string) => {
+        const d = this.dutyOf(pinId);
+        const v = invert ? 1 - d : d;
+        return Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000;
+      };
+      out[cid] = { r: ch(b.boardPins.r), g: ch(b.boardPins.g), b: ch(b.boardPins.b) };
+    }
+    return out;
   }
 
   /** Mark a motor/pump as mechanically stalled (wheel blocked) or released. */
@@ -650,9 +941,11 @@ export class AvrSimulator {
    * The connected board input pin is updated through the project's netlist.
    */
   setDigitalInput(componentId: string, pinId: string, value: number | boolean): boolean {
+    const ft = this.faults.get(componentId)?.type;
+    if (ft === 'stuck') return true;
     const boardPin = this.boardPinForComponentPin(componentId, pinId) ?? this.bindings.get(componentId)?.boardPins.signal;
     if (!boardPin) return false;
-    const v = value ? 1 : 0;
+    const v = ft === 'open' || ft === 'short_gnd' ? 0 : value ? 1 : 0;
     this.driveBoardInput(boardPin, v);
     this.pinValues.set(boardPin, v);
     const b = this.bindings.get(componentId);
@@ -672,13 +965,73 @@ export class AvrSimulator {
     return true;
   }
 
+  /**
+   * Apply a normalized physical-environment reading (0..1) to a generic IoT sensor.
+   * Soil moisture is normalized as moisture (0 = dry, 1 = wet) while the module's AO
+   * voltage is inverted (wetter soil → lower reading). Other analog sensors map 0..1
+   * linearly to 0..5 V; digital-output sensors switch at 0.5 (active-low sensors inverted).
+   */
+  setEnvironmentValue(componentId: string, normalized: number): boolean {
+    const binding = this.bindings.get(componentId);
+    if (!binding) return false;
+    const ft = this.faults.get(componentId)?.type;
+    if (ft === 'stuck') return true;
+    const n = ft === 'open' || ft === 'short_gnd' ? 0 : Math.max(0, Math.min(1, Number.isFinite(normalized) ? normalized : 0.5));
+    // Protocol sensors mapped from normalized 0..1
+    if (binding.bh1750) {
+      binding.bh1750.setLux(n * 65535);
+      return true;
+    }
+    if (binding.vl53l0x) {
+      binding.vl53l0x.setDistanceM(n * 2.0);
+      return true;
+    }
+    if (binding.bmp280) {
+      binding.bmp280.setTemperatureC(-10 + n * 60);
+      return true;
+    }
+    if (binding.dht) {
+      const tempC = binding.dht.variant === 'dht11' ? n * 50 : -20 + n * 80;
+      binding.dht.setTemperatureC(tempC);
+      return true;
+    }
+    if (binding.kind === 'hc_sr04') {
+      binding.distanceCm = Math.max(2, Math.min(400, 2 + n * 398));
+      return true;
+    }
+    const sensor = String(binding.params?.sensor ?? '');
+    let pinId: string | undefined;
+    let boardPin: string | undefined;
+    for (const cand of ['AO', 'OUT', 'S', 'DO', 'SIG', 'DATA', 'DQ']) {
+      const bp = this.boardPinForComponentPin(componentId, cand);
+      if (bp) {
+        pinId = cand;
+        boardPin = bp;
+        break;
+      }
+    }
+    if (!pinId || !boardPin) return false;
+    if (/^A[0-5]$/.test(boardPin)) {
+      if (ft === 'open' || ft === 'short_gnd') return this.setAnalogInput(componentId, pinId, 0);
+      const voltageNorm = sensor === 'soil_moisture' ? 1 - n : n;
+      return this.setAnalogInput(componentId, pinId, voltageNorm * 5);
+    }
+    if (ft === 'open' || ft === 'short_gnd') return this.setDigitalInput(componentId, pinId, 0);
+    let level = n >= 0.5;
+    if (sensor === 'ir_obstacle' || sensor === 'hall' || sensor === 'ir_line') level = !level;
+    return this.setDigitalInput(componentId, pinId, level);
+  }
+
   /** Drive an analog voltage (0..5 V) onto a component pin connected to an ADC channel. */
   setAnalogInput(componentId: string, pinId: string, volts: number): boolean {
+    const ft = this.faults.get(componentId)?.type;
+    if (ft === 'stuck') return true;
     const boardPin = this.boardPinForComponentPin(componentId, pinId) ?? this.bindings.get(componentId)?.boardPins.signal;
     if (!boardPin) return false;
+    const clamped = ft === 'open' || ft === 'short_gnd' ? 0 : Math.max(0, Math.min(5, volts));
     const b = this.bindings.get(componentId);
-    if (b) b.analogVolts = Math.max(0, Math.min(5, volts));
-    return this.setBoardAnalog(boardPin, volts);
+    if (b) b.analogVolts = clamped;
+    return this.setBoardAnalog(boardPin, clamped);
   }
 
   setBoardAnalog(boardPinId: string, volts: number): boolean {
@@ -706,6 +1059,7 @@ export class AvrSimulator {
     this.transitions.clear();
     this.servoPulseUs.clear();
     this.riseCycle.clear();
+    this.toneFreqHz.clear();
   }
 
   /** Last driven/read logic level of a board pin (e.g. "D6", "A0"). */
@@ -732,9 +1086,11 @@ export class AvrSimulator {
 
   /** Set the distance reported by an HC-SR04 (cm). */
   setDistanceCm(componentId: string, cm: number): boolean {
+    const ft = this.faults.get(componentId)?.type;
+    if (ft === 'stuck') return true;
     const b = this.bindings.get(componentId);
     if (!b || b.kind !== 'hc_sr04') return false;
-    b.distanceCm = cm;
+    b.distanceCm = ft === 'open' || ft === 'short_gnd' ? 0 : cm;
     return true;
   }
 
@@ -840,6 +1196,7 @@ export class AvrSimulator {
 
   state(): SimState {
     const leds: Record<string, number> = {};
+    const rgbLeds: Record<string, { r: number; g: number; b: number }> = this.getRgbLeds();
     const buzzers: Record<string, { on: boolean; freqHz: number }> = {};
     const servos: Record<string, number> = {};
     const motors: Record<string, { speed: number; duty: number; direction: number }> = {};
@@ -849,18 +1206,23 @@ export class AvrSimulator {
     const activity: SimState['activity'] = {};
 
     for (const [componentId, b] of this.bindings) {
+      const ft = this.faults.get(componentId)?.type;
+      const disabled = ft === 'open' || ft === 'short_gnd';
       switch (b.kind) {
         case 'led': {
-          leds[componentId] = Math.round(this.dutyOf(b.boardPins.signal) * 1000) / 1000;
+          leds[componentId] = disabled ? 0 : Math.round(this.dutyOf(b.boardPins.signal) * 1000) / 1000;
           break;
         }
         case 'buzzer': {
-          const on = this.dutyOf(b.boardPins.signal) > 0.05;
-          buzzers[componentId] = { on, freqHz: on ? Number(b.params.freqHz ?? 2400) : 0 };
+          const duty = disabled ? 0 : this.dutyOf(b.boardPins.signal);
+          const on = duty > 0.05;
+          const detected = b.boardPins.signal ? this.toneFreqHz.get(b.boardPins.signal) : undefined;
+          const freqHz = !on ? 0 : duty < 0.95 && detected ? detected : Number(b.params.freqHz ?? 2400);
+          buzzers[componentId] = { on, freqHz };
           break;
         }
         case 'servo': {
-          const pulse = this.servoPulseUs.get(b.boardPins.signal ?? '');
+          const pulse = disabled ? undefined : this.servoPulseUs.get(b.boardPins.signal ?? '');
           if (pulse !== undefined) {
             const min = Number(b.params.minPulseUs ?? 500);
             const max = Number(b.params.maxPulseUs ?? 2400);
@@ -874,21 +1236,37 @@ export class AvrSimulator {
         }
         case 'dc_motor': {
           if (b.motor) {
-            const in1 = this.pinValue(b.motor.in1);
-            const in2 = this.pinValue(b.motor.in2);
-            const duty = b.motor.en ? this.dutyOf(b.motor.en) : 1;
-            const direction = (in1 ? 1 : 0) - (in2 ? 1 : 0);
-            const speed = direction === 0 ? 0 : Math.sign(direction) * duty;
-            motors[componentId] = {
-              speed: Math.round(speed * 1000) / 1000,
-              duty: Math.round(duty * 1000) / 1000,
-              direction,
-            };
+            if (disabled || ft === 'stall') {
+              motors[componentId] = { speed: 0, duty: 0, direction: 0 };
+            } else if (b.motor.en) {
+              const in1 = this.pinValue(b.motor.in1);
+              const in2 = this.pinValue(b.motor.in2);
+              const duty = this.dutyOf(b.motor.en);
+              const direction = (in1 ? 1 : 0) - (in2 ? 1 : 0);
+              const speed = direction === 0 ? 0 : Math.sign(direction) * duty;
+              motors[componentId] = {
+                speed: Math.round(speed * 1000) / 1000,
+                duty: Math.round(duty * 1000) / 1000,
+                direction,
+              };
+            } else {
+              // DRV8833 / L9110S: speed via PWM directly on IN1/IN2
+              const d1 = this.dutyOf(b.motor.in1);
+              const d2 = this.dutyOf(b.motor.in2);
+              const duty = Math.abs(d1 - d2);
+              const direction = d1 > d2 + 0.01 ? 1 : d2 > d1 + 0.01 ? -1 : 0;
+              const speed = direction === 0 ? 0 : Math.sign(direction) * duty;
+              motors[componentId] = {
+                speed: Math.round(speed * 1000) / 1000,
+                duty: Math.round(duty * 1000) / 1000,
+                direction,
+              };
+            }
           }
           break;
         }
         case 'pump': {
-          const on = b.relayIn ? this.pinValue(b.relayIn) : 0;
+          const on = !disabled && !!(b.relayIn ? this.pinValue(b.relayIn) : 0);
           motors[componentId] = { speed: on ? 1 : 0, duty: on ? 1 : 0, direction: on ? 1 : 0 };
           break;
         }
@@ -915,11 +1293,11 @@ export class AvrSimulator {
         }
         case 'relay': {
           const high = this.pinValue(b.boardPins.signal) > 0.5;
-          relays[componentId] = { on: b.params.triggerActiveHigh === false ? !high : high };
+          relays[componentId] = { on: disabled ? false : b.params.triggerActiveHigh === false ? !high : high };
           break;
         }
         case 'ws2812b': {
-          leds[componentId] = Math.round(Math.max(this.dutyOf(b.boardPins.signal), this.pinValue(b.boardPins.signal)) * 1000) / 1000;
+          leds[componentId] = disabled ? 0 : Math.round(Math.max(this.dutyOf(b.boardPins.signal), this.pinValue(b.boardPins.signal)) * 1000) / 1000;
           break;
         }
         case 'hc_sr04': {
@@ -928,8 +1306,38 @@ export class AvrSimulator {
           break;
         }
         case 'analog_sensor': {
-          const volts = b.analogVolts ?? (b.digitalValue !== undefined ? b.digitalValue * 5 : 0);
-          sensors[componentId] = { value: Math.round(volts * 100) / 100, unit: 'V', label: `${volts.toFixed(2)} V` };
+          if (b.bh1750) {
+            const lux = b.bh1750.getLux();
+            sensors[componentId] = { value: Math.round(lux * 10) / 10, unit: 'lux', label: `${Math.round(lux)} lx` };
+          } else if (b.vl53l0x) {
+            const mm = b.vl53l0x.getDistanceMm();
+            sensors[componentId] = { value: mm, unit: 'mm', label: `${mm} mm` };
+          } else if (b.bmp280) {
+            const s = b.bmp280.getSample();
+            sensors[componentId] = {
+              value: Math.round(s.tempC * 10) / 10,
+              unit: '°C',
+              label: `${s.tempC.toFixed(1)} °C · ${s.pressureHpa.toFixed(0)} hPa${b.bmp280.variant === 'bme280' ? ` · ${s.humidityPct.toFixed(0)}%` : ''}`,
+            };
+          } else if (b.mpu6050) {
+            const s = b.mpu6050.getSample();
+            sensors[componentId] = { value: Math.round(s.az * 100) / 100, unit: 'm/s²', label: `az ${s.az.toFixed(2)} m/s²` };
+          } else {
+            const volts = b.analogVolts ?? (b.digitalValue !== undefined ? b.digitalValue * 5 : 0);
+            sensors[componentId] = { value: Math.round(volts * 100) / 100, unit: 'V', label: `${volts.toFixed(2)} V` };
+          }
+          break;
+        }
+        case 'dht11':
+        case 'dht22': {
+          if (b.dht) {
+            const s = b.dht.getSample();
+            sensors[componentId] = {
+              value: Math.round(s.tempC * 10) / 10,
+              unit: '°C',
+              label: `${s.tempC.toFixed(1)} °C · ${s.humidityPct.toFixed(0)}%`,
+            };
+          }
           break;
         }
         case 'button': {
@@ -944,6 +1352,11 @@ export class AvrSimulator {
 
     // Generic activity map: does any board pin connected to this component sit HIGH / PWM?
     for (const componentId of Object.keys(this.netlist.doc.components)) {
+      const ft = this.faults.get(componentId)?.type;
+      if (ft === 'open' || ft === 'short_gnd') {
+        activity[componentId] = { signal: 0, powered: false };
+        continue;
+      }
       let signal = 0;
       for (const rp of this.netlist.pins.values()) {
         if (rp.componentId !== componentId || !rp.netId) continue;
@@ -959,10 +1372,12 @@ export class AvrSimulator {
     }
 
     const pm = this.powerModel;
+    const activeFaults = this.getFaults();
     return {
       timeMs: Math.round((this.cpu.cycles / F_CPU) * 1000 * 1000) / 1000,
       pins: Object.fromEntries(this.pinValues),
       leds,
+      rgbLeds,
       buzzers,
       servos,
       motors,
@@ -970,6 +1385,7 @@ export class AvrSimulator {
       relays,
       sensors,
       activity,
+      ...(Object.keys(activeFaults).length > 0 ? { faults: activeFaults } : {}),
       serial: this.serialBuffer,
       ...(pm
         ? {

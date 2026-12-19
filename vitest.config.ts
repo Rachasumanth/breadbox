@@ -25,5 +25,5 @@ export default defineConfig({
       '@breadbox/agent-runtime': r('./backend/agent-runtime/src/index.ts'),
     },
   },
-  test: { include: ['packages/**/*.test.ts', 'bench/**/*.test.ts', 'cloud/**/*.test.ts', 'apps/api/**/*.test.ts', 'apps/web/src/**/*.test.ts'] },
+  test: { include: ['packages/**/*.test.ts', 'bench/**/*.test.ts', 'cloud/**/*.test.ts', 'apps/api/**/*.test.ts', 'apps/web/src/**/*.test.ts', 'backend/**/*.test.ts'] },
 });

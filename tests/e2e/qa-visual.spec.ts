@@ -316,7 +316,7 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     await openTemplate(page, 'IoT Smart Plant Waterer');
     await page.locator('.card-tab', { hasText: /AI Agent/i }).first().click();
     await page.locator('select[aria-label="Agent engine"]').selectOption('local');
-    await page.locator('input[aria-label="Message Breadbox Agent"]').fill('Add a printable mount for my HC-SR04');
+    await page.locator('[aria-label="Message Breadbox Agent"]').fill('Add a printable mount for my HC-SR04');
     await page.locator('[data-testid="agent-send-btn"]').click();
     await page.locator('[data-testid="agent-proposal-card"]').waitFor({ timeout: 60_000 });
     await expect(page.locator('[data-testid="agent-plan-card"]')).toBeVisible();

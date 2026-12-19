@@ -3,6 +3,7 @@ import type { Part, ProjectDoc } from '../types';
 import { Icon } from './icons';
 import { PartThumb } from './glyphs';
 import { Kbd } from './controls';
+import { cadItemKey, cadItemLabel } from './ExportKit';
 import {
   CATEGORY_FILTERS,
   categoryLabel,
@@ -19,6 +20,7 @@ export const CAD_KIND_LABELS: Record<string, string> = {
   'bracket-motor': 'TT Motor Bracket',
   'bracket-servo': 'SG90 Mount',
   'bracket-ultrasonic': 'HC-SR04 Bracket',
+  custom: 'Custom Model',
 };
 
 export interface PartsPanelProps {
@@ -45,7 +47,7 @@ export interface PartsPanelProps {
   onDelete?: () => void;
   searchRef?: RefObject<HTMLInputElement | null>;
   onAddCad?: (kind: string) => void;
-  cadItems?: Array<{ kind: string; status: string }>;
+  cadItems?: Array<{ kind: string; id?: string; status: string; options?: Record<string, any> }>;
   selectedCadKind?: string | null;
   onSelectCad?: (kind: string) => void;
   onDeleteCad?: (kind: string) => void;
@@ -295,34 +297,38 @@ export function OutlinerContent({
       {cadItems && cadItems.length > 0 && (
         <>
           <div className="outliner-group-title">Printable CAD <span className="muted">{cadItems.length}</span></div>
-          {cadItems.map((item) => (
-            <div
-              key={item.kind}
-              className={`outliner-row cad-outliner-row ${selectedCadKind === item.kind ? 'is-selected' : ''} ${cadHidden?.has(item.kind) ? 'is-hidden' : ''}`}
-              role="button"
-              tabIndex={0}
-              onClick={() => onSelectCad?.(item.kind)}
-              onKeyDown={(e) => e.key === 'Enter' && onSelectCad?.(item.kind)}
-            >
-              <span className="outliner-dot" />
-              <span className="outliner-text">
-                <span className="outliner-name">{CAD_KIND_LABELS[item.kind] ?? item.kind}</span>
-                <span className="outliner-sub mono">{item.status} · manifold-3d</span>
-              </span>
-              <span className="outliner-actions" onClick={(e) => e.stopPropagation()}>
-                {onToggleCadVisible && (
-                  <button type="button" className="mini-icon" title={cadHidden?.has(item.kind) ? 'Show' : 'Hide'} onClick={() => onToggleCadVisible(item.kind)}>
-                    <Icon name={cadHidden?.has(item.kind) ? 'eyeOff' : 'eye'} size={13} />
-                  </button>
-                )}
-                {onDeleteCad && !readOnly && (
-                  <button type="button" className="mini-icon" title="Delete CAD part" onClick={() => onDeleteCad(item.kind)}>
-                    <Icon name="trash" size={13} />
-                  </button>
-                )}
-              </span>
-            </div>
-          ))}
+          {cadItems.map((item) => {
+            const key = cadItemKey(item);
+            const label = item.kind === 'custom' ? cadItemLabel(item) : CAD_KIND_LABELS[item.kind] ?? item.kind;
+            return (
+              <div
+                key={key}
+                className={`outliner-row cad-outliner-row ${selectedCadKind === key ? 'is-selected' : ''} ${cadHidden?.has(key) ? 'is-hidden' : ''}`}
+                role="button"
+                tabIndex={0}
+                onClick={() => onSelectCad?.(key)}
+                onKeyDown={(e) => e.key === 'Enter' && onSelectCad?.(key)}
+              >
+                <span className="outliner-dot" />
+                <span className="outliner-text">
+                  <span className="outliner-name">{label}</span>
+                  <span className="outliner-sub mono">{item.status} · manifold-3d</span>
+                </span>
+                <span className="outliner-actions" onClick={(e) => e.stopPropagation()}>
+                  {onToggleCadVisible && (
+                    <button type="button" className="mini-icon" title={cadHidden?.has(key) ? 'Show' : 'Hide'} onClick={() => onToggleCadVisible(key)}>
+                      <Icon name={cadHidden?.has(key) ? 'eyeOff' : 'eye'} size={13} />
+                    </button>
+                  )}
+                  {onDeleteCad && !readOnly && (
+                    <button type="button" className="mini-icon" title="Delete CAD part" onClick={() => onDeleteCad(key)}>
+                      <Icon name="trash" size={13} />
+                    </button>
+                  )}
+                </span>
+              </div>
+            );
+          })}
         </>
       )}
       <div className="outliner-group-title">Wires <span className="muted">{nets.length}</span></div>

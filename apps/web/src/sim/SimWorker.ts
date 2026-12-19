@@ -46,6 +46,8 @@ import {
   type FromWorker,
   type PolicySpec,
   type SensorRayViz,
+  type SimEnvKey,
+  type SimFaultSpec,
   type SimFrame,
   type TelemetrySample,
   type ToWorker,
@@ -122,7 +124,95 @@ const ultraState = new Map<string, { queue: Array<{ t: number; d: number }>; ray
 const servoStallState = new Map<string, { errTime: number; stalled: boolean }>();
 const buttonInputs = new Map<string, boolean>();
 const sensorOverrides = new Map<string, number>();
+const activeFaults = new Map<string, SimFaultSpec>();
+const stuckSensorValues = new Map<string, number>();
+const stuckUltraValues = new Map<string, number>();
+const envExtra: { humidity?: number; pressureHpa?: number; distanceM?: number } = {};
 let goal = { x: 1.5, y: 0 };
+
+function envClamp(key: SimEnvKey, raw: number): number {
+  const v = Number.isFinite(raw) ? raw : 0;
+  switch (key) {
+    case 'light':
+    case 'rain':
+      return clamp(v, 0, 1);
+    case 'humidity':
+      return clamp(v, 0, 100);
+    case 'temperatureC':
+      return clamp(v, -40, 85);
+    case 'waterLevel':
+      return clamp(v, 0, 5);
+    case 'pressureHpa':
+      return clamp(v, 300, 1100);
+    case 'distanceM':
+      return clamp(v, 0, 10);
+  }
+}
+
+function sensorMatchesEnvKey(s: SensorDef, key: SimEnvKey): boolean {
+  const name = String(s.params.sensor ?? '').toLowerCase();
+  switch (key) {
+    case 'light':
+      return /light|ldr|photo|lux|solar|sun|uv|bh1750/.test(name);
+    case 'temperatureC':
+      return /temp|dht|lm35|ds18|bme|bmp|therm|mpu/.test(name);
+    case 'humidity':
+      return /humid|dht|bme280|moisture|soil/.test(name);
+    case 'rain':
+      return /rain|water|flood|wet|moisture|soil/.test(name);
+    case 'waterLevel':
+      return /water|flood|level|submerg|liquid|soil|moisture/.test(name);
+    case 'pressureHpa':
+      return /press|bmp|bme|baro/.test(name);
+    case 'distanceM':
+      return s.type === 'ultrasonic' || /ultra|hc-sr04|vl53|tof|dist|lidar|range/.test(name);
+  }
+}
+
+function clearConflictingOverrides(key: SimEnvKey): void {
+  if (!activeManifest) return;
+  for (const s of activeManifest.sensors) {
+    if (sensorMatchesEnvKey(s, key)) {
+      sensorOverrides.delete(s.id);
+      sensorOverrides.delete(s.componentId);
+    }
+  }
+}
+
+function faultFor(componentId: string, sensorId?: string): SimFaultSpec | undefined {
+  return (sensorId ? activeFaults.get(sensorId) : undefined) ?? activeFaults.get(componentId);
+}
+
+function railSagTargetV(): number | undefined {
+  let minV: number | undefined;
+  for (const f of activeFaults.values()) {
+    if (f.type === 'rail_sag') {
+      const target = typeof f.value === 'number' && Number.isFinite(f.value) ? clamp(f.value, 0, 24) : 3.6;
+      minV = minV === undefined ? target : Math.min(minV, target);
+    }
+  }
+  return minV;
+}
+
+function pushEnvPhysicalToMcu(simAny: any, key: SimEnvKey, value: number): void {
+  if (!simAny) return;
+  if (typeof simAny.setSensorPhysical === 'function') {
+    simAny.setSensorPhysical(key, value);
+  }
+  if (activeManifest && typeof simAny.setEnvironmentValue === 'function') {
+    let norm = value;
+    if (key === 'temperatureC') norm = clamp((value + 10) / 60, 0, 1);
+    else if (key === 'humidity') norm = clamp(value / 100, 0, 1);
+    else if (key === 'pressureHpa') norm = clamp((value - 300) / 800, 0, 1);
+    else if (key === 'distanceM') norm = clamp(value / 4, 0, 1);
+    else if (key === 'waterLevel') norm = clamp(value / 0.5, 0, 1);
+    for (const s of activeManifest.sensors) {
+      if (sensorMatchesEnvKey(s, key)) {
+        simAny.setEnvironmentValue(s.componentId, norm);
+      }
+    }
+  }
+}
 
 let prevAction: [number, number] = [0, 0];
 let policyActions: [number, number] = [0, 0];
@@ -220,6 +310,8 @@ function resetSim(): void {
   stepAccumulator = 0;
   ultraState.clear();
   servoStallState.clear();
+  stuckSensorValues.clear();
+  stuckUltraValues.clear();
   lastServoDeg.clear();
   lastServoTargets = {};
   lastServos = {};
@@ -275,11 +367,39 @@ function applyTwin(manifest: DigitalTwinManifest, newDoc: any, parts: any[], kee
 function readSensorsAndFeed(): void {
   if (!runtime || !activeManifest) return;
   const ar = activeManifest.arena;
+  const simAny = mcu?.sim as any;
   const readings: Record<string, { value: number; unit?: string; label?: string }> = {};
   const raysViz: Record<string, SensorRayViz> = {};
   let ultraM = lastUltrasonicM;
 
+  // Always compute IMU body-frame accel/gyro so I2C MPU6050 firmware sees live 3D tilt/motion
+  // even when no explicit manifest sensor row exists.
+  const properImu: Vec3 = [lastRootAccel[0], lastRootAccel[1], lastRootAccel[2] + 9.81];
+  const bodyAccel = quatRotate(quatConj(lastRootPose.quat as Quat), properImu);
+  lastImu = { accel: bodyAccel, gyro: [0, 0, lastYawRate] };
+  if (simAny && typeof simAny.setImuSample === 'function') {
+    const tempC = ar.environment?.temperatureC ?? 25;
+    simAny.setImuSample(
+      bodyAccel[0], bodyAccel[1], bodyAccel[2],
+      0, 0, lastYawRate,
+      tempC,
+    );
+  }
+
+  // Forward global physical environment values to protocol-level device emulators (BH1750, BMP/BME280, DHT, VL53L0X).
+  if (simAny && typeof simAny.setSensorPhysical === 'function') {
+    const env = ar.environment;
+    if (env?.light !== undefined) simAny.setSensorPhysical('light', env.light);
+    if (env?.temperatureC !== undefined) simAny.setSensorPhysical('temperatureC', env.temperatureC);
+    if (envExtra.humidity !== undefined) simAny.setSensorPhysical('humidity', envExtra.humidity);
+    if (envExtra.pressureHpa !== undefined) simAny.setSensorPhysical('pressureHpa', envExtra.pressureHpa);
+    if (envExtra.distanceM !== undefined) simAny.setSensorPhysical('distanceM', envExtra.distanceM);
+    if (env?.water?.rain !== undefined) simAny.setSensorPhysical('rain', env.water.rain);
+    if (env?.water?.enabled && env.water.levelM !== undefined) simAny.setSensorPhysical('waterLevel', env.water.levelM);
+  }
+
   for (const s of activeManifest.sensors) {
+    const fault = faultFor(s.componentId, s.id);
     switch (s.type) {
       case 'ultrasonic': {
         const pose = runtime.sitePose(s.siteName);
@@ -298,28 +418,44 @@ function readSensorsAndFeed(): void {
           st = { queue: [], rays: reading.rays, hit: reading.hit, colliderId: reading.colliderId };
           ultraState.set(s.id, st);
         }
-        st.queue.push({ t: simTime, d: reading.distanceM });
+        const rawDist = envExtra.distanceM !== undefined ? clamp(envExtra.distanceM, params.minM, params.maxM) : reading.distanceM;
+        st.queue.push({ t: simTime, d: rawDist });
         while (st.queue.length > 64) st.queue.shift();
         const cutoff = simTime - params.latencyMs / 1000;
-        let delayed = reading.distanceM;
+        let delayed = rawDist;
         for (let i = st.queue.length - 1; i >= 0; i--) {
           if (st.queue[i].t <= cutoff) {
             delayed = st.queue[i].d;
             break;
           }
         }
+        let label = `${(delayed * 100).toFixed(1)} cm`;
+        if (fault?.type === 'open') {
+          delayed = params.maxM;
+          label = 'OPEN';
+        } else if (fault?.type === 'short_gnd') {
+          delayed = 0;
+          label = 'SHORT GND';
+        } else if (fault?.type === 'stuck') {
+          if (!stuckUltraValues.has(s.id)) stuckUltraValues.set(s.id, delayed);
+          delayed = stuckUltraValues.get(s.id)!;
+          label = `${(delayed * 100).toFixed(1)} cm (STUCK)`;
+        }
         st.rays = reading.rays;
         st.hit = reading.hit;
         st.colliderId = reading.colliderId;
         mcu?.setDistanceCm(s.componentId, delayed * 100);
-        readings[s.id] = { value: Math.round(delayed * 1000) / 1000, unit: 'm', label: `${(delayed * 100).toFixed(1)} cm` };
+        if (simAny && typeof simAny.setSensorPhysical === 'function') {
+          simAny.setSensorPhysical(s.componentId, delayed);
+        }
+        readings[s.id] = { value: Math.round(delayed * 1000) / 1000, unit: 'm', label };
         ultraM = delayed;
         const dirs = ultrasonicRayDirs(params);
         const ends: Vec3[] = [];
         const dists: number[] = [];
         for (let i = 0; i < dirs.length; i++) {
           const wd = quatRotate(pose.quat, dirs[i]);
-          const d = reading.rays[i] ?? params.maxM;
+          const d = envExtra.distanceM !== undefined ? delayed : (reading.rays[i] ?? params.maxM);
           dists.push(d);
           ends.push([pose.pos[0] + wd[0] * d, pose.pos[1] + wd[1] * d, pose.pos[2] + wd[2] * d]);
         }
@@ -332,35 +468,105 @@ function readSensorsAndFeed(): void {
           threshold: num(s.params.threshold, 0.5),
           digitalHighOnDark: s.params.digitalHighOnDark !== false,
         });
-        if (s.pins.signal) mcu?.setBoardAnalog(s.pins.signal, reading.digital ? 5 : 0);
-        readings[s.id] = { value: reading.digital, unit: '', label: reading.digital ? 'LINE' : 'FLOOR' };
+        let dig = reading.digital;
+        let label = dig ? 'LINE' : 'FLOOR';
+        if (fault?.type === 'open' || fault?.type === 'short_gnd') {
+          dig = 0;
+          label = fault.type === 'open' ? 'OPEN' : 'SHORT GND';
+        } else if (fault?.type === 'stuck') {
+          if (!stuckSensorValues.has(s.id)) stuckSensorValues.set(s.id, dig);
+          dig = stuckSensorValues.get(s.id)! >= 0.5 ? 1 : 0;
+          label = `${dig ? 'LINE' : 'FLOOR'} (STUCK)`;
+        }
+        if (s.pins.signal) mcu?.setBoardAnalog(s.pins.signal, dig ? 5 : 0);
+        readings[s.id] = { value: dig, unit: '', label };
         break;
       }
       case 'imu': {
         // proper acceleration in body frame from finite-difference root acceleration
-        const a = lastRootAccel;
-        const proper: Vec3 = [a[0], a[1], a[2] + 9.81];
-        const body = quatRotate(quatConj(lastRootPose.quat as Quat), proper);
         const gNoise = num(s.params.gyroNoise, 0.01);
         const aNoise = num(s.params.accelNoise, 0.05);
-        const accel: Vec3 = [body[0] + gaussian(rng) * aNoise, body[1] + gaussian(rng) * aNoise, body[2] + gaussian(rng) * aNoise];
-        const gyro: Vec3 = [gaussian(rng) * gNoise, gaussian(rng) * gNoise, lastYawRate + gaussian(rng) * gNoise];
+        let accel: Vec3 = [bodyAccel[0] + gaussian(rng) * aNoise, bodyAccel[1] + gaussian(rng) * aNoise, bodyAccel[2] + gaussian(rng) * aNoise];
+        let gyro: Vec3 = [gaussian(rng) * gNoise, gaussian(rng) * gNoise, lastYawRate + gaussian(rng) * gNoise];
+        let label = `${gyro[2].toFixed(2)} rad/s`;
+        if (fault?.type === 'open' || fault?.type === 'short_gnd') {
+          accel = [0, 0, 0];
+          gyro = [0, 0, 0];
+          label = fault.type === 'open' ? 'OPEN' : 'SHORT GND';
+        } else if (fault?.type === 'stuck') {
+          if (!stuckSensorValues.has(s.id)) stuckSensorValues.set(s.id, gyro[2]);
+          gyro[2] = stuckSensorValues.get(s.id)!;
+          label = `${gyro[2].toFixed(2)} rad/s (STUCK)`;
+        }
         lastImu = { accel, gyro };
-        readings[s.id] = { value: Math.round(gyro[2] * 1000) / 1000, unit: 'rad/s', label: `${gyro[2].toFixed(2)} rad/s` };
+        if (simAny && typeof simAny.setImuSample === 'function') {
+          simAny.setImuSample(accel[0], accel[1], accel[2], gyro[0], gyro[1], gyro[2], ar.environment?.temperatureC ?? 25);
+        }
+        readings[s.id] = { value: Math.round(gyro[2] * 1000) / 1000, unit: 'rad/s', label };
         break;
       }
       case 'encoder': {
         const ang = runtime.jointQpos(String(s.params.jointId));
-        const ticks = Math.round((ang / (2 * Math.PI)) * num(s.params.cpr, 20));
-        readings[s.id] = { value: ticks, unit: 'ticks', label: `${ticks} ticks` };
+        let ticks = Math.round((ang / (2 * Math.PI)) * num(s.params.cpr, 20));
+        let label = `${ticks} ticks`;
+        if (fault?.type === 'open' || fault?.type === 'short_gnd') {
+          ticks = 0;
+          label = fault.type === 'open' ? 'OPEN' : 'SHORT GND';
+        } else if (fault?.type === 'stuck') {
+          if (!stuckSensorValues.has(s.id)) stuckSensorValues.set(s.id, ticks);
+          ticks = stuckSensorValues.get(s.id)!;
+          label = `${ticks} ticks (STUCK)`;
+        }
+        readings[s.id] = { value: ticks, unit: 'ticks', label };
         break;
       }
       case 'analog_env':
       case 'digital_env': {
-        const n = clamp(sensorOverrides.get(s.id) ?? num(s.params.defaultNormalized, 0.5), 0, 1);
-        const level = s.type === 'digital_env' ? (n >= 0.5 ? 1 : 0) : n;
-        if (s.pins.signal) mcu?.setBoardAnalog(s.pins.signal, s.type === 'digital_env' ? level * 5 : level * 5);
-        readings[s.id] = { value: level, unit: '', label: level.toFixed(2) };
+        const sensorName = String(s.params.sensor ?? '').toLowerCase();
+        const env = ar.environment;
+        // Derive fallback normalized reading from physical arena effects (light, water/rain, temperature, humidity, pressure, distance).
+        let envFallback: number | undefined;
+        if (env?.light !== undefined && /light|ldr|photo|lux|solar|sun|uv|bh1750/.test(sensorName)) {
+          envFallback = env.light;
+        } else if (envExtra.humidity !== undefined && /humid|dht|bme280/.test(sensorName)) {
+          envFallback = clamp(envExtra.humidity / 100, 0, 1);
+        } else if (envExtra.pressureHpa !== undefined && /press|bmp|bme|baro/.test(sensorName)) {
+          envFallback = clamp((envExtra.pressureHpa - 300) / 800, 0, 1);
+        } else if (envExtra.distanceM !== undefined && /dist|tof|vl53|ultra|range/.test(sensorName)) {
+          envFallback = clamp(envExtra.distanceM / 4, 0, 1);
+        } else if (env?.water?.rain !== undefined && env.water.rain > 0 && /rain|water|moisture|soil|flood|humid|wet/.test(sensorName)) {
+          envFallback = Math.min(1, env.water.rain);
+        } else if (env?.water?.enabled && /water|flood|level|submerg|liquid/.test(sensorName)) {
+          const sub = clamp((env.water.levelM - lastRootPose.pos[2]) / 0.15, 0, 1);
+          envFallback = sub;
+        } else if (env?.temperatureC !== undefined && /temp|dht|lm35|ds18|bme|bmp|therm/.test(sensorName)) {
+          envFallback = clamp((env.temperatureC + 10) / 60, 0, 1);
+        }
+        const manual = sensorOverrides.get(s.id) ?? sensorOverrides.get(s.componentId);
+        let n = clamp(manual ?? envFallback ?? num(s.params.defaultNormalized, 0.5), 0, 1);
+        let label = n.toFixed(2);
+        if (fault?.type === 'open') {
+          n = 0;
+          label = 'OPEN';
+        } else if (fault?.type === 'short_gnd') {
+          n = 0;
+          label = 'SHORT GND';
+        } else if (fault?.type === 'stuck') {
+          if (!stuckSensorValues.has(s.id)) stuckSensorValues.set(s.id, n);
+          n = stuckSensorValues.get(s.id)!;
+          label = `${n.toFixed(2)} (STUCK)`;
+        }
+        // Soil moisture is normalized as moisture (0=dry, 1=wet) while the module's
+        // AO output is inverted (wetter soil → lower voltage).
+        const electrical = s.type === 'analog_env' && sensorName === 'soil_moisture' ? 1 - n : n;
+        let level = s.type === 'digital_env' ? (electrical >= 0.5 ? 1 : 0) : electrical;
+        if (s.type === 'digital_env' && (sensorName === 'ir_obstacle' || sensorName === 'hall' || sensorName === 'ir_line')) level = level ? 0 : 1;
+        if (fault?.type === 'short_gnd' || fault?.type === 'open') level = 0;
+        if (s.pins.signal) mcu?.setBoardAnalog(s.pins.signal, level * 5);
+        if (simAny && typeof simAny.setEnvironmentValue === 'function') {
+          simAny.setEnvironmentValue(s.componentId, n);
+        }
+        readings[s.id] = { value: n, unit: '', label };
         break;
       }
       default:
@@ -485,6 +691,11 @@ function runControllerFull(rootPose: { pos: Vec3; quat: Quat }, omega: Record<st
     mcu.step(STEP_DT);
     ingestSerial(mcu.drainSerial());
     for (const m of motors) {
+      const f = faultFor(m.componentId, m.id);
+      if (f?.type === 'open' || f?.type === 'short_gnd') {
+        out.duties[m.id] = { duty: 0, brake: false };
+        continue;
+      }
       const in1 = mcu.pin(m.pins.in1) > 0.5 ? 1 : 0;
       const in2 = mcu.pin(m.pins.in2) > 0.5 ? 1 : 0;
       const enDuty = m.pins.en ? mcu.duty(m.pins.en) : 1;
@@ -494,8 +705,13 @@ function runControllerFull(rootPose: { pos: Vec3; quat: Quat }, omega: Record<st
       out.duties[m.id] = { duty, brake };
     }
     for (const s of servos) {
-      const pulse = mcu.servoPulseUs(s.signalPin);
+      const f = faultFor(s.componentId, s.id);
       const actual = actualServoDeg(s);
+      if (f?.type === 'open' || f?.type === 'short_gnd') {
+        out.servoInputs[s.id] = { targetDeg: actual, actualDeg: actual, stalled: false };
+        continue;
+      }
+      const pulse = mcu.servoPulseUs(s.signalPin);
       if (pulse !== undefined && pulse >= 50 && pulse <= 5000) {
         const frac = clamp((pulse - s.electrical.minPulseUs) / (s.electrical.maxPulseUs - s.electrical.minPulseUs), 0, 1);
         lastServoDeg.set(s.id, frac * s.electrical.angleRangeDeg);
@@ -515,14 +731,16 @@ function runControllerFull(rootPose: { pos: Vec3; quat: Quat }, omega: Record<st
       }
       if (st.errTime > 0.2) st.stalled = true;
       servoStallState.set(s.id, st);
-      out.servoInputs[s.id] = { targetDeg: target, actualDeg: actual, stalled: st.stalled };
+      out.servoInputs[s.id] = { targetDeg: target, actualDeg: actual, stalled: st.stalled || f?.type === 'stall' };
     }
     for (const r of activeManifest.electrical.relays) {
-      const level = mcu.pin(r.inputPin) > 0.5;
+      const f = faultFor(r.componentId, r.id);
+      const level = f?.type === 'open' || f?.type === 'short_gnd' ? false : mcu.pin(r.inputPin) > 0.5;
       out.relays[r.id] = level;
     }
     for (const p of activeManifest.electrical.pumps) {
-      out.pumps[p.id] = p.relayId ? !!out.relays[p.relayId] : false;
+      const f = faultFor(p.componentId, p.id);
+      out.pumps[p.id] = f?.type === 'open' || f?.type === 'short_gnd' ? false : (p.relayId ? !!out.relays[p.relayId] : false);
     }
     return out;
   }
@@ -608,15 +826,31 @@ function stepOnceInternal(): void {
   // 3. Controller (firmware / policy / idle)
   const ctrl = runControllerFull(rootPose, omega, lastElec);
 
-  // 4. Electrical solver (uses wheel ω from the current physics state)
+  // 4. Electrical solver (uses wheel ω from the current physics state; 'stall' fault locks ω to 0 for true stall current)
+  const solverOmega: Record<string, number> = { ...omega };
+  for (const m of twin.robot.motors) {
+    if (faultFor(m.componentId, m.id)?.type === 'stall') solverOmega[m.id] = 0;
+  }
   const inputs: SolverInputs = {
     motors: ctrl.duties,
-    wheels: omega,
+    wheels: solverOmega,
     servos: ctrl.servoInputs,
     relays: ctrl.relays,
     pumps: ctrl.pumps,
   };
   const elec = solver.step(STEP_DT, inputs);
+
+  // 4b. Apply 'rail_sag' fault directly to solver output rails so real brownout reset/logging fires.
+  const sagV = railSagTargetV();
+  if (sagV !== undefined) {
+    elec.brownoutNets = [];
+    for (const [netId, rail] of Object.entries(elec.rails)) {
+      if (rail.voltageV > sagV) rail.voltageV = sagV;
+      rail.brownout = rail.voltageV < rail.brownoutV;
+      if (rail.brownout) elec.brownoutNets.push(netId);
+    }
+    elec.brownout = elec.brownoutNets.length > 0;
+  }
 
   // 5. Brownout → real MCU reset + hold
   let zeroTorque = false;
@@ -638,14 +872,75 @@ function stepOnceInternal(): void {
 
   // 6. Apply actuator commands to MuJoCo
   for (const m of twin.robot.motors) {
-    const torque = holdTorque ? 0 : elec.motors[m.id]?.torqueNm ?? 0;
+    const mf = faultFor(m.componentId, m.id);
+    const stalledFault = mf?.type === 'stall';
+    const openOrShort = mf?.type === 'open' || mf?.type === 'short_gnd';
+    const torque = holdTorque || stalledFault || openOrShort ? 0 : (elec.motors[m.id]?.torqueNm ?? 0);
     runtime.setCtrl(m.actuatorId, torque);
   }
   for (const s of twin.robot.servos) {
+    const sf = faultFor(s.componentId, s.id);
     const inp = ctrl.servoInputs[s.id];
-    const targetDeg = holdTorque ? (inp?.actualDeg ?? 90) : (inp?.targetDeg ?? 90);
+    const targetDeg = holdTorque || sf?.type === 'stall' || sf?.type === 'open' || sf?.type === 'short_gnd' ? (inp?.actualDeg ?? 90) : (inp?.targetDeg ?? 90);
     const rad = ((targetDeg - 90) * Math.PI) / 180;
     runtime.setCtrl(s.actuatorId, clamp(rad, -Math.PI, Math.PI));
+  }
+
+  // 6b. Physical environment forces: wind drag/gusts + water buoyancy/drag/flow
+  const envFx = arena.environment;
+  if (envFx) {
+    let fx = 0;
+    let fy = 0;
+    let fz = 0;
+    let tx = 0;
+    let ty = 0;
+    let tz = 0;
+    // Wind: quadratic aerodynamic drag + smooth deterministic gusts
+    const wind = envFx.wind;
+    if (wind && wind.speedMps > 0.05) {
+      const dirRad = (wind.dirDeg * Math.PI) / 180;
+      const gust = 1 + wind.gustiness * (0.55 * Math.sin(simTime * 2.1) + 0.35 * Math.sin(simTime * 5.7 + 1.3));
+      const vWind = Math.max(0, wind.speedMps * gust);
+      const wx = vWind * Math.cos(dirRad) - lastRootVel[0];
+      const wy = vWind * Math.sin(dirRad) - lastRootVel[1];
+      const wSpeed = Math.hypot(wx, wy);
+      // rho_air=1.225 kg/m³, effective frontal area ~0.04 m², Cd ~1.1
+      const dragK = 0.5 * 1.225 * 0.04 * 1.1;
+      fx += dragK * wSpeed * wx;
+      fy += dragK * wSpeed * wy;
+      // Small turbulent roll/pitch/yaw disturbance proportional to gustiness
+      const gustTorque = wind.gustiness * 0.008 * vWind;
+      tx += gustTorque * Math.sin(simTime * 3.7);
+      ty += gustTorque * Math.cos(simTime * 2.9);
+      tz += gustTorque * 0.6 * Math.sin(simTime * 4.3);
+    }
+    // Water: Archimedes buoyancy + quadratic drag + surface current drift
+    const water = envFx.water;
+    if (water && water.enabled && rootPose.pos[2] < water.levelM) {
+      const depth = clamp(water.levelM - rootPose.pos[2], 0, 0.25);
+      const subFrac = clamp(depth / 0.1, 0, 1);
+      const mass = Math.max(0.05, twin.robot.totalMassKg || 0.35);
+      // Upward buoyancy slightly exceeds weight when deeply submerged (so floating bots bob realistically)
+      fz += subFrac * mass * 9.81 * 1.12;
+      const relVx = water.flowX - lastRootVel[0];
+      const relVy = water.flowY - lastRootVel[1];
+      const relVz = -lastRootVel[2];
+      const relSpeed = Math.hypot(relVx, relVy, relVz);
+      const waterDrag = subFrac * 18.0 * (0.4 + relSpeed);
+      fx += waterDrag * relVx;
+      fy += waterDrag * relVy;
+      fz += waterDrag * relVz * 1.6;
+      // Angular damping in water
+      tx -= lastYawRate * 0.0;
+      tz -= lastYawRate * 0.15 * subFrac;
+    }
+    if (fx || fy || fz || tx || ty || tz) {
+      runtime.applyExternalForce([fx, fy, fz], [tx, ty, tz], STEP_DT);
+    } else {
+      runtime.clearExternalForces();
+    }
+  } else {
+    runtime.clearExternalForces();
   }
 
   // 7. Physics step
@@ -678,9 +973,9 @@ function stepOnceInternal(): void {
 
 // ── Frame building ───────────────────────────────────────────────────────────
 
-function makeTelemetrySample(): TelemetrySample {
+function makeTelemetrySample(elecOverride?: SolverOutput): TelemetrySample {
   const twin = activeManifest!;
-  const e = lastElec;
+  const e = elecOverride ?? lastElec;
   const motors = twin.robot.motors;
   const left = motors.find((m) => m.side === 'left') ?? motors[0];
   const right = motors.find((m) => m.side === 'right') ?? motors[1] ?? left;
@@ -754,6 +1049,61 @@ function buildPoseFrame() {
   };
 }
 
+function computeDeviceCurrentsMa(
+  twin: DigitalTwinManifest,
+  e: SolverOutput,
+  mcuSnap: SimFrame['mcu'],
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  const add = (cid: string | undefined, ma: number) => {
+    if (!cid || !Number.isFinite(ma) || ma <= 0) return;
+    out[cid] = Math.round(((out[cid] ?? 0) + ma) * 100) / 100;
+  };
+  const staticCids = new Set<string>();
+  for (const l of twin.electrical.loads) {
+    if (l.dynamic !== 'static' || l.currentA <= 0) continue;
+    staticCids.add(l.componentId);
+    add(l.componentId, l.currentA * 1000);
+  }
+  for (const m of twin.robot.motors) {
+    add(m.componentId, Math.abs(e.motors[m.id]?.currentA ?? 0) * 1000);
+  }
+  for (const s of twin.robot.servos) {
+    add(s.componentId, Math.abs(e.servos[s.id]?.currentA ?? 0) * 1000);
+  }
+  for (const p of twin.electrical.pumps) {
+    add(p.componentId, (e.pumps[p.id]?.currentA ?? 0) * 1000);
+  }
+  for (const r of twin.electrical.relays) {
+    if (lastRelays[r.id]) add(r.componentId, r.coilCurrentA * 1000);
+  }
+  if (mcuSnap?.leds) {
+    for (const [cid, duty] of Object.entries(mcuSnap.leds)) {
+      if (!staticCids.has(cid) && duty > 0.01) add(cid, clamp(duty, 0, 1) * 15);
+    }
+  }
+  if (mcuSnap?.rgbLeds) {
+    for (const [cid, rgb] of Object.entries(mcuSnap.rgbLeds)) {
+      const sum = clamp(rgb.r, 0, 1) + clamp(rgb.g, 0, 1) + clamp(rgb.b, 0, 1);
+      if (!staticCids.has(cid) && sum > 0.01) add(cid, sum * 15);
+    }
+  }
+  if (mcuSnap?.buzzers) {
+    for (const [cid, bz] of Object.entries(mcuSnap.buzzers)) {
+      if (!staticCids.has(cid) && bz?.on) add(cid, 25);
+    }
+  }
+  // Apply fault effects honestly
+  for (const [cid, f] of activeFaults.entries()) {
+    if (f.type === 'open') out[cid] = 0;
+    else if (f.type === 'short_gnd') {
+      const shortMa = (typeof f.value === 'number' && Number.isFinite(f.value) && f.value > 0 ? f.value : 2.5) * 1000;
+      out[cid] = Math.round(shortMa * 100) / 100;
+    }
+  }
+  return out;
+}
+
 function emitFrame(now: number, wallDt: number, steps: number, force = false): void {
   if (!activeManifest || !runtime || !solver) return;
   if (!force && now - lastFrameWall < 14) return;
@@ -765,12 +1115,14 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
   seq++;
   const twin = activeManifest;
   const e = lastElec ?? solver.step(0, {});
-  const telemetry = telemetryPending.length ? telemetryPending.splice(0, telemetryPending.length) : [makeTelemetrySample()];
+  if (!lastElec) lastElec = e;
+  const telemetry = telemetryPending.length ? telemetryPending.splice(0, telemetryPending.length) : [makeTelemetrySample(e)];
   if (telemetry.length > 30) telemetry.splice(0, telemetry.length - 30);
 
   const motorsFrame: SimFrame['electrical']['motors'] = {};
   for (const m of twin.robot.motors) {
     const mo = e.motors[m.id];
+    const stalledFault = faultFor(m.componentId, m.id)?.type === 'stall';
     motorsFrame[m.id] = {
       duty: mo?.duty ?? 0,
       currentA: mo?.currentA ?? 0,
@@ -778,7 +1130,7 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
       emfV: mo?.emfV ?? 0,
       appliedV: mo?.appliedV ?? 0,
       omega: lastOmega[m.id] ?? 0,
-      stalled: !!mo?.stalled,
+      stalled: !!mo?.stalled || stalledFault,
     };
   }
   const servosFrame: SimFrame['electrical']['servos'] = {};
@@ -788,23 +1140,33 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
       targetDeg: ls?.targetDeg ?? 90,
       actualDeg: ls?.actualDeg ?? 90,
       currentA: ls?.currentA ?? 0,
-      stalled: !!ls?.stalled,
+      stalled: !!ls?.stalled || faultFor(s.componentId, s.id)?.type === 'stall',
     };
   }
   const pumpsFrame: SimFrame['electrical']['pumps'] = {};
   for (const p of twin.electrical.pumps) {
     pumpsFrame[p.id] = { currentA: e.pumps[p.id]?.currentA ?? 0, on: !!lastPumps[p.id] };
   }
-  const stalledMotors = twin.robot.motors.filter((m) => e.motors[m.id]?.stalled).map((m) => m.id);
-  const overcurrent = Object.values(e.rails).some((r) => r.currentA > r.maxCurrentA) || Object.values(e.motors).some((m) => m.stalled);
+  const stalledMotors = twin.robot.motors
+    .filter((m) => e.motors[m.id]?.stalled || faultFor(m.componentId, m.id)?.type === 'stall')
+    .map((m) => m.id);
+  const hasShortFault = Array.from(activeFaults.values()).some((f) => f.type === 'short_gnd');
+  const overcurrent =
+    hasShortFault ||
+    Object.values(e.rails).some((r) => r.currentA > r.maxCurrentA) ||
+    Object.values(e.motors).some((m) => m.stalled);
 
   let mcuSnap: SimFrame['mcu'];
   if (mcu) {
     try {
-      const st = mcu.snapshot();
+      const st = mcu.snapshot() as any;
+      const simAny = mcu.sim as any;
+      const rgbLeds: Record<string, { r: number; g: number; b: number }> | undefined =
+        st?.rgbLeds ?? (typeof simAny?.getRgbLeds === 'function' ? simAny.getRgbLeds() : undefined);
       mcuSnap = {
         pins: st.pins,
         leds: st.leds,
+        ...(rgbLeds ? { rgbLeds } : {}),
         buzzers: st.buzzers,
         servos: st.servos,
         motors: st.motors,
@@ -817,6 +1179,10 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
       mcuSnap = undefined;
     }
   }
+
+  const deviceCurrentsMa = computeDeviceCurrentsMa(twin, e, mcuSnap);
+  const injectedFaults: Record<string, SimFaultSpec> = {};
+  for (const [cid, f] of activeFaults.entries()) injectedFaults[cid] = { ...f };
 
   const serial = pendingSerial.splice(0, pendingSerial.length);
   const frame: SimFrame = {
@@ -838,6 +1204,7 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
       servos: servosFrame,
       pumps: pumpsFrame,
       totalCurrentA: e.totalCurrentA,
+      deviceCurrentsMa,
     },
     sensors: lastSensors,
     faults: {
@@ -847,6 +1214,7 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
       stalledMotors,
       overcurrent,
     },
+    injectedFaults,
     controller: {
       mode: controllerMode,
       firmwareLoaded: !!firmwareInfo.hex,
@@ -931,6 +1299,13 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         firmwareInfo = {};
         mcu = null;
         policy = null;
+        sensorOverrides.clear();
+        activeFaults.clear();
+        stuckSensorValues.clear();
+        stuckUltraValues.clear();
+        delete envExtra.humidity;
+        delete envExtra.pressureHpa;
+        delete envExtra.distanceM;
         controllerMode = 'firmware';
         applyTwin(msg.manifest, msg.doc, msg.catalogParts, false, true);
         post({ type: 'ready', manifest: activeManifest!, arena: arena!, stepHz: STEP_HZ });
@@ -944,6 +1319,14 @@ async function handleMessage(msg: ToWorker): Promise<void> {
       }
       case 'setArena': {
         if (!baseManifest) break;
+        const prevEnv = arena?.environment;
+        const nextEnv = msg.arena.environment;
+        if (nextEnv) {
+          if (nextEnv.light !== undefined && nextEnv.light !== prevEnv?.light) clearConflictingOverrides('light');
+          if (nextEnv.temperatureC !== undefined && nextEnv.temperatureC !== prevEnv?.temperatureC) clearConflictingOverrides('temperatureC');
+          if (nextEnv.water?.rain !== undefined && nextEnv.water.rain !== prevEnv?.water?.rain) clearConflictingOverrides('rain');
+          if (nextEnv.water?.levelM !== undefined && nextEnv.water.levelM !== prevEnv?.water?.levelM) clearConflictingOverrides('waterLevel');
+        }
         arena = msg.arena;
         refreshActiveManifest();
         if (msg.keepState === false) {
@@ -1082,8 +1465,94 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         sensorOverrides.set(msg.sensorId, clamp(msg.normalized, 0, 1));
         break;
       }
+      case 'clearSensorOverride': {
+        sensorOverrides.delete(msg.componentId);
+        if (activeManifest) {
+          for (const s of activeManifest.sensors) {
+            if (s.id === msg.componentId || s.componentId === msg.componentId) {
+              sensorOverrides.delete(s.id);
+              sensorOverrides.delete(s.componentId);
+            }
+          }
+        }
+        emitFrame(performance.now(), 0, 0, true);
+        break;
+      }
+      case 'setEnvKey': {
+        const val = envClamp(msg.key, msg.value);
+        clearConflictingOverrides(msg.key);
+        if (msg.key === 'humidity') envExtra.humidity = val;
+        else if (msg.key === 'pressureHpa') envExtra.pressureHpa = val;
+        else if (msg.key === 'distanceM') envExtra.distanceM = val;
+        else if (arena) {
+          const env = arena.environment ? { ...arena.environment } : {};
+          if (msg.key === 'light') env.light = val;
+          else if (msg.key === 'temperatureC') env.temperatureC = val;
+          else if (msg.key === 'rain' || msg.key === 'waterLevel') {
+            const w = env.water ? { ...env.water } : { enabled: false, levelM: 0.12, rain: 0, flowX: 0, flowY: 0 };
+            if (msg.key === 'rain') w.rain = val;
+            if (msg.key === 'waterLevel') {
+              w.levelM = val;
+              if (val > 0) w.enabled = true;
+            }
+            env.water = w;
+          }
+          arena = { ...arena, environment: env };
+          if (activeManifest) activeManifest = { ...activeManifest, arena };
+        }
+        pushEnvPhysicalToMcu(mcu?.sim as any, msg.key, val);
+        readSensorsAndFeed();
+        emitFrame(performance.now(), 0, 0, true);
+        break;
+      }
+      case 'setFault': {
+        const cid = msg.componentId;
+        if (msg.fault === null) {
+          activeFaults.delete(cid);
+          stuckSensorValues.delete(cid);
+          stuckUltraValues.delete(cid);
+          if (activeManifest) {
+            for (const s of activeManifest.sensors) {
+              if (s.componentId === cid || s.id === cid) {
+                stuckSensorValues.delete(s.id);
+                stuckUltraValues.delete(s.id);
+              }
+            }
+          }
+        } else {
+          activeFaults.set(cid, { ...msg.fault });
+          if (msg.fault.type === 'stuck') {
+            if (activeManifest) {
+              for (const s of activeManifest.sensors) {
+                if (s.componentId === cid || s.id === cid) {
+                  const cur = lastSensors[s.id]?.value;
+                  if (cur !== undefined) {
+                    if (s.type === 'ultrasonic') stuckUltraValues.set(s.id, cur);
+                    else stuckSensorValues.set(s.id, cur);
+                  }
+                }
+              }
+            }
+          }
+        }
+        const simAny = mcu?.sim as any;
+        if (simAny && typeof simAny.setFault === 'function') {
+          simAny.setFault(cid, msg.fault);
+        }
+        emitFrame(performance.now(), 0, 0, true);
+        break;
+      }
       case 'setGoal': {
         goal = { x: msg.x, y: msg.y };
+        break;
+      }
+      case 'setSpawnPose': {
+        if (!arena) break;
+        arena = { ...arena, spawn: { ...arena.spawn, ...msg.spawn } };
+        if (runtime) {
+          runtime.setSpawnPose(arena.spawn, msg.teleport !== false);
+          emitFrame(performance.now(), 0, 0, true);
+        }
         break;
       }
       default:
