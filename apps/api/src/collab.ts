@@ -25,6 +25,7 @@ interface Room {
   ydoc: Y.Doc;
   clients: Map<WebSocket, PeerInfo>;
   saveTimer?: ReturnType<typeof setTimeout>;
+  idleTimer?: ReturnType<typeof setTimeout>;
   dirty: boolean;
 }
 
@@ -32,17 +33,67 @@ export interface CollabHubOptions {
   getProject: (projectId: string) => ProjectDoc | undefined;
   saveProject: (projectId: string, doc: ProjectDoc) => void;
   saveDebounceMs?: number;
+  /** Destroy and remove idle rooms (0 connected clients) after this TTL. Defaults to 5 minutes. */
+  idleRoomTtlMs?: number;
   /** Server-side WebSocket auth: project membership (guest sessions allowed). Return null to reject. */
   authenticate?: (req: IncomingMessage, projectId: string) => { user?: { id: string; email?: string | null; name?: string | null }; role: 'owner' | 'editor' | 'viewer' } | null;
-  onSaveYState?: (projectId: string, stateBase64: string) => void;
 }
 
 const COLORS = ['#60a5fa', '#f472b6', '#34d399', '#fbbf24', '#a78bfa', '#fb7185', '#22d3ee'];
+const DEFAULT_IDLE_ROOM_TTL_MS = 5 * 60 * 1000;
+const MAX_WS_PAYLOAD_BYTES = 4 * 1024 * 1024;
 
 export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
-  const wss = new WebSocketServer({ noServer: true });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD_BYTES });
   const rooms = new Map<string, Room>();
   const saveDebounceMs = opts.saveDebounceMs ?? 400;
+  const idleRoomTtlMs = opts.idleRoomTtlMs ?? DEFAULT_IDLE_ROOM_TTL_MS;
+  let closed = false;
+
+  function clearRoomTimers(room: Room) {
+    if (room.saveTimer) {
+      clearTimeout(room.saveTimer);
+      room.saveTimer = undefined;
+    }
+    if (room.idleTimer) {
+      clearTimeout(room.idleTimer);
+      room.idleTimer = undefined;
+    }
+  }
+
+  function destroyRoom(projectId: string, flush = false) {
+    const room = rooms.get(projectId);
+    if (!room) return;
+    if (flush && room.dirty) saveRoomNow(room);
+    clearRoomTimers(room);
+    for (const ws of room.clients.keys()) {
+      try {
+        ws.close(1001, 'room-closed');
+      } catch {
+        /* ignore */
+      }
+    }
+    room.clients.clear();
+    rooms.delete(projectId);
+    try {
+      room.ydoc.destroy();
+    } catch {
+      /* ignore */
+    }
+  }
+
+  function scheduleIdleCleanup(room: Room) {
+    if (room.idleTimer) clearTimeout(room.idleTimer);
+    if (idleRoomTtlMs <= 0) {
+      destroyRoom(room.projectId, false);
+      return;
+    }
+    room.idleTimer = setTimeout(() => {
+      room.idleTimer = undefined;
+      if (room.clients.size === 0) destroyRoom(room.projectId, true);
+    }, idleRoomTtlMs);
+    room.idleTimer.unref?.();
+  }
 
   function getRoom(projectId: string): Room {
     let room = rooms.get(projectId);
@@ -51,6 +102,9 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
       const ydoc = doc ? docToYDoc(doc) : new Y.Doc();
       room = { projectId, ydoc, clients: new Map(), dirty: false };
       rooms.set(projectId, room);
+    } else if (room.idleTimer) {
+      clearTimeout(room.idleTimer);
+      room.idleTimer = undefined;
     }
     return room;
   }
@@ -63,11 +117,6 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
     room.dirty = false;
     const base = opts.getProject(room.projectId);
     if (!base) return;
-    try {
-      opts.onSaveYState?.(room.projectId, encodeUpdate(Y.encodeStateAsUpdate(room.ydoc)));
-    } catch {
-      /* ignore */
-    }
     const doc = yDocToDoc(room.ydoc, base);
     doc.meta.rev = (base.meta.rev ?? 0) + 1;
     doc.meta.updatedAt = new Date().toISOString();
@@ -95,7 +144,7 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
     }, saveDebounceMs);
   }
 
-  app.server.on('upgrade', (req, socket, head) => {
+  const onUpgrade = (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     try {
       const url = new URL(req.url ?? '', 'http://localhost');
       const m = /^\/collab\/([^/]+)$/.exec(url.pathname);
@@ -116,7 +165,8 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
     } catch {
       socket.destroy();
     }
-  });
+  };
+  app.server.on('upgrade', onUpgrade);
 
   function handleConnection(ws: WebSocket, projectId: string, auth: { user?: { id: string; email?: string | null; name?: string | null }; role: 'owner' | 'editor' | 'viewer' }) {
     const room = getRoom(projectId);
@@ -182,7 +232,7 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
         if (msg.selection === null || typeof msg.selection === 'string') peer.selection = msg.selection;
         if (typeof msg.tab === 'string') peer.tab = msg.tab.slice(0, 16);
         if (typeof msg.activeFile === 'string') peer.activeFile = msg.activeFile.slice(0, 160);
-        if (msg.cursor === null || (msg.cursor && typeof msg.cursor.x === 'number' && typeof msg.cursor.y === 'number')) peer.cursor = msg.cursor;
+        if (msg.cursor === null || (msg.cursor && Number.isFinite(msg.cursor.x) && Number.isFinite(msg.cursor.y))) peer.cursor = msg.cursor;
         if (typeof msg.typing === 'boolean') peer.typing = msg.typing;
         broadcastPresence(room);
       }
@@ -191,16 +241,40 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
     ws.on('close', () => {
       room.clients.delete(ws);
       broadcastPresence(room);
-      if (room.clients.size === 0 && room.saveTimer) {
-        clearTimeout(room.saveTimer);
-        room.saveTimer = undefined;
-        if (room.dirty) saveRoomNow(room);
+      if (room.clients.size === 0) {
+        if (room.saveTimer) {
+          clearTimeout(room.saveTimer);
+          room.saveTimer = undefined;
+          if (room.dirty) saveRoomNow(room);
+        }
+        scheduleIdleCleanup(room);
       }
     });
     ws.on('error', () => {
       /* close handler cleans up */
     });
   }
+
+  function close() {
+    if (closed) return;
+    closed = true;
+    app.server.off('upgrade', onUpgrade);
+    for (const projectId of [...rooms.keys()]) {
+      destroyRoom(projectId, true);
+    }
+    for (const client of wss.clients) {
+      try {
+        client.terminate();
+      } catch {
+        /* ignore */
+      }
+    }
+    wss.close();
+  }
+
+  app.addHook('onClose', async () => {
+    close();
+  });
 
   return {
     rooms,
@@ -209,12 +283,16 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
       const room = rooms.get(projectId);
       if (room && (room.dirty || room.saveTimer)) saveRoomNow(room);
     },
+    evictRoom: (projectId: string) => {
+      destroyRoom(projectId, false);
+    },
     broadcastEvent: (projectId: string, event: unknown) => {
       const room = rooms.get(projectId);
       if (room) broadcast(room, event);
     },
     applyDoc: (projectId: string, doc: ProjectDoc) => {
-      const room = getRoom(projectId);
+      const room = rooms.get(projectId);
+      if (!room) return;
       const fresh = new Y.Doc();
       docToYDoc(doc, fresh);
       room.ydoc.destroy();
@@ -224,7 +302,6 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
         clearTimeout(room.saveTimer);
         room.saveTimer = undefined;
       }
-      opts.onSaveYState?.(projectId, encodeUpdate(Y.encodeStateAsUpdate(fresh)));
       broadcast(room, { type: 'replace', projectId, doc });
     },
     onlineUserIds: (projectId: string): string[] => {
@@ -232,12 +309,6 @@ export function attachCollab(app: FastifyInstance, opts: CollabHubOptions) {
       if (!room) return [];
       return [...room.clients.values()].map((p) => p.userId).filter(Boolean) as string[];
     },
-    close: () => {
-      for (const room of rooms.values()) {
-        if (room.dirty) saveRoomNow(room);
-        else if (room.saveTimer) clearTimeout(room.saveTimer);
-      }
-      wss.close();
-    },
+    close,
   };
 }

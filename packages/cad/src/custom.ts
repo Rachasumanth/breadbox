@@ -48,13 +48,25 @@ const TYPES: CadPrimitiveType[] = ['box', 'cylinder', 'sphere', 'cone', 'torus']
 const OPS: CadBooleanOperation[] = ['add', 'subtract', 'intersect'];
 
 /** Keep user-supplied geometry within predictable kernel and meshing limits. */
+export const MIN_CUSTOM_PRIMITIVE_DIMENSION_MM = 0.01;
 export const MAX_CUSTOM_PRIMITIVE_DIMENSION_MM = 1_000;
+export const MAX_CUSTOM_PRIMITIVE_POSITION_MM = 10_000;
+export const MAX_CUSTOM_PRIMITIVE_ROTATION_DEG = 3_600;
 export const MAX_CUSTOM_PRIMITIVE_SEGMENTS = 128;
 
-function vec3(value: unknown, label: string, fallback: [number, number, number]): [number, number, number] {
+function vec3(
+  value: unknown,
+  label: string,
+  fallback: [number, number, number],
+  maxAbs: number,
+  unit: string,
+): [number, number, number] {
   if (value === undefined) return fallback;
   if (!Array.isArray(value) || value.length !== 3 || value.some((n) => typeof n !== 'number' || !Number.isFinite(n))) {
     throw new Error(`${label} must be an array of 3 finite numbers.`);
+  }
+  if (value.some((n) => Math.abs(n) > maxAbs)) {
+    throw new Error(`${label} values must be within ±${maxAbs}${unit}.`);
   }
   return [value[0], value[1], value[2]];
 }
@@ -83,6 +95,9 @@ export function normalizeCustomSpec(spec: CustomCadSpec | undefined): Normalized
     if (size.length !== expectedLen) {
       throw new Error(`${label} (${p.type}) size must have ${expectedLen} value(s), got ${size.length}.`);
     }
+    if (size.some((n: number) => n < MIN_CUSTOM_PRIMITIVE_DIMENSION_MM)) {
+      throw new Error(`${label} (${p.type}) dimensions must be at least ${MIN_CUSTOM_PRIMITIVE_DIMENSION_MM} mm.`);
+    }
     if (size.some((n: number) => n > MAX_CUSTOM_PRIMITIVE_DIMENSION_MM)) {
       throw new Error(`${label} (${p.type}) dimensions must not exceed ${MAX_CUSTOM_PRIMITIVE_DIMENSION_MM} mm.`);
     }
@@ -96,7 +111,10 @@ export function normalizeCustomSpec(spec: CustomCadSpec | undefined): Normalized
     if (i === 0 && operation !== 'add') {
       throw new Error(`${label} must use operation "add" because it is the base solid.`);
     }
-    const segments = p.segments === undefined ? 32 : Number(p.segments);
+    if (p.segments !== undefined && typeof p.segments !== 'number') {
+      throw new Error(`${label} segments must be a number between 6 and ${MAX_CUSTOM_PRIMITIVE_SEGMENTS}.`);
+    }
+    const segments = p.segments === undefined ? 32 : p.segments;
     if (!Number.isFinite(segments) || segments < 6 || segments > MAX_CUSTOM_PRIMITIVE_SEGMENTS) {
       throw new Error(`${label} segments must be a number between 6 and ${MAX_CUSTOM_PRIMITIVE_SEGMENTS}.`);
     }
@@ -105,8 +123,8 @@ export function normalizeCustomSpec(spec: CustomCadSpec | undefined): Normalized
       ...(name ? { name } : {}),
       type: p.type,
       size,
-      position: vec3(p.position, `${label} position`, [0, 0, 0]),
-      rotationDeg: vec3(p.rotationDeg, `${label} rotationDeg`, [0, 0, 0]),
+      position: vec3(p.position, `${label} position`, [0, 0, 0], MAX_CUSTOM_PRIMITIVE_POSITION_MM, ' mm'),
+      rotationDeg: vec3(p.rotationDeg, `${label} rotationDeg`, [0, 0, 0], MAX_CUSTOM_PRIMITIVE_ROTATION_DEG, ' deg'),
       operation,
       segments: Math.round(segments),
     };

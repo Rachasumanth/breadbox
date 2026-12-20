@@ -6,9 +6,10 @@
  */
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import initSqlJs, { type Database, type SqlValue } from 'sql.js';
+import { atomicWriteFileSync } from './persistence.js';
 
 const require = createRequire(import.meta.url);
 const wasmPath = resolve(dirname(require.resolve('sql.js')), 'sql-wasm.wasm');
@@ -56,6 +57,7 @@ rawDb.run(`
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     owner_id TEXT NOT NULL,
+    -- Retained nullable for backward compatibility with existing database files.
     latest_yjs_state TEXT,
     head_commit_id TEXT,
     created_at TEXT NOT NULL,
@@ -106,14 +108,17 @@ rawDb.run(`
 `);
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+function writeDbSnapshot(): void {
+  atomicWriteFileSync(DB_FILE, Buffer.from(rawDb.export()), { mode: 0o600 });
+}
 export function persistDb(): void {
   if (persistTimer) return;
   persistTimer = setTimeout(() => {
     persistTimer = null;
     try {
-      writeFileSync(DB_FILE, Buffer.from(rawDb.export()));
-    } catch {
-      /* best-effort persistence */
+      writeDbSnapshot();
+    } catch (err) {
+      console.error('[db] Failed to persist SQLite snapshot:', err);
     }
   }, 60);
   persistTimer.unref?.();
@@ -124,9 +129,9 @@ export function flushDb(): void {
     persistTimer = null;
   }
   try {
-    writeFileSync(DB_FILE, Buffer.from(rawDb.export()));
-  } catch {
-    /* ignore */
+    writeDbSnapshot();
+  } catch (err) {
+    console.error('[db] Failed to flush SQLite snapshot:', err);
   }
 }
 
@@ -158,10 +163,7 @@ function loadAuthSecret(): string {
       if (existing) return existing;
     }
     const generated = randomBytes(32).toString('hex');
-    writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
-    // writeFileSync's mode only applies at creation; chmod also handles an
-    // existing empty file and makes the intended permissions explicit.
-    chmodSync(SECRET_FILE, 0o600);
+    atomicWriteFileSync(SECRET_FILE, generated, { mode: 0o600 });
     return generated;
   } catch (error) {
     if (process.env.NODE_ENV === 'production') {
@@ -343,9 +345,6 @@ export function ensureProjectRow(id: string, name: string, ownerId: string, crea
 }
 export function getProjectMeta(id: string): any {
   return get('SELECT * FROM projects WHERE id = ?', [id]);
-}
-export function updateProjectYState(id: string, stateBase64: string): void {
-  run('UPDATE projects SET latest_yjs_state = ?, updated_at = ? WHERE id = ?', [stateBase64, new Date().toISOString(), id]);
 }
 export function getMemberRole(projectId: string, userId: string): 'owner' | 'editor' | 'viewer' | null {
   const row = get('SELECT role FROM project_members WHERE project_id = ? AND user_id = ?', [projectId, userId]);

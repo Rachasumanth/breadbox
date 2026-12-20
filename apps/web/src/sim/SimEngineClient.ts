@@ -181,7 +181,12 @@ export class SimEngineClient {
     if (!this.worker) {
       const w = new Worker(new URL('./SimWorker.ts', import.meta.url), { type: 'module', name: 'breadbox-sim' });
       w.onmessage = (ev: MessageEvent) => this.handleMessage(ev.data as FromWorker);
+      w.onmessageerror = () => {
+        if (this.disposed) return;
+        this.setState({ status: 'error', error: 'Simulation worker message could not be deserialized' });
+      };
       w.onerror = (ev: ErrorEvent) => {
+        if (this.disposed) return;
         this.setState({ status: 'error', error: ev.message || 'Simulation worker crashed' });
       };
       this.worker = w;
@@ -335,12 +340,20 @@ export class SimEngineClient {
 
   dispose(): void {
     this.disposed = true;
-    try {
-      this.worker?.terminate();
-    } catch {
-      /* ignore */
-    }
+    const w = this.worker;
     this.worker = null;
+    if (w) {
+      w.onmessage = null;
+      w.onerror = null;
+      w.onmessageerror = null;
+      try {
+        w.terminate();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.tickListeners.clear();
+    this.stateListeners.clear();
   }
 
   // ── Controls ───────────────────────────────────────────────────────────────
@@ -489,6 +502,7 @@ export class SimEngineClient {
   // ── Worker messages ────────────────────────────────────────────────────────
 
   private handleMessage(msg: FromWorker): void {
+    if (this.disposed) return;
     switch (msg.type) {
       case 'ready': {
         const keepArena = this.state.arena ?? msg.arena;
@@ -554,7 +568,10 @@ export class SimEngineClient {
         break;
       }
       case 'error': {
-        this.setState({ error: msg.message });
+        this.setState({
+          ...(this.state.status === 'loading' ? { status: 'error' as const } : {}),
+          error: msg.message,
+        });
         break;
       }
       case 'policyLoaded': {

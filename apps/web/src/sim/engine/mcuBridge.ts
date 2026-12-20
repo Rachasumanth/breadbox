@@ -1,6 +1,16 @@
 import { AvrSimulator } from '@breadbox/sim/runtime';
 import type { PartLookup, ProjectDoc } from '@breadbox/schema';
 
+export const SUPPORTED_AVR_BOARDS = ['arduino-uno-r3', 'arduino-nano-v3'] as const;
+
+export function isSupportedAvrBoard(board: string | undefined): boolean {
+  return !!board && (SUPPORTED_AVR_BOARDS as readonly string[]).includes(board);
+}
+
+export function unsupportedBoardMessage(board: string | undefined): string {
+  return `${board || 'This board'} has no in-browser firmware loop yet — load an RL policy or use an Arduino Uno/Nano.`;
+}
+
 /**
  * Closed-loop bridge for AVR firmware (Arduino Uno / Nano) inside the physics
  * worker.  The internal T3 power model of AvrSimulator is disabled: the
@@ -11,6 +21,9 @@ export class AvrMcuBridge {
   readonly board: string;
 
   constructor(doc: ProjectDoc, catalog: PartLookup, hex: string, board: string) {
+    if (!isSupportedAvrBoard(board)) {
+      throw new Error(unsupportedBoardMessage(board));
+    }
     this.sim = new AvrSimulator(doc, catalog, hex, { enablePowerModel: false });
     this.board = board;
   }

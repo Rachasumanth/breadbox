@@ -6,7 +6,13 @@ import { runManifoldCad, type EngineComponent, type EngineOptions } from './mani
 import type { CadPrimitive, CustomCadSpec } from './custom.js';
 
 export type { CadPrimitive, CustomCadSpec, CadPrimitiveType, CadBooleanOperation } from './custom.js';
-export { MAX_CUSTOM_PRIMITIVE_DIMENSION_MM, MAX_CUSTOM_PRIMITIVE_SEGMENTS } from './custom.js';
+export {
+  MIN_CUSTOM_PRIMITIVE_DIMENSION_MM,
+  MAX_CUSTOM_PRIMITIVE_DIMENSION_MM,
+  MAX_CUSTOM_PRIMITIVE_POSITION_MM,
+  MAX_CUSTOM_PRIMITIVE_ROTATION_DEG,
+  MAX_CUSTOM_PRIMITIVE_SEGMENTS,
+} from './custom.js';
 export { STEP_EXPORT_UNAVAILABLE_REASON } from './manifoldEngine.js';
 export {
   analyzeMeshDfm,
@@ -175,6 +181,17 @@ export function buildCadRequest(doc: ProjectDoc, catalog: PartLookup, kind: CadK
   return { kind, components, options: mergedOptions };
 }
 
+export function isRealStepPayload(stepBase64: string | undefined): boolean {
+  if (typeof stepBase64 !== 'string' || !stepBase64.trim()) return false;
+  const stepText = Buffer.from(stepBase64, 'base64').toString('utf8');
+  return (
+    stepText.includes('ISO-10303-21;') &&
+    /\bDATA\s*;/.test(stepText) &&
+    /^#\d+\s*=/m.test(stepText) &&
+    stepText.includes('END-ISO-10303-21;')
+  );
+}
+
 export function runCad(request: CadRequest, opts: { python?: string; timeoutMs?: number } = {}): CadResult {
   const python = opts.python ?? process.env.BREADBOX_PYTHON ?? 'python3';
   let script: string;
@@ -213,12 +230,27 @@ export function runCad(request: CadRequest, opts: { python?: string; timeoutMs?:
   if (!parsed.ok) {
     return { ok: false, error: parsed.error ?? 'CAD generation failed', diagnostics };
   }
+  let stepBase64: string | undefined = typeof parsed.stepBase64 === 'string' && parsed.stepBase64.trim() ? parsed.stepBase64 : undefined;
+  let stepUnavailableReason: string | undefined = typeof parsed.stepUnavailableReason === 'string' ? parsed.stepUnavailableReason : undefined;
+  if (stepBase64 && !isRealStepPayload(stepBase64)) {
+    stepBase64 = undefined;
+    stepUnavailableReason =
+      stepUnavailableReason ??
+      'Exact STEP (B-rep) payload from CAD worker was empty or contained no geometry entities. Use STL or 3MF instead.';
+    diagnostics.push({
+      code: 'STEP_UNAVAILABLE',
+      severity: 'info',
+      title: 'STEP export unavailable',
+      message: stepUnavailableReason,
+      anchors: [],
+    });
+  }
   return {
     ok: true,
     kind: parsed.kind,
     stlBase64: parsed.stlBase64,
-    stepBase64: parsed.stepBase64,
-    stepUnavailableReason: parsed.stepUnavailableReason,
+    ...(stepBase64 ? { stepBase64 } : {}),
+    ...(stepUnavailableReason ? { stepUnavailableReason } : {}),
     dfm: parsed.dfm,
     extra: parsed.extra,
     diagnostics,

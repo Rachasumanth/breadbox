@@ -9,7 +9,6 @@ import {
 import {
   buildNetlist,
   pinKey,
-  boardGroundNets,
   isGroundedThroughBoard,
   connectedPinsOfComponent,
   type Netlist,
@@ -53,14 +52,15 @@ function compAnchor(netlist: Netlist, componentId: string) {
 }
 
 function netVoltage(net: ResolvedNet): number | undefined {
-  if (net.railVoltage !== undefined) return net.railVoltage;
+  // Prefer an explicit power source's actual voltage over a board input pin's nominal max domain (e.g. VIN=12).
   for (const p of net.pins) {
     if (p.part.behavioral?.kind === 'power_source' && p.pin.role === 'power') {
       const voc = p.part.behavioral.params.vocV;
-      if (typeof voc === 'number') return voc;
+      if (typeof voc === 'number' && Number.isFinite(voc)) return voc;
       return p.pin.voltageDomain;
     }
   }
+  if (net.railVoltage !== undefined) return net.railVoltage;
   return undefined;
 }
 
@@ -84,7 +84,7 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
     out.push(
       d(
         `ERC_${issue.code}`,
-        issue.code === 'EMPTY_NET' || issue.code === 'UNKNOWN_PART' ? 'error' : 'error',
+        'error',
         'Project structure problem',
         `${issue.message} (${issue.path})`,
         [],
@@ -111,6 +111,34 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
           ),
         );
       }
+      // 1a-bis. Board power rail shorted to ground or two distinct power rails shorted together
+      const boardPowerPins = boardPinsOnNet(net).filter((p) => p.pin.role === 'power' && p.pin.rail);
+      const boardGndPins = boardPinsOnNet(net).filter((p) => p.pin.role === 'ground');
+      if (boardPowerPins.length > 0 && boardGndPins.length > 0) {
+        out.push(
+          d(
+            'ERC_POWER_GROUND_SHORT',
+            'error',
+            `Power rail ${boardPowerPins[0].pin.rail} is shorted to ground`,
+            `${boardPowerPins.map((p) => p.pin.id).join(', ')} and ${boardGndPins.map((p) => p.pin.id).join(', ')} share net ${net.id}. This is a direct short circuit.`,
+            [...boardPowerPins.map(pinAnchor), ...boardGndPins.map(pinAnchor)],
+            { why: 'Connecting a supply rail directly to GND creates a short circuit that can trip USB protection or damage the board.' },
+          ),
+        );
+      }
+      const distinctRails = [...new Set(boardPowerPins.map((p) => p.pin.rail!))];
+      if (distinctRails.length > 1) {
+        out.push(
+          d(
+            'ERC_RAIL_SHORT',
+            'error',
+            `Power rails ${distinctRails.join(' and ')} are shorted together`,
+            `Pins ${boardPowerPins.map((p) => p.pin.id).join(', ')} share net ${net.id}. Separate rails must not be tied together.`,
+            boardPowerPins.map(pinAnchor),
+            { why: 'Shorting two supply rails at different voltages (e.g. 5V and 3V3 or VIN) can damage the regulator and connected components.' },
+          ),
+        );
+      }
     }
 
     // 1b. UART conflict (D0/D1 used while Serial is active)
@@ -131,7 +159,7 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
               `Your firmware uses Serial, but ${pinId} (${pinId === rules.uart.tx ? 'TX' : 'RX'}) is wired to another component. Uploads and the serial monitor may fail.`,
               [pinAnchor(rp)],
               {
-                why: 'On Uno/Nano, D0 and D1 are shared with the USB-UART bridge used for uploading and the serial monitor.',
+                why: `On ${board.part.name}, ${rules.uart.rx} and ${rules.uart.tx} are shared with the USB-UART bridge used for uploading and the serial monitor.`,
                 data: { pinId },
               },
             ),
@@ -146,7 +174,7 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
       const net = netlist.nets.find((n) => n.id === vinPin.netId);
       const vinRail = rules.rails.find((r) => r.id === 'VIN');
       const source = net?.pins.find((p) => p.part.behavioral?.kind === 'power_source' && p.pin.role === 'power');
-      if (source && vinRail && typeof source.part.behavioral?.params.vocV === 'number') {
+      if (source && vinRail && typeof source.part.behavioral?.params.vocV === 'number' && Number.isFinite(source.part.behavioral.params.vocV)) {
         const voc = source.part.behavioral.params.vocV as number;
         if (voc < (vinRail.minV ?? 0) || voc > (vinRail.maxV ?? Infinity)) {
           out.push(
@@ -236,7 +264,7 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
         const num = pinNumber(pinId);
         const firmwareDrives =
           num !== undefined &&
-          (new RegExp(`pinMode\\s*\\(\\s*${num}\\s*,\\s*OUTPUT\\s*\\)`).test(fwSourceAll) ||
+          (new RegExp(`pinMode\\s*\\(\\s*${num}\\s*,\\s*(OUTPUT|INPUT_PULLUP|INPUT_PULLDOWN)\\s*\\)`).test(fwSourceAll) ||
             new RegExp(`digitalWrite\\s*\\(\\s*${num}\\s*,`).test(fwSourceAll) ||
             new RegExp(`analogWrite\\s*\\(\\s*${num}\\s*,`).test(fwSourceAll));
         if (drivesInput || firmwareDrives) {
@@ -309,7 +337,7 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
               `Board pin ${boardDataPins[0].pin.id} is wired directly to ${p.part.name}.${p.pin.id}. Use a motor driver / relay and a separate power supply.`,
               [pinAnchor(boardDataPins[0]), pinAnchor(p)],
               {
-                why: 'An ATmega328P pin can source at most ~20 mA (40 mA absolute max) — a motor can draw 800 mA and will damage the pin.',
+                why: `A ${board?.part.name ?? 'microcontroller'} GPIO pin can source at most ~${rules?.pinCurrentRecommendedMa ?? 20} mA — a motor can draw hundreds of mA and will damage the pin.`,
                 data: { componentId: p.componentId, pinId: p.pin.id, maxPinMa: rules?.pinCurrentRecommendedMa },
               },
             ),
@@ -317,11 +345,14 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
         }
       }
 
-      // 2c. LED without a series resistor
+      // 2c. LED without a series resistor (check either anode or cathode side)
       for (const p of otherPins) {
         if (p.part.behavioral?.kind === 'led' && p.pin.id === 'A') {
-          const resistorPresent = net.pins.some((q) => q.part.behavioral?.kind === 'resistor');
-          if (!resistorPresent) {
+          const anodeHasResistor = net.pins.some((q) => q.part.behavioral?.kind === 'resistor');
+          const cathodePin = netlist.pins.get(pinKey({ componentId: p.componentId, pinId: 'K' }));
+          const cathodeNet = cathodePin?.netId ? netlist.nets.find((n) => n.id === cathodePin.netId) : undefined;
+          const cathodeHasResistor = cathodeNet?.pins.some((q) => q.part.behavioral?.kind === 'resistor') ?? false;
+          if (!anodeHasResistor && !cathodeHasResistor) {
             out.push(
               d(
                 'ERC_LED_NO_RESISTOR',
@@ -364,14 +395,15 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
       if (p.pin.role === 'analog_out' && p.netId) {
         const hasAdc = boardDataPins.some((bp) => bp.pin.capabilities?.includes('adc'));
         if (!hasAdc && board) {
+          const adcHint = rules?.analogPins?.length ? rules.analogPins.join(', ') : 'an ADC-capable pin';
           out.push(
             d(
               'ERC_ANALOG_REQUIRES_ADC',
               'error',
               `${p.part.name} analog output needs an ADC pin`,
-              `${p.part.name}.${p.pin.id} is an analog output but is wired to ${boardDataPins.map((bp) => bp.pin.id).join(', ') || 'no MCU pin'}. Connect it to A0–A5.`,
+              `${p.part.name}.${p.pin.id} is an analog output but is wired to ${boardDataPins.map((bp) => bp.pin.id).join(', ') || 'no MCU pin'}. Connect it to an ADC pin (${adcHint}).`,
               [pinAnchor(p), ...boardDataPins.map(pinAnchor)],
-              { why: 'Only the A0–A5 pins are connected to the ATmega328P analog-to-digital converter.' },
+              { why: `Only the ADC-capable pins on ${board.part.name} are connected to the analog-to-digital converter.` },
             ),
           );
         }
@@ -430,6 +462,17 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
               { data: { need, railV: vNet } },
             ),
           );
+        } else if (need === 5 && p.pin.rail === '5V' && vNet > 6) {
+          out.push(
+            d(
+              'ERC_VOLTAGE_MISMATCH',
+              'error',
+              `${p.part.name} is a 5 V part on a ${vNet} V rail`,
+              `${p.part.name}.${p.pin.id} expects 5 V but is powered from a ${vNet} V supply. Use a regulated 5 V rail.`,
+              [pinAnchor(p)],
+              { why: 'Connecting a 5 V sensor or actuator directly to a higher-voltage battery can permanently damage it.', data: { need, railV: vNet } },
+            ),
+          );
         }
       }
     }
@@ -452,7 +495,6 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
 
   // ── 3. Component-level checks ─────────────────────────────────────────────
   const hasBoard = !!board;
-  const groundNets = boardGroundNets(netlist);
 
   for (const [componentId, comp] of Object.entries(doc.components)) {
     const part = catalog.get(comp.partId);
@@ -545,7 +587,7 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
                 `${part.name} SDA is not on ${rules.i2c.sda}`,
                 `${part.name} SDA must connect to ${rules.i2c.sda} (SDA) and SCL to ${rules.i2c.scl} on ${board.part.name}.`,
                 [pinAnchor(sdaRp)],
-                { why: `On Uno/Nano the hardware I2C bus is fixed to ${rules.i2c.sda} (SDA) and ${rules.i2c.scl} (SCL).` },
+                { why: `On ${board.part.name}, the configured hardware I2C bus uses ${rules.i2c.sda} (SDA) and ${rules.i2c.scl} (SCL).` },
               ),
             );
           }
@@ -561,7 +603,7 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
                 `${part.name} SCL is not on ${rules.i2c.scl}`,
                 `${part.name} SCL must connect to ${rules.i2c.scl} (SCL) on ${board.part.name}.`,
                 [pinAnchor(sclRp)],
-                { why: `On Uno/Nano the hardware I2C bus is fixed to ${rules.i2c.sda} (SDA) and ${rules.i2c.scl} (SCL).` },
+                { why: `On ${board.part.name}, the configured hardware I2C bus uses ${rules.i2c.sda} (SDA) and ${rules.i2c.scl} (SCL).` },
               ),
             );
           }

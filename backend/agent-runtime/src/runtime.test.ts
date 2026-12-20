@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getTemplate } from '@breadbox/projects';
 import { LocalFallbackProvider, SequentialProvider, type ModelProvider, type ModelRequest, type ModelResponse } from '@breadbox/agent-sdk';
-import { FallbackModelProvider, parseRunLimits, registerAgentRuntime, resolveAgentProvider } from './index.js';
+import { FallbackModelProvider, parseRunLimits, registerAgentRuntime, resolveAgentModels, resolveAgentProvider } from './index.js';
 import { registerAgentCommandRoutes } from './commands.js';
 
 type TestUser = { id: string; email: string | null; verifiedEmail: boolean };
@@ -141,6 +141,57 @@ describe('agent runtime — Arena AI fallback chain', () => {
 
   it('requires model IDs from environment configuration instead of inventing a Fireworks default', () => {
     expect(resolveAgentProvider({ FIREWORKS_API_KEY: 'fw_test' } as NodeJS.ProcessEnv, 'fireworks')).toBeInstanceOf(LocalFallbackProvider);
+  });
+
+  it('resolves dynamic model tiers and request timeout from env', () => {
+    const models = resolveAgentModels({
+      FIREWORKS_MODEL: 'custom-main-model',
+      FIREWORKS_MODEL_FRONTIER: 'custom-frontier-model',
+      FIREWORKS_MODEL_VISION: 'custom-vision-model',
+      ARENA_MODEL: 'custom-arena-model',
+      ARENA_MODEL_REASONING: 'custom-arena-reasoning',
+      ARENA_MODEL_VISION: 'custom-arena-vision',
+      AGENT_REQUEST_TIMEOUT_MS: '45000',
+    } as NodeJS.ProcessEnv);
+    expect(models).toEqual({
+      fireworksModel: 'custom-main-model',
+      fireworksReasoningModel: 'custom-frontier-model',
+      fireworksVisionModel: 'custom-vision-model',
+      arenaModel: 'custom-arena-model',
+      arenaReasoningModel: 'custom-arena-reasoning',
+      arenaVisionModel: 'custom-arena-vision',
+      requestTimeoutMs: 45_000,
+    });
+  });
+
+  it('health exposes dynamic vision models and request timeout', async () => {
+    const app = Fastify();
+    registerAgentRuntime(app, {
+      env: {
+        AGENT_PROVIDER: 'local',
+        FIREWORKS_API_KEY: 'fw_test',
+        FIREWORKS_MODEL: 'fw-main',
+        FIREWORKS_MODEL_VISION: 'fw-vision',
+        ARENA_API_KEY: 'sk-arena-1',
+        ARENA_MODEL: 'arena-main',
+        ARENA_MODEL_REASONING: 'arena-reason',
+        ARENA_MODEL_VISION: 'arena-vision',
+        AGENT_REQUEST_TIMEOUT_MS: '30000',
+      } as NodeJS.ProcessEnv,
+      getUser: () => ({ id: 'guest_1', email: null, verifiedEmail: false }),
+    });
+    await app.ready();
+    try {
+      const res = await app.inject({ method: 'GET', url: '/api/agent/health' });
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      expect(body.modelVision).toBe('fw-vision');
+      expect(body.arenaModelReasoning).toBe('arena-reason');
+      expect(body.arenaModelVision).toBe('arena-vision');
+      expect(body.requestTimeoutMs).toBe(30_000);
+    } finally {
+      await app.close();
+    }
   });
 });
 

@@ -10,6 +10,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import type { ProjectDoc } from '@breadbox/schema';
 import { authUserFromRequest, requireSession } from './auth.js';
+import { createRateLimiter } from './security.js';
 import {
   acceptProjectInvite,
   addChatMessage,
@@ -315,8 +316,12 @@ function publicChatMessage(message: DbChatMessage) {
 }
 
 export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): void {
+  const socialLimiter = createRateLimiter({ defaultMax: 60, defaultWindowMs: 10 * 60 * 1000 });
+  const chatLimiter = createRateLimiter({ defaultMax: 60, defaultWindowMs: 60 * 1000 });
+
   // ── Invite link validation (public — join page shows project info before sign-in) ──
   app.get('/api/invites/:token', async (req, reply) => {
+    if (!socialLimiter.allow(`invite-preview:${req.ip}`, 60)) return reply.code(429).send({ error: 'Too many requests — try again shortly.' });
     const { token } = req.params as { token: string };
     const invite = findInviteByToken(token);
     const status = inviteStatus(invite);
@@ -342,6 +347,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
     // Direct-link multiplayer: any session may accept an invite — guests included.
     const user = requireSession(req, reply);
     if (!user) return;
+    if (!socialLimiter.allow(`invite-accept:${user.id}:${req.ip}`, 30)) return reply.code(429).send({ error: 'Too many requests — try again shortly.' });
     const { token } = req.params as { token: string };
     const invite = findInviteByToken(token);
     const status = inviteStatus(invite);
@@ -360,7 +366,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
         text: `${userDisplayName(user)} joined via invite link`,
         ref_json: null,
       });
-      hooks.hub.broadcastEvent(invite.project_id, { type: 'chat', message: systemMsg });
+      hooks.hub.broadcastEvent(invite.project_id, { type: 'chat', message: publicChatMessage(systemMsg) });
       hooks.hub.broadcastEvent(invite.project_id, { type: 'members' });
     }
     return { ok: true, projectId: invite.project_id, role: already ?? invite.role, project };
@@ -371,6 +377,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
     const { id } = req.params as { id: string };
     const access = checkAccess(req, reply, id, 'editor');
     if (!access) return;
+    if (!socialLimiter.allow(`invite-create:${access.user.id}`, 30)) return reply.code(429).send({ error: 'Too many invites created — try again shortly.' });
     const body = (req.body ?? {}) as { role?: unknown; expiresInDays?: unknown; maxUses?: unknown };
     if (body.role !== undefined && body.role !== 'editor' && body.role !== 'viewer') {
       return reply.code(400).send({ error: 'Role must be editor or viewer' });
@@ -475,6 +482,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
     const { id } = req.params as { id: string };
     const access = checkAccess(req, reply, id, 'editor');
     if (!access) return;
+    if (!chatLimiter.allow(`chat:${access.user.id}:${id}`, 60)) return reply.code(429).send({ error: 'Slow down — too many chat messages.' });
     const body = (req.body ?? {}) as { text?: unknown; refs?: unknown };
     if (typeof body.text !== 'string') return reply.code(400).send({ error: 'Message text must be a string' });
     const text = sanitizeText(body.text, 2000);
@@ -534,6 +542,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
     const { id } = req.params as { id: string };
     const access = checkAccess(req, reply, id, 'editor');
     if (!access) return;
+    if (!socialLimiter.allow(`commit:${access.user.id}`, 30)) return reply.code(429).send({ error: 'Too many commits — try again shortly.' });
     const body = (req.body ?? {}) as { message?: string; tag?: string };
     const message = sanitizeText(String(body.message ?? ''), 200);
     if (!message) return reply.code(400).send({ error: 'Commit message is required' });
@@ -554,7 +563,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
       project_id: id,
       parent_commit_id: head?.id ?? null,
       author_id: access.user.id,
-      author_email: access.user.email ?? 'unknown@breadbox.local',
+      author_email: commitAuthorEmail(access.user),
       message,
       tag,
       snapshot_json: JSON.stringify(snapshot),
@@ -609,12 +618,15 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
     if (!target) return reply.code(404).send({ error: 'Commit not found' });
     const access = checkAccess(req, reply, target.project_id, 'editor');
     if (!access) return;
+    if (!socialLimiter.allow(`restore:${access.user.id}`, 20)) return reply.code(429).send({ error: 'Too many restore requests — try again shortly.' });
     const projectId = target.project_id;
     hooks.hub.flush(projectId);
     const current = hooks.getProject(projectId);
     if (!current) return reply.code(404).send({ error: 'Project not found' });
     const head = getHeadCommit(projectId);
     const restored = JSON.parse(target.snapshot_json) as ProjectDoc;
+    restored.id = projectId;
+    restored.meta.ownerId = current.meta.ownerId;
     restored.meta.rev = (current.meta.rev ?? 0) + 1;
     restored.meta.updatedAt = new Date().toISOString();
     const diff = computeCommitDiff(current, restored);
@@ -625,7 +637,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
       project_id: projectId,
       parent_commit_id: head?.id ?? null,
       author_id: access.user.id,
-      author_email: access.user.email ?? 'unknown@breadbox.local',
+      author_email: commitAuthorEmail(access.user),
       message,
       tag: 'rollback',
       snapshot_json: JSON.stringify(restored),

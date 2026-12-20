@@ -189,4 +189,18 @@ describe('voice transcription routes', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('rate-limits repeated transcription requests per session', async () => {
+    process.env.TRANSCRIBE_DISABLE_LOCAL = '1';
+    const app = await makeApp();
+    const cookie = guestCookieHeader();
+    const payload = { audioBase64: Buffer.alloc(1024, 1).toString('base64'), mime: 'audio/webm' };
+    let lastStatus = 0;
+    for (let i = 0; i < 21; i++) {
+      const res = await app.inject({ method: 'POST', url: '/api/agent/transcribe', headers: { cookie }, payload });
+      lastStatus = res.statusCode;
+      if (i < 20) expect(res.statusCode).toBe(503);
+    }
+    expect(lastStatus).toBe(429);
+  });
 });

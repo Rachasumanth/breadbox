@@ -83,6 +83,18 @@ export function detectMuJoCo(python = process.env.BREADBOX_PYTHON ?? 'python3'):
   return res.status === 0;
 }
 
+const MIN_DURATION_S = 0.001;
+const MAX_DURATION_S = 30.0;
+const MAX_TIMEOUT_MS = 300_000;
+const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_COSIM_OUTPUT_BYTES = 32 * 1024 * 1024;
+
+function finiteBounded(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === 'number' ? value : Number.NaN;
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
 export function buildCoSimRequest(doc: ProjectDoc, catalog: PartLookup, opts: CoSimOptions = {}): CoSimRequest {
   const comps = Object.values(doc.components);
   const partOf = (c: (typeof comps)[number]) => catalog.get(c.partId);
@@ -90,13 +102,13 @@ export function buildCoSimRequest(doc: ProjectDoc, catalog: PartLookup, opts: Co
   // Battery / power source (prefer explicit battery; fall back to USB-like defaults)
   const source = comps.find((c) => partOf(c)?.behavioral?.kind === 'power_source');
   const srcParams = (source ? partOf(source)?.behavioral?.params : undefined) ?? {};
-  const vocV = typeof srcParams.vocV === 'number' ? (srcParams.vocV as number) : 5;
-  const rintOhm = typeof srcParams.rintOhm === 'number' ? (srcParams.rintOhm as number) : 0.25;
+  const vocV = finiteBounded(srcParams.vocV, 5, 0.1, 1000);
+  const rintOhm = finiteBounded(srcParams.rintOhm, 0.25, 1e-4, 1000);
 
   // Driver voltage drop
   const driver = comps.find((c) => partOf(c)?.behavioral?.kind === 'motor_driver');
   const driverParams = (driver ? partOf(driver)?.behavioral?.params : undefined) ?? {};
-  const driverDropV = typeof driverParams.dropV === 'number' ? (driverParams.dropV as number) : 0;
+  const driverDropV = finiteBounded(driverParams.dropV, 0, 0, 100);
 
   // Motors
   const motors = comps
@@ -105,10 +117,10 @@ export function buildCoSimRequest(doc: ProjectDoc, catalog: PartLookup, opts: Co
       const p = partOf(c)!.behavioral!.params;
       return {
         id: c.id,
-        resistanceOhm: typeof p.resistanceOhm === 'number' ? (p.resistanceOhm as number) : 7.5,
+        resistanceOhm: finiteBounded(p.resistanceOhm, 7.5, 0.01, 10_000),
         inductanceH: 0.001,
-        nominalV: typeof p.nominalV === 'number' ? (p.nominalV as number) : 6,
-        stallCurrentA: typeof p.stallCurrentA === 'number' ? (p.stallCurrentA as number) : 0.8,
+        nominalV: finiteBounded(p.nominalV, 6, 0.1, 1000),
+        stallCurrentA: finiteBounded(p.stallCurrentA, 0.8, 0.001, 1000),
       };
     });
   if (motors.length === 0) {
@@ -124,21 +136,28 @@ export function buildCoSimRequest(doc: ProjectDoc, catalog: PartLookup, opts: Co
     if (!part || !kind) continue;
     if (kind === 'capacitor') {
       const uf = part.behavioral?.params.capacitanceUf;
-      if (typeof uf === 'number') capacitorUf += uf;
+      if (typeof uf === 'number' && Number.isFinite(uf) && uf > 0) capacitorUf += uf;
       continue;
     }
     if (['power_source', 'dc_motor', 'pump', 'motor_driver', 'mechanical', 'resistor', 'mcu_board'].includes(kind)) continue;
     // Count modules powered from the board rail or a source
-    baseLoadA += (part.electrical.typicalCurrentMa ?? 0) / 1000;
+    const ma = part.electrical.typicalCurrentMa ?? 0;
+    if (Number.isFinite(ma) && ma > 0) baseLoadA += ma / 1000;
   }
   const board = comps.find((c) => !!partOf(c)?.electrical.boardRules);
-  const idleMa = board ? Number(partOf(board)?.behavioral?.params.idleMa ?? 50) : 50;
-  baseLoadA += idleMa / 1000;
+  const rawIdleMa = board ? Number(partOf(board)?.behavioral?.params.idleMa ?? 50) : 50;
+  const idleMa = finiteBounded(rawIdleMa, 50, 0, 10_000);
+  baseLoadA = finiteBounded(baseLoadA + idleMa / 1000, 0.05, 0, 1000);
+  capacitorUf = finiteBounded(capacitorUf, 0, 0, 1_000_000);
 
   const nominalV = motors[0].nominalV;
-  const driveVoltageV = Math.max(1, nominalV * 0.67); // typical running back-EMF at ~2/3 duty
-  const durationS = opts.durationS ?? 1.0;
-  const stallAtS = opts.stallAtS ?? durationS * 0.5;
+  const driveVoltageV = finiteBounded(Math.max(1, nominalV * 0.67), 4.0, 0, 1000); // typical running back-EMF at ~2/3 duty
+  const durationS = finiteBounded(opts.durationS, 1.0, MIN_DURATION_S, MAX_DURATION_S);
+  const stallAtS = finiteBounded(opts.stallAtS, durationS * 0.5, 0, durationS);
+  const blockAfterS =
+    opts.blockAfterS !== undefined && Number.isFinite(opts.blockAfterS)
+      ? finiteBounded(opts.blockAfterS, durationS, 0, durationS)
+      : undefined;
 
   return {
     battery: { vocV, rintOhm },
@@ -151,16 +170,14 @@ export function buildCoSimRequest(doc: ProjectDoc, catalog: PartLookup, opts: Co
     driveVoltageV,
     mechanical: {
       enabled: opts.mechanical !== false,
-      wheelTorquePerAmp: opts.wheelTorquePerAmp ?? 0.095,
-      wheelRadiusM: opts.wheelRadiusM ?? 0.0325,
-      massKg: opts.massKg ?? 0.35,
-      durationS: opts.durationS ?? 1.0,
-      ...(opts.blockAfterS !== undefined ? { blockAfterS: opts.blockAfterS } : {}),
+      wheelTorquePerAmp: finiteBounded(opts.wheelTorquePerAmp, 0.095, 0, 100),
+      wheelRadiusM: finiteBounded(opts.wheelRadiusM, 0.0325, 0.005, 1.0),
+      massKg: finiteBounded(opts.massKg, 0.35, 0.01, 1000),
+      durationS,
+      ...(blockAfterS !== undefined ? { blockAfterS } : {}),
     },
   };
 }
-
-const MAX_COSIM_OUTPUT_BYTES = 32 * 1024 * 1024;
 
 /** Run the Python worker without blocking the API server's event loop. */
 export async function runCoSim(doc: ProjectDoc, catalog: PartLookup, opts: CoSimOptions = {}): Promise<CoSimResult> {
@@ -172,11 +189,16 @@ export async function runCoSim(doc: ProjectDoc, catalog: PartLookup, opts: CoSim
     return { ok: false, error: (e as Error).message, diagnostics: [] };
   }
   const req = buildCoSimRequest(doc, catalog, opts);
-  const timeoutMs = opts.timeoutMs ?? 120_000;
+  const rawTimeoutMs = opts.timeoutMs;
+  if (rawTimeoutMs !== undefined && (!Number.isFinite(rawTimeoutMs) || rawTimeoutMs <= 0)) {
+    return { ok: false, error: `Invalid co-sim timeoutMs: ${String(rawTimeoutMs)}`, diagnostics: [] };
+  }
+  const timeoutMs = Math.min(MAX_TIMEOUT_MS, Math.max(1, rawTimeoutMs ?? DEFAULT_TIMEOUT_MS));
 
   return new Promise<CoSimResult>((resolveResult) => {
     let stdout = '';
     let stderr = '';
+    let outputBytes = 0;
     let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let child: ReturnType<typeof spawn> | undefined;
@@ -188,6 +210,13 @@ export async function runCoSim(doc: ProjectDoc, catalog: PartLookup, opts: CoSim
       resolveResult(result);
     };
     const kill = () => {
+      try {
+        child?.stdout?.destroy();
+        child?.stderr?.destroy();
+        child?.stdin?.destroy();
+      } catch {
+        /* ignore */
+      }
       try {
         child?.kill('SIGKILL');
       } catch {
@@ -212,51 +241,66 @@ export async function runCoSim(doc: ProjectDoc, catalog: PartLookup, opts: CoSim
     }
 
     const append = (chunk: Buffer | string, stream: 'stdout' | 'stderr') => {
+      if (settled) return;
+      const chunkBytes = Buffer.isBuffer(chunk) ? chunk.byteLength : Buffer.byteLength(chunk);
+      outputBytes += chunkBytes;
+      if (outputBytes > MAX_COSIM_OUTPUT_BYTES) {
+        fail(`Co-sim worker exceeded the ${MAX_COSIM_OUTPUT_BYTES}-byte output limit`);
+        return;
+      }
       const text = String(chunk);
       if (stream === 'stdout') stdout += text;
       else stderr += text;
-      if (Buffer.byteLength(stdout) + Buffer.byteLength(stderr) > MAX_COSIM_OUTPUT_BYTES) {
-        fail(`Co-sim worker exceeded the ${MAX_COSIM_OUTPUT_BYTES}-byte output limit`);
-      }
     };
     childStdout.on('data', (chunk: Buffer | string) => append(chunk, 'stdout'));
     childStderr.on('data', (chunk: Buffer | string) => append(chunk, 'stderr'));
     child.on('error', (e) => finish({ ok: false, error: `Co-sim worker failed to start: ${e.message}`, diagnostics: [] }));
     childStdin.on('error', (e) => fail(`Co-sim worker input failed: ${e.message}`));
-    child.on('close', (status) => {
+    child.on('close', (status, signal) => {
       if (settled) return;
       if (status !== 0) {
-        finish({ ok: false, error: `Co-sim worker exited with ${status}: ${stderr.slice(-400)}`, diagnostics: [] });
+        const why = signal ? `terminated by ${signal}` : `exited with ${status}`;
+        finish({ ok: false, error: `Co-sim worker ${why}: ${stderr.slice(-400)}`, diagnostics: [] });
         return;
       }
-      let parsed: any;
+      let parsed: unknown;
       try {
         parsed = JSON.parse(stdout);
       } catch (e) {
         finish({ ok: false, error: `Co-sim worker returned invalid JSON: ${(e as Error).message}`, diagnostics: [] });
         return;
       }
-      const diagnostics: Diagnostic[] = (parsed.diagnostics ?? []).map((d: any) => ({
-        code: d.code,
-        severity: d.severity,
-        title: d.title,
-        message: d.message,
-        ...(d.why ? { why: d.why } : {}),
-        anchors: [],
-        ...(d.data ? { data: d.data } : {}),
-      }));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        finish({ ok: false, error: 'Co-sim worker returned non-object JSON payload', diagnostics: [] });
+        return;
+      }
+      const payload = parsed as Record<string, any>;
+      if (payload.diagnostics !== undefined && !Array.isArray(payload.diagnostics)) {
+        finish({ ok: false, error: 'Co-sim worker returned invalid diagnostics field', diagnostics: [] });
+        return;
+      }
+      const rawDiags: unknown[] = Array.isArray(payload.diagnostics) ? payload.diagnostics : [];
+      const diagnostics: Diagnostic[] = rawDiags
+        .filter((d: unknown): d is Record<string, any> => !!d && typeof d === 'object' && !Array.isArray(d))
+        .map((d: Record<string, any>) => ({
+          code: String(d.code ?? 'COSIM_DIAG'),
+          severity: d.severity === 'error' || d.severity === 'warning' || d.severity === 'info' ? d.severity : 'info',
+          title: String(d.title ?? ''),
+          message: String(d.message ?? ''),
+          ...(d.why ? { why: String(d.why) } : {}),
+          anchors: [],
+          ...(d.data ? { data: d.data } : {}),
+        }));
       finish({
-        ok: !!parsed.ok,
-        ...(parsed.error ? { error: parsed.error } : {}),
-        electrical: parsed.electrical,
-        mechanical: parsed.mechanical ?? null,
+        ok: !!payload.ok,
+        ...(payload.error ? { error: String(payload.error) } : {}),
+        electrical: payload.electrical,
+        mechanical: payload.mechanical ?? null,
         diagnostics,
       });
     });
 
-    if (timeoutMs > 0) {
-      timer = setTimeout(() => fail(`Co-sim worker timed out after ${timeoutMs} ms`), timeoutMs);
-    }
+    timer = setTimeout(() => fail(`Co-sim worker timed out after ${timeoutMs} ms`), timeoutMs);
     childStdin.end(JSON.stringify(req));
   });
 }

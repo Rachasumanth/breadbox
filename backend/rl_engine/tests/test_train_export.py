@@ -60,8 +60,15 @@ def test_short_ppo_training_produces_real_onnx_and_mcu_artifacts(tmp_path, rover
     assert spec["hidden"] == [64, 64]
     assert spec["controlHz"] == 20
 
-    # ONNX loads and produces bounded actions
+    # ONNX loads and preserves opset/IR/dynamic-batch contract with bounded actions
+    import onnx
     import onnxruntime as ort
+    onnx_model = onnx.load(str(art / "policy.onnx"))
+    onnx.checker.check_model(onnx_model)
+    assert onnx_model.ir_version == 8
+    assert [(o.domain, o.version) for o in onnx_model.opset_import] == [("", 17)]
+    assert [i.name for i in onnx_model.graph.input] == ["obs"]
+    assert [o.name for o in onnx_model.graph.output] == ["act"]
     sess = ort.InferenceSession(str(art / "policy.onnx"), providers=["CPUExecutionProvider"])
     rng = np.random.default_rng(0)
     obs = rng.normal(0, 0.7, size=(4, len(spec["obs"]))).astype(np.float32)

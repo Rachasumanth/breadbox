@@ -9,6 +9,8 @@ export interface FireworksProviderConfig {
   reasoningModel?: string;
   visionModel?: string;
   projectId?: string;
+  /** Per-request timeout in milliseconds (defaults to AGENT_REQUEST_TIMEOUT_MS or 120_000). */
+  timeoutMs?: number;
 }
 
 function attachmentFileText(attachments: AgentAttachment[] | undefined): string {
@@ -47,16 +49,83 @@ function serializeOpenAiMessages(messages: ModelMessage[]): Array<Record<string,
   });
 }
 
-/** USD per 1M tokens fallback rates used when a provider omits `usage.cost`. */
-const MODEL_COST_RATES: Array<{ match: RegExp; promptPerM: number; completionPerM: number }> = [
-  { match: /deepseek-v4p1-flash/i, promptPerM: 0.15, completionPerM: 0.6 },
-];
-const DEFAULT_COST_RATE = { promptPerM: 0.5, completionPerM: 1.5 };
+export interface ModelCostRate {
+  match: RegExp;
+  promptPerM: number;
+  completionPerM: number;
+  /** Optional discounted rate for cached prompt tokens (USD per 1M tokens). */
+  cachedPromptPerM?: number;
+}
 
-function estimateCostUsd(model: string | undefined, promptTokens: number, completionTokens: number): number {
+/**
+ * USD per 1M tokens fallback rates used when a provider omits `usage.cost`.
+ * Ordered most-specific first so e.g. `gpt-4o-mini` matches before `gpt-4o`.
+ */
+export const MODEL_COST_RATES: readonly ModelCostRate[] = [
+  // DeepSeek
+  { match: /deepseek-v4p1-flash|deepseek-v4-flash/i, promptPerM: 0.15, completionPerM: 0.6, cachedPromptPerM: 0.03 },
+  { match: /deepseek-r1/i, promptPerM: 0.55, completionPerM: 2.19, cachedPromptPerM: 0.14 },
+  { match: /deepseek-(?:v4|v3|chat)/i, promptPerM: 0.27, completionPerM: 1.1, cachedPromptPerM: 0.07 },
+  // Anthropic Claude
+  { match: /claude-(?:opus-4|4-opus|3-opus)/i, promptPerM: 15, completionPerM: 75, cachedPromptPerM: 1.5 },
+  { match: /claude-(?:sonnet-4|4-sonnet|3[.-]7-sonnet|3[.-]5-sonnet)/i, promptPerM: 3, completionPerM: 15, cachedPromptPerM: 0.3 },
+  { match: /claude-(?:haiku-4|4-haiku|3[.-]5-haiku)/i, promptPerM: 0.8, completionPerM: 4, cachedPromptPerM: 0.08 },
+  { match: /claude-3-haiku/i, promptPerM: 0.25, completionPerM: 1.25, cachedPromptPerM: 0.03 },
+  // OpenAI GPT & o-series
+  { match: /gpt-4o-mini/i, promptPerM: 0.15, completionPerM: 0.6, cachedPromptPerM: 0.075 },
+  { match: /gpt-4o/i, promptPerM: 2.5, completionPerM: 10, cachedPromptPerM: 1.25 },
+  { match: /gpt-4\.1-nano/i, promptPerM: 0.1, completionPerM: 0.4, cachedPromptPerM: 0.025 },
+  { match: /gpt-4\.1-mini/i, promptPerM: 0.4, completionPerM: 1.6, cachedPromptPerM: 0.1 },
+  { match: /gpt-4\.1/i, promptPerM: 2, completionPerM: 8, cachedPromptPerM: 0.5 },
+  { match: /\bo[134]-mini/i, promptPerM: 1.1, completionPerM: 4.4, cachedPromptPerM: 0.55 },
+  { match: /\bo1\b/i, promptPerM: 15, completionPerM: 60, cachedPromptPerM: 7.5 },
+  { match: /\bo3\b/i, promptPerM: 2, completionPerM: 8, cachedPromptPerM: 0.5 },
+  // Google Gemini
+  { match: /gemini-2\.5-pro/i, promptPerM: 1.25, completionPerM: 10, cachedPromptPerM: 0.3125 },
+  { match: /gemini-2\.5-flash/i, promptPerM: 0.3, completionPerM: 2.5, cachedPromptPerM: 0.075 },
+  { match: /gemini-2\.0-flash-lite/i, promptPerM: 0.075, completionPerM: 0.3 },
+  { match: /gemini-2\.0-flash/i, promptPerM: 0.1, completionPerM: 0.4, cachedPromptPerM: 0.025 },
+  { match: /gemini-1\.5-pro/i, promptPerM: 1.25, completionPerM: 5, cachedPromptPerM: 0.3125 },
+  { match: /gemini-1\.5-flash/i, promptPerM: 0.075, completionPerM: 0.3, cachedPromptPerM: 0.01875 },
+  // Open-weight Fireworks models (Llama, Qwen)
+  { match: /llama.*405b/i, promptPerM: 3.0, completionPerM: 3.0 },
+  { match: /llama.*(?:70b|72b)/i, promptPerM: 0.9, completionPerM: 0.9 },
+  { match: /llama.*(?:8b|11b)/i, promptPerM: 0.2, completionPerM: 0.2 },
+  { match: /qwen.*(?:72b|32b|coder)/i, promptPerM: 0.9, completionPerM: 0.9 },
+];
+
+export const DEFAULT_COST_RATE: Readonly<{ promptPerM: number; completionPerM: number; cachedPromptPerM?: number }> = {
+  promptPerM: 0.5,
+  completionPerM: 1.5,
+};
+
+export function resolveModelCostRate(model: string | undefined): { promptPerM: number; completionPerM: number; cachedPromptPerM?: number } {
   const id = (model ?? '').toLowerCase();
-  const rate = MODEL_COST_RATES.find((r) => r.match.test(id)) ?? DEFAULT_COST_RATE;
-  return (promptTokens * rate.promptPerM + completionTokens * rate.completionPerM) / 1_000_000;
+  return MODEL_COST_RATES.find((r) => r.match.test(id)) ?? DEFAULT_COST_RATE;
+}
+
+function nonNegativeTokens(value: unknown): number {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+export function estimateCostUsd(
+  model: string | undefined,
+  promptTokens: number,
+  completionTokens: number,
+  cachedPromptTokens = 0,
+): number {
+  const rate = resolveModelCostRate(model);
+  const safePrompt = nonNegativeTokens(promptTokens);
+  const safeCompletion = nonNegativeTokens(completionTokens);
+  const safeCached = Math.min(nonNegativeTokens(cachedPromptTokens), safePrompt);
+  const uncachedPrompt = safePrompt - safeCached;
+  const cachedRate = rate.cachedPromptPerM ?? rate.promptPerM;
+  return (uncachedPrompt * rate.promptPerM + safeCached * cachedRate + safeCompletion * rate.completionPerM) / 1_000_000;
+}
+
+function validProviderCost(raw: unknown): number | undefined {
+  return typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? raw : undefined;
 }
 
 function estimateAttachmentTokens(m: ModelMessage): number {
@@ -76,9 +145,57 @@ function estimateUsage(req: ModelRequest, content: string, toolCalls: unknown, m
   };
 }
 
-function combineTimeoutSignal(caller?: AbortSignal, timeoutMs = 120_000): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return caller ? AbortSignal.any([caller, timeout]) : timeout;
+export const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
+
+export function resolveRequestTimeoutMs(explicit?: number, env: NodeJS.ProcessEnv = process.env): number {
+  if (typeof explicit === 'number' && Number.isFinite(explicit) && explicit > 0) return Math.floor(explicit);
+  const raw = Number(env.AGENT_REQUEST_TIMEOUT_MS);
+  if (Number.isFinite(raw) && raw > 0) return Math.floor(raw);
+  return DEFAULT_REQUEST_TIMEOUT_MS;
+}
+
+function makeTimeoutError(providerName: string, timeoutMs: number): Error {
+  const err = new Error(`${providerName} request timed out after ${timeoutMs} ms`);
+  err.name = 'TimeoutError';
+  return err;
+}
+
+/**
+ * Create an AbortController combining an optional caller AbortSignal with an
+ * explicit request timeout. Always call `cleanup()` in a `finally` block.
+ */
+function createRequestAbort(
+  caller: AbortSignal | undefined,
+  timeoutMs: number,
+  providerName: string,
+): { signal: AbortSignal; didTimeout: () => boolean; cleanup: () => void } {
+  const controller = new AbortController();
+  let timedOut = false;
+  const onCallerAbort = () => {
+    controller.abort(caller?.reason ?? new Error('Aborted'));
+  };
+  if (caller) {
+    if (caller.aborted) {
+      controller.abort(caller.reason ?? new Error('Aborted'));
+    } else {
+      caller.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(makeTimeoutError(providerName, timeoutMs));
+  }, timeoutMs);
+  if (typeof (timer as { unref?: () => void }).unref === 'function') {
+    (timer as { unref: () => void }).unref();
+  }
+  return {
+    signal: controller.signal,
+    didTimeout: () => timedOut,
+    cleanup: () => {
+      clearTimeout(timer);
+      if (caller) caller.removeEventListener('abort', onCallerAbort);
+    },
+  };
 }
 
 function nextSseBoundary(buf: string): { index: number; length: number } | null {
@@ -171,16 +288,18 @@ async function parseOpenAiStream(res: Response, req: ModelRequest, model: string
       function: { name: v.name, arguments: v.arguments || '{}' },
     }));
 
-  const promptTokens = usageRaw?.prompt_tokens ?? 0;
-  const completionTokens = usageRaw?.completion_tokens ?? 0;
-  const totalTokens = usageRaw?.total_tokens ?? promptTokens + completionTokens;
+  const promptTokens = nonNegativeTokens(usageRaw?.prompt_tokens);
+  const completionTokens = nonNegativeTokens(usageRaw?.completion_tokens);
+  const cachedPromptTokens = nonNegativeTokens(usageRaw?.prompt_tokens_details?.cached_tokens);
+  const totalTokens = nonNegativeTokens(usageRaw?.total_tokens) || promptTokens + completionTokens;
+  const providerCost = validProviderCost(usageRaw?.cost);
   const usage: TokenUsage =
     totalTokens > 0
       ? {
           promptTokens,
           completionTokens,
           totalTokens,
-          costUsd: typeof usageRaw?.cost === 'number' ? usageRaw.cost : estimateCostUsd(responseModel, promptTokens, completionTokens),
+          costUsd: providerCost ?? estimateCostUsd(responseModel, promptTokens, completionTokens, cachedPromptTokens),
         }
       : estimateUsage(req, content, toolCalls, responseModel);
 
@@ -197,7 +316,7 @@ async function parseOpenAiStream(res: Response, req: ModelRequest, model: string
 /** OpenAI-compatible adapter — works with Fireworks, OpenAI, DeepSeek and local vLLM/Ollama endpoints. */
 export class OpenAICompatibleProvider implements ModelProvider {
   readonly name: string;
-  constructor(private cfg: { name?: string; apiKey: string; baseUrl: string; defaultModel: string; reasoningModel?: string; visionModel?: string; extraHeaders?: Record<string, string> }) {
+  constructor(private cfg: { name?: string; apiKey: string; baseUrl: string; defaultModel: string; reasoningModel?: string; visionModel?: string; extraHeaders?: Record<string, string>; timeoutMs?: number }) {
     this.name = cfg.name ?? 'openai-compatible';
   }
 
@@ -207,10 +326,11 @@ export class OpenAICompatibleProvider implements ModelProvider {
   }
 
   async complete(req: ModelRequest): Promise<ModelResponse> {
+    const timeoutMs = resolveRequestTimeoutMs(this.cfg.timeoutMs);
     return withExponentialBackoff(
       async () => {
         const baseModel = req.model || this.cfg.defaultModel;
-        const model = hasImageAttachment(req.messages) ? this.cfg.visionModel ?? baseModel : baseModel;
+        const model = hasImageAttachment(req.messages) ? this.cfg.visionModel || baseModel : baseModel;
         const body: Record<string, unknown> = {
           model,
           messages: serializeOpenAiMessages(req.messages),
@@ -226,63 +346,74 @@ export class OpenAICompatibleProvider implements ModelProvider {
           body.stream = true;
           body.stream_options = { include_usage: true };
         }
-        const signal = combineTimeoutSignal(req.signal, 120_000);
-        const res = await fetch(`${this.cfg.baseUrl.replace(/\/$/, '')}/chat/completions`, {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${this.cfg.apiKey}`, 'Content-Type': 'application/json', ...(this.cfg.extraHeaders ?? {}) },
-          body: JSON.stringify(body),
-          signal,
-        });
-        if (!res.ok) {
-          const text = await res.text().catch(() => '');
-          throw new Error(`${this.name} API error ${res.status}: ${text.slice(0, 400)}`);
-        }
-        if (wantsStream) {
-          const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
-          if (res.body && contentType.includes('text/event-stream')) {
-            return await parseOpenAiStream(res, req, model);
+        const reqAbort = createRequestAbort(req.signal, timeoutMs, this.name);
+        try {
+          const res = await fetch(`${this.cfg.baseUrl.replace(/\/$/, '')}/chat/completions`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${this.cfg.apiKey}`, 'Content-Type': 'application/json', ...(this.cfg.extraHeaders ?? {}) },
+            body: JSON.stringify(body),
+            signal: reqAbort.signal,
+          });
+          if (!res.ok) {
+            const text = await res.text().catch(() => '');
+            throw new Error(`${this.name} API error ${res.status}: ${text.slice(0, 400)}`);
           }
+          if (wantsStream) {
+            const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+            if (res.body && contentType.includes('text/event-stream')) {
+              return await parseOpenAiStream(res, req, model);
+            }
+          }
+          const json: any = await res.json();
+          const choice = json.choices?.[0];
+          const msg = choice?.message ?? {};
+          const content = typeof msg.content === 'string' ? msg.content : '';
+          const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+          const responseModel = typeof json.model === 'string' && json.model ? json.model : model;
+          const promptTokens = nonNegativeTokens(json.usage?.prompt_tokens);
+          const completionTokens = nonNegativeTokens(json.usage?.completion_tokens);
+          const cachedPromptTokens = nonNegativeTokens(json.usage?.prompt_tokens_details?.cached_tokens);
+          const totalTokens = nonNegativeTokens(json.usage?.total_tokens) || promptTokens + completionTokens;
+          const providerCost = validProviderCost(json.usage?.cost);
+          const usage: TokenUsage = {
+            promptTokens,
+            completionTokens,
+            totalTokens,
+            costUsd: providerCost ?? estimateCostUsd(responseModel, promptTokens, completionTokens, cachedPromptTokens),
+          };
+          return {
+            model: responseModel,
+            content,
+            reasoning: typeof msg.reasoning_content === 'string' ? msg.reasoning_content : undefined,
+            toolCalls,
+            finishReason: choice?.finish_reason ?? 'stop',
+            usage: usage.totalTokens > 0 ? usage : estimateUsage(req, content, toolCalls, responseModel),
+          };
+        } catch (err) {
+          if (reqAbort.didTimeout()) throw makeTimeoutError(this.name, timeoutMs);
+          throw err;
+        } finally {
+          reqAbort.cleanup();
         }
-        const json: any = await res.json();
-        const choice = json.choices?.[0];
-        const msg = choice?.message ?? {};
-        const content = typeof msg.content === 'string' ? msg.content : '';
-        const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
-        const responseModel = json.model ?? req.model;
-        const promptTokens = json.usage?.prompt_tokens ?? 0;
-        const completionTokens = json.usage?.completion_tokens ?? 0;
-        const totalTokens = json.usage?.total_tokens ?? 0;
-        const usage: TokenUsage = {
-          promptTokens,
-          completionTokens,
-          totalTokens,
-          costUsd:
-            typeof json.usage?.cost === 'number'
-              ? json.usage.cost
-              : estimateCostUsd(responseModel ?? model, promptTokens, completionTokens),
-        };
-        return {
-          model: responseModel,
-          content,
-          reasoning: typeof msg.reasoning_content === 'string' ? msg.reasoning_content : undefined,
-          toolCalls,
-          finishReason: choice?.finish_reason ?? 'stop',
-          usage: usage.totalTokens > 0 ? usage : estimateUsage(req, content, toolCalls, responseModel),
-        };
       },
       { maxAttempts: 4, baseMs: 600, signal: req.signal, onRetry: () => {} },
     );
   }
 }
 
-export function createFireworksProvider(cfg: FireworksProviderConfig, tier: 'fast' | 'reasoning' = 'fast'): ModelProvider {
+export function createFireworksProvider(cfg: FireworksProviderConfig, _tier: 'fast' | 'reasoning' = 'fast'): ModelProvider {
+  const model = cfg.model?.trim();
+  if (!model) {
+    throw new Error('Fireworks provider requires a non-empty model ID (set FIREWORKS_MODEL).');
+  }
   return new OpenAICompatibleProvider({
     name: 'fireworks',
     apiKey: cfg.apiKey,
-    baseUrl: cfg.baseUrl ?? 'https://api.fireworks.ai/inference/v1',
-    defaultModel: cfg.model,
-    reasoningModel: cfg.reasoningModel,
-    visionModel: cfg.visionModel ?? cfg.model,
+    baseUrl: cfg.baseUrl?.trim() || 'https://api.fireworks.ai/inference/v1',
+    defaultModel: model,
+    reasoningModel: cfg.reasoningModel?.trim() || undefined,
+    visionModel: cfg.visionModel?.trim() || undefined,
+    timeoutMs: cfg.timeoutMs,
     extraHeaders: { 'X-Title': 'Breadbox Agent SDK' },
   });
 }
@@ -298,13 +429,15 @@ export interface ArenaProviderConfig {
   model?: string;
   reasoningModel?: string;
   visionModel?: string;
+  /** Per-request timeout in milliseconds (defaults to AGENT_REQUEST_TIMEOUT_MS or 120_000). */
+  timeoutMs?: number;
 }
 
 /**
  * Arena AI provider (https://api.arena.ai/v1, OpenAI-compatible chat completions with
  * tool calling + SSE streaming). Used as a fallback behind Fireworks for the agent backend.
  */
-export function createArenaProvider(cfg: ArenaProviderConfig, tier: 'fast' | 'reasoning' = 'fast'): ModelProvider {
+export function createArenaProvider(cfg: ArenaProviderConfig, _tier: 'fast' | 'reasoning' = 'fast'): ModelProvider {
   const model = cfg.model?.trim() || ARENA_DEFAULT_MODEL;
   return new OpenAICompatibleProvider({
     name: 'arena',
@@ -312,7 +445,8 @@ export function createArenaProvider(cfg: ArenaProviderConfig, tier: 'fast' | 're
     baseUrl: cfg.baseUrl?.trim() || ARENA_DEFAULT_BASE_URL,
     defaultModel: model,
     reasoningModel: cfg.reasoningModel?.trim() || model,
-    visionModel: cfg.visionModel?.trim() || model,
+    visionModel: cfg.visionModel?.trim() || undefined,
+    timeoutMs: cfg.timeoutMs,
     extraHeaders: { 'X-Title': 'Breadbox Agent SDK' },
   });
 }
@@ -338,6 +472,7 @@ export function parseArenaApiKeys(env: NodeJS.ProcessEnv = process.env): string[
 
 /** Build one Arena provider per configured API key (tried in order). */
 export function createArenaProviders(env: NodeJS.ProcessEnv = process.env): ModelProvider[] {
+  const timeoutMs = resolveRequestTimeoutMs(undefined, env);
   return parseArenaApiKeys(env).map((apiKey) =>
     createArenaProvider({
       apiKey,
@@ -345,6 +480,7 @@ export function createArenaProviders(env: NodeJS.ProcessEnv = process.env): Mode
       model: env.ARENA_MODEL,
       reasoningModel: env.ARENA_MODEL_REASONING ?? env.ARENA_MODEL,
       visionModel: env.ARENA_MODEL_VISION ?? env.ARENA_MODEL,
+      timeoutMs,
     }),
   );
 }
@@ -378,8 +514,9 @@ export class SequentialProvider implements ModelProvider {
 
 export class AnthropicProvider implements ModelProvider {
   readonly name = 'anthropic';
-  constructor(private cfg: { apiKey: string; model: string; baseUrl?: string }) {}
+  constructor(private cfg: { apiKey: string; model: string; baseUrl?: string; timeoutMs?: number }) {}
   async complete(req: ModelRequest): Promise<ModelResponse> {
+    const timeoutMs = resolveRequestTimeoutMs(this.cfg.timeoutMs);
     return withExponentialBackoff(async () => {
       const system = req.messages.filter((m) => m.role === 'system').map((m) => m.content ?? '').join('\n');
       const messages: Array<{ role: 'user' | 'assistant'; content: Array<Record<string, unknown>> }> = [];
@@ -430,41 +567,58 @@ export class AnthropicProvider implements ModelProvider {
         }
         pushAnthropicMessage('user', blocks.length > 0 ? blocks : [{ type: 'text', text: '' }]);
       }
-      const res = await fetch(`${(this.cfg.baseUrl ?? 'https://api.anthropic.com/v1').replace(/\/$/, '')}/messages`, {
-        method: 'POST',
-        headers: { 'x-api-key': this.cfg.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: req.model || this.cfg.model, max_tokens: req.maxTokens ?? 16384, system, messages, tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
-        signal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(120_000)]) : undefined,
-      });
-      if (!res.ok) throw new Error(`Anthropic API error ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      const json: any = await res.json();
-      const content = (json.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
-      const toolCalls = (json.content ?? [])
-        .filter((b: any) => b.type === 'tool_use')
-        .map((b: any) => ({ id: b.id, type: 'function' as const, function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
-      const responseModel = json.model ?? req.model;
-      const promptTokens = json.usage?.input_tokens ?? 0;
-      const completionTokens = json.usage?.output_tokens ?? 0;
-      return {
-        model: responseModel,
-        content,
-        toolCalls,
-        finishReason: json.stop_reason ?? 'stop',
-        usage: {
-          promptTokens,
-          completionTokens,
-          totalTokens: promptTokens + completionTokens,
-          costUsd: estimateCostUsd(responseModel, promptTokens, completionTokens),
-        },
-      };
+      const model = req.model || this.cfg.model;
+      const reqAbort = createRequestAbort(req.signal, timeoutMs, this.name);
+      try {
+        const res = await fetch(`${(this.cfg.baseUrl ?? 'https://api.anthropic.com/v1').replace(/\/$/, '')}/messages`, {
+          method: 'POST',
+          headers: { 'x-api-key': this.cfg.apiKey, 'anthropic-version': '2023-06-01', 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model, max_tokens: req.maxTokens ?? 16384, system, messages, tools: req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.parameters })) }),
+          signal: reqAbort.signal,
+        });
+        if (!res.ok) throw new Error(`Anthropic API error ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`);
+        const json: any = await res.json();
+        const content = (json.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+        const toolCalls = (json.content ?? [])
+          .filter((b: any) => b.type === 'tool_use')
+          .map((b: any) => ({ id: b.id, type: 'function' as const, function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
+        const responseModel = typeof json.model === 'string' && json.model ? json.model : model;
+        const inputTokens = nonNegativeTokens(json.usage?.input_tokens);
+        const cacheReadTokens = nonNegativeTokens(json.usage?.cache_read_input_tokens);
+        const cacheWriteTokens = nonNegativeTokens(json.usage?.cache_creation_input_tokens);
+        const promptTokens = inputTokens + cacheReadTokens + cacheWriteTokens;
+        const completionTokens = nonNegativeTokens(json.usage?.output_tokens);
+        const rate = resolveModelCostRate(responseModel);
+        const costUsd =
+          estimateCostUsd(responseModel, inputTokens + cacheReadTokens, completionTokens, cacheReadTokens) +
+          (cacheWriteTokens * rate.promptPerM * 1.25) / 1_000_000;
+        return {
+          model: responseModel,
+          content,
+          toolCalls,
+          finishReason: json.stop_reason ?? 'stop',
+          usage: {
+            promptTokens,
+            completionTokens,
+            totalTokens: promptTokens + completionTokens,
+            costUsd,
+          },
+        };
+      } catch (err) {
+        if (reqAbort.didTimeout()) throw makeTimeoutError(this.name, timeoutMs);
+        throw err;
+      } finally {
+        reqAbort.cleanup();
+      }
     }, { maxAttempts: 3, signal: req.signal });
   }
 }
 
 export class GeminiProvider implements ModelProvider {
   readonly name = 'gemini';
-  constructor(private cfg: { apiKey: string; model: string; baseUrl?: string }) {}
+  constructor(private cfg: { apiKey: string; model: string; baseUrl?: string; timeoutMs?: number }) {}
   async complete(req: ModelRequest): Promise<ModelResponse> {
+    const timeoutMs = resolveRequestTimeoutMs(this.cfg.timeoutMs);
     return withExponentialBackoff(async () => {
       const base = (this.cfg.baseUrl ?? 'https://generativelanguage.googleapis.com/v1beta').replace(/\/$/, '');
       const model = req.model || this.cfg.model;
@@ -526,38 +680,48 @@ export class GeminiProvider implements ModelProvider {
         }
         pushGeminiContent('user', parts.length > 0 ? parts : [{ text: '' }]);
       }
-      const res = await fetch(`${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(this.cfg.apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: req.messages.filter((m) => m.role === 'system').map((m) => m.content ?? '').join('\n') }] },
-          contents,
-          tools: [{ functionDeclarations: req.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }],
-        }),
-        signal: req.signal ? AbortSignal.any([req.signal, AbortSignal.timeout(120_000)]) : undefined,
-      });
-      if (!res.ok) throw new Error(`Gemini API error ${res.status}: ${(await res.text()).slice(0, 300)}`);
-      const json: any = await res.json();
-      const parts = json.candidates?.[0]?.content?.parts ?? [];
-      const content = parts.filter((p: any) => p.text).map((p: any) => p.text).join('');
-      const toolCalls = parts
-        .filter((p: any) => p.functionCall)
-        .map((p: any, i: number) => ({ id: `gem_${i}_${Date.now()}`, type: 'function' as const, function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args ?? {}) } }));
-      const u = json.usageMetadata ?? {};
-      const promptTokens = u.promptTokenCount ?? 0;
-      const completionTokens = u.candidatesTokenCount ?? 0;
-      return {
-        model,
-        content,
-        toolCalls,
-        finishReason: json.candidates?.[0]?.finishReason ?? 'stop',
-        usage: {
-          promptTokens,
-          completionTokens,
-          totalTokens: u.totalTokenCount ?? promptTokens + completionTokens,
-          costUsd: estimateCostUsd(model, promptTokens, completionTokens),
-        },
-      };
+      const reqAbort = createRequestAbort(req.signal, timeoutMs, this.name);
+      try {
+        const res = await fetch(`${base}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(this.cfg.apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: req.messages.filter((m) => m.role === 'system').map((m) => m.content ?? '').join('\n') }] },
+            contents,
+            tools: [{ functionDeclarations: req.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters })) }],
+          }),
+          signal: reqAbort.signal,
+        });
+        if (!res.ok) throw new Error(`Gemini API error ${res.status}: ${(await res.text().catch(() => '')).slice(0, 300)}`);
+        const json: any = await res.json();
+        const parts = json.candidates?.[0]?.content?.parts ?? [];
+        const content = parts.filter((p: any) => p.text).map((p: any) => p.text).join('');
+        const toolCalls = parts
+          .filter((p: any) => p.functionCall)
+          .map((p: any, i: number) => ({ id: `gem_${i}_${Date.now()}`, type: 'function' as const, function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args ?? {}) } }));
+        const u = json.usageMetadata ?? {};
+        const promptTokens = nonNegativeTokens(u.promptTokenCount);
+        const cachedPromptTokens = nonNegativeTokens(u.cachedContentTokenCount);
+        const completionTokens = nonNegativeTokens(u.candidatesTokenCount);
+        const responseModel = typeof json.modelVersion === 'string' && json.modelVersion ? json.modelVersion : model;
+        return {
+          model: responseModel,
+          content,
+          toolCalls,
+          finishReason: json.candidates?.[0]?.finishReason ?? 'stop',
+          usage: {
+            promptTokens,
+            completionTokens,
+            totalTokens: nonNegativeTokens(u.totalTokenCount) || promptTokens + completionTokens,
+            costUsd: estimateCostUsd(responseModel, promptTokens, completionTokens, cachedPromptTokens),
+          },
+        };
+      } catch (err) {
+        if (reqAbort.didTimeout()) throw makeTimeoutError(this.name, timeoutMs);
+        throw err;
+      } finally {
+        reqAbort.cleanup();
+      }
     }, { maxAttempts: 3, signal: req.signal });
   }
 }

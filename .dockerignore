@@ -1,0 +1,44 @@
+# Secrets and local environment files (never send to Docker build context)
+.env
+.env.*
+
+# Persistent runtime data and caches
+.data/
+backend/rl_engine/data/
+.cache/
+.turbo/
+tmp/
+coverage/
+
+# Dependencies and build artifacts
+**/node_modules/
+**/dist/
+.next/
+out/
+build/
+*.tsbuildinfo
+apps/web/public/wasm/
+apps/web/public/ort/
+
+# Python virtualenvs and caches
+.venv/
+**/.venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+
+# Version control and test outputs
+.git/
+.github/
+test-results/
+playwright-report/
+
+# Logs and OS metadata
+*.log
+.DS_Store
+
+# Docker metadata (changes shouldn't invalidate app COPY layers)
+Dockerfile*
+docker-compose*.yml
+.dockerignore

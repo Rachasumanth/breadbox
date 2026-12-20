@@ -25,6 +25,7 @@ import {
   verifyOtpCode,
   type DbUser,
 } from './db.js';
+import { createRateLimiter } from './security.js';
 
 export const SESSION_COOKIE = 'breadbox_session';
 
@@ -109,33 +110,10 @@ export function requireVerifiedHook(req: FastifyRequest, reply: FastifyReply, do
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const RATE_LIMIT_PRUNE_MS = 60 * 1000;
-const ipHits = new Map<string, number[]>();
-let lastRateLimitPrune = Number.NEGATIVE_INFINITY;
-
-function pruneRateLimitHits(now: number): void {
-  if (now - lastRateLimitPrune < RATE_LIMIT_PRUNE_MS && ipHits.size < 1000) return;
-  for (const [key, hits] of ipHits) {
-    const active = hits.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
-    if (active.length > 0) ipHits.set(key, active);
-    else ipHits.delete(key);
-  }
-  lastRateLimitPrune = now;
-}
+const authLimiter = createRateLimiter({ defaultMax: 30, defaultWindowMs: RATE_LIMIT_WINDOW_MS });
 
 function rateLimitIp(ip: string, max = 30, windowMs = RATE_LIMIT_WINDOW_MS): boolean {
-  const now = Date.now();
-  pruneRateLimitHits(now);
-  const arr = (ipHits.get(ip) ?? []).filter((t) => now - t < windowMs);
-  if (arr.length >= max) {
-    // Store the filtered list even when rejecting so expired entries do not
-    // linger indefinitely for a frequently blocked client.
-    ipHits.set(ip, arr);
-    return false;
-  }
-  arr.push(now);
-  ipHits.set(ip, arr);
-  return true;
+  return authLimiter.allow(ip, max, windowMs);
 }
 
 function safeLocalRedirect(value: unknown): string {
@@ -157,6 +135,7 @@ async function sendMail(to: string, subject: string, text: string): Promise<{ se
         method: 'POST',
         headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ from: process.env.AUTH_EMAIL_FROM ?? 'Breadbox <onboarding@resend.dev>', to: [to], subject, text }),
+        signal: AbortSignal.timeout(10_000),
       });
       if (res.ok) return { sent: true };
       return { sent: false, error: `Resend HTTP ${res.status}` };
@@ -255,6 +234,8 @@ export function registerAuthRoutes(app: FastifyInstance, hooks: AuthHooks): void
     }
 
     if (migration) {
+      const existing = hooks.getProject(migration.id);
+      if (existing) migration.meta.createdAt = existing.meta.createdAt;
       migration.meta.ownerId = user.id;
       migration.meta.updatedAt = new Date().toISOString();
       hooks.saveProject(migration.id, migration);
@@ -282,6 +263,7 @@ export function registerAuthRoutes(app: FastifyInstance, hooks: AuthHooks): void
   });
 
   app.get('/api/auth/magic', async (req, reply) => {
+    if (!rateLimitIp(`magic:${req.ip}`)) return reply.code(429).send({ error: 'Too many requests — try again in a few minutes.' });
     const q = req.query as { token?: string; redirect?: string };
     if (!q.token) return reply.code(400).send({ error: 'Missing token' });
     const result = consumeMagicLink(q.token);

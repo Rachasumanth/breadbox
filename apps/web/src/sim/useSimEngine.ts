@@ -108,12 +108,14 @@ export function useSimEngine(opts: { active: boolean; doc: ProjectDoc | null; ca
       }
     }, 180);
     return () => {
+      compileSeqRef.current++;
       if (compileTimerRef.current) clearTimeout(compileTimerRef.current);
     };
   }, [opts.active, opts.doc, manifest, engine]);
 
   useEffect(() => {
     return () => {
+      compileSeqRef.current++;
       if (compileTimerRef.current) clearTimeout(compileTimerRef.current);
       engine.dispose();
     };

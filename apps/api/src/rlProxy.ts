@@ -5,6 +5,7 @@ import https from 'node:https';
 import { WebSocket, WebSocketServer } from 'ws';
 import { authUserFromRequest, isVerified, parseCookies, SESSION_COOKIE } from './auth.js';
 import { getUserBySession, type DbUser } from './db.js';
+import { createRateLimiter } from './security.js';
 
 const DEFAULT_MAX_RESPONSE_BYTES = 32 * 1024 * 1024;
 const MAX_WS_QUEUE_BYTES = 1024 * 1024;
@@ -99,9 +100,9 @@ function requiresVerifiedUser(pathname: string): boolean {
 }
 
 /** Only server-derived identity and internal credentials may cross the proxy boundary. */
-function upstreamHeaders(source: Record<string, any>, host: string, user?: DbUser): Record<string, any> {
-  const headers: Record<string, any> = { ...source, host };
-  for (const name of [
+export function upstreamHeaders(source: Record<string, any>, host: string, user?: DbUser): Record<string, any> {
+  const headers: Record<string, any> = {};
+  const blocked = new Set([
     'authorization',
     'cookie',
     'proxy-authorization',
@@ -112,9 +113,24 @@ function upstreamHeaders(source: Record<string, any>, host: string, user?: DbUse
     'x-rl-owner-id',
     'x-forwarded-host',
     'x-forwarded-proto',
-  ]) {
-    delete headers[name];
+    'connection',
+    'keep-alive',
+    'transfer-encoding',
+    'upgrade',
+    'te',
+    'trailer',
+  ]);
+  const connectionHeader = typeof source.connection === 'string' ? source.connection : '';
+  for (const part of connectionHeader.split(',')) {
+    const token = part.trim().toLowerCase();
+    if (token) blocked.add(token);
   }
+  for (const [k, v] of Object.entries(source)) {
+    const lower = k.toLowerCase();
+    if (blocked.has(lower)) continue;
+    headers[lower] = v;
+  }
+  headers.host = host;
   if (user) headers['x-rl-owner-id'] = user.id;
   if (process.env.RL_INTERNAL_TOKEN) headers['x-rl-internal-token'] = process.env.RL_INTERNAL_TOKEN;
   return headers;
@@ -129,6 +145,7 @@ export async function attachRlProxy(app: FastifyInstance, opts: { target?: strin
   const targetUrl = new URL(target);
   const transport = targetUrl.protocol === 'https:' ? https : http;
   const maxResponseBytes = Math.max(1, Math.floor(opts.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES));
+  const rlLimiter = createRateLimiter({ defaultMax: 20, defaultWindowMs: 10 * 60 * 1000 });
 
   app.all('/api/rl/*', async (req, reply) => {
     const normalized = normalizeRlRequestPath(req.url);
@@ -148,6 +165,11 @@ export async function attachRlProxy(app: FastifyInstance, opts: { target?: strin
       user = authUserFromRequest(req);
       if (!user) return reply.code(401).send({ error: 'Sign in with a verified email to use RL Studio', code: 'AUTH_REQUIRED' });
       if (!isVerified(user)) return reply.code(403).send({ error: 'Verify your email to use backend VM RL training and reward generation', code: 'EMAIL_VERIFIED_REQUIRED' });
+      if (req.method === 'POST' && (pathname === '/api/rl/jobs' || pathname === '/api/rl/reward-prompt')) {
+        if (!rlLimiter.allow(`${pathname}:${user.id}`)) {
+          return reply.code(429).send({ error: 'Too many RL requests — try again shortly.', code: 'RATE_LIMITED' });
+        }
+      }
     }
 
     const headers = upstreamHeaders(req.headers, targetUrl.host, user);
@@ -206,7 +228,7 @@ export async function attachRlProxy(app: FastifyInstance, opts: { target?: strin
               reply.code(pres.statusCode ?? 502);
               for (const [k, v] of Object.entries(pres.headers)) {
                 if (v === undefined) continue;
-                if (['transfer-encoding', 'connection', 'keep-alive', 'content-length', 'set-cookie'].includes(k.toLowerCase())) continue;
+                if (['transfer-encoding', 'connection', 'keep-alive', 'content-length', 'set-cookie', 'x-rl-internal-token', 'x-rl-owner-id'].includes(k.toLowerCase())) continue;
                 try {
                   reply.header(k, v as any);
                 } catch {

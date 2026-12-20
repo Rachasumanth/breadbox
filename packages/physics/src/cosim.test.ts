@@ -132,4 +132,71 @@ describe('asynchronous co-sim worker lifecycle', () => {
       expect(result.error).toContain('timed out after 40 ms');
     });
   });
+
+  it('rejects non-positive and non-finite timeoutMs cleanly', async () => {
+    const doc = getTemplate('line-follower')!;
+    for (const bad of [0, -10, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const result = await runCoSim(doc, catalog, { mechanical: false, timeoutMs: bad });
+      expect(result.ok).toBe(false);
+      expect(result.error).toContain('Invalid co-sim timeoutMs');
+    }
+  });
+
+  it('bounds non-finite and out-of-range numeric options in buildCoSimRequest', () => {
+    const doc = getTemplate('line-follower')!;
+    const req = buildCoSimRequest(doc, catalog, {
+      durationS: Number.POSITIVE_INFINITY,
+      stallAtS: -5,
+      blockAfterS: 999,
+      wheelTorquePerAmp: Number.NaN,
+      wheelRadiusM: -1,
+      massKg: 0,
+    });
+    expect(req.durationS).toBe(1.0);
+    expect(req.stallAtS).toBe(0);
+    expect(req.mechanical.blockAfterS).toBe(1.0);
+    expect(req.mechanical.wheelTorquePerAmp).toBe(0.095);
+    expect(req.mechanical.wheelRadiusM).toBe(0.005);
+    expect(req.mechanical.massKg).toBe(0.01);
+  });
+
+  it('handles malformed JSON, non-object payloads, bad diagnostics, and non-zero exits cleanly', async () => {
+    const doc = getTemplate('line-follower')!;
+
+    await withFakeWorker(`process.stdout.write('{bad json');`, async () => {
+      const res = await runCoSim(doc, catalog, { mechanical: false, timeoutMs: 2000 });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('invalid JSON');
+    });
+
+    await withFakeWorker(`process.stdout.write('null');`, async () => {
+      const res = await runCoSim(doc, catalog, { mechanical: false, timeoutMs: 2000 });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('non-object JSON');
+    });
+
+    await withFakeWorker(`process.stdout.write(JSON.stringify({ ok: true, diagnostics: 'oops' }));`, async () => {
+      const res = await runCoSim(doc, catalog, { mechanical: false, timeoutMs: 2000 });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('invalid diagnostics');
+    });
+
+    await withFakeWorker(`process.stderr.write('boom'); process.exit(2);`, async () => {
+      const res = await runCoSim(doc, catalog, { mechanical: false, timeoutMs: 2000 });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('exited with 2');
+      expect(res.error).toContain('boom');
+    });
+  });
+
+  it('kills a worker that exceeds the output byte limit', async () => {
+    await withFakeWorker(`
+      const chunk = Buffer.alloc(1024 * 1024, 0x61);
+      for (let i = 0; i < 40; i++) process.stdout.write(chunk);
+    `, async () => {
+      const res = await runCoSim(getTemplate('line-follower')!, catalog, { mechanical: false, timeoutMs: 5000 });
+      expect(res.ok).toBe(false);
+      expect(res.error).toContain('output limit');
+    });
+  });
 });

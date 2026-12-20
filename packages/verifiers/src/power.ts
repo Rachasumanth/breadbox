@@ -73,7 +73,10 @@ function partKind(p: ComponentPackage | undefined): string | undefined {
 
 function loadCurrentMa(part: ComponentPackage, scenario: PowerScenario): number {
   const params = part.behavioral?.params ?? {};
-  const num = (k: string, d: number) => (typeof params[k] === 'number' ? (params[k] as number) : d);
+  const num = (k: string, d: number) => {
+    const v = params[k];
+    return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : d;
+  };
   const kind = part.behavioral?.kind;
   switch (kind) {
     case 'dc_motor':
@@ -86,8 +89,10 @@ function loadCurrentMa(part: ComponentPackage, scenario: PowerScenario): number 
       return 50;
     case 'servo':
       return scenario === 'idle' ? 20 : num('stallCurrentA', 0.7) * 0.4 * 1000;
-    default:
-      return part.electrical.typicalCurrentMa ?? 0;
+    default: {
+      const typ = part.electrical.typicalCurrentMa;
+      return typeof typ === 'number' && Number.isFinite(typ) && typ >= 0 ? typ : 0;
+    }
   }
 }
 
@@ -180,9 +185,9 @@ export function simulatePowerBudget(
       const net = netlist.nets.find((n) => n.id === vinPin.netId);
       vinSourceId = net?.pins.find((p) => partKind(p.part) === 'power_source' && p.pin.role === 'power')?.componentId;
     }
-    const fivePin = [...netlist.pins.values()].find((p) => p.boardRules && p.pin.rail === '5V');
-    if (fivePin?.netId) {
-      const net = netlist.nets.find((n) => n.id === fivePin.netId);
+    const mainPin = [...netlist.pins.values()].find((p) => p.boardRules && p.pin.rail === mainRailId);
+    if (mainPin?.netId) {
+      const net = netlist.nets.find((n) => n.id === mainPin.netId);
       board5VSourceId = net?.pins.find((p) => partKind(p.part) === 'power_source' && p.pin.role === 'power')?.componentId;
     }
   }
@@ -266,9 +271,9 @@ export function simulatePowerBudget(
     for (const sid of sourceIds) {
       const part = catalog.get(doc.components[sid].partId)!;
       const params = part.behavioral?.params ?? {};
-      const vocV = typeof params.vocV === 'number' ? params.vocV : 5;
-      const rint = typeof params.rintOhm === 'number' ? params.rintOhm : 0.2;
-      const maxA = typeof params.maxDischargeA === 'number' ? params.maxDischargeA : 1;
+      const vocV = typeof params.vocV === 'number' && Number.isFinite(params.vocV) && params.vocV >= 0 ? params.vocV : 5;
+      const rint = typeof params.rintOhm === 'number' && Number.isFinite(params.rintOhm) && params.rintOhm >= 0 ? params.rintOhm : 0.2;
+      const maxA = typeof params.maxDischargeA === 'number' && Number.isFinite(params.maxDischargeA) && params.maxDischargeA >= 0 ? params.maxDischargeA : 1;
       const feedsViaMainRail = board5VSourceId === sid;
       const directMa = (sourceDirect[sid] ?? 0) + (feedsViaMainRail ? railLoads['5V'] + railLoads['3V3'] : 0);
       let v = vocV;
@@ -363,7 +368,7 @@ export function simulatePowerBudget(
           message: `Under "${scenario}" the ${mainRailId} rail draws ${Math.round(usbCurrentMa)} mA, above the ${railMaxMa} mA limit (${mainRail?.source ?? 'USB'}).`,
           why: 'The board supply rail (USB or onboard regulator) has a limited current budget; motors must use a separate supply through their driver.',
           anchors: [{ componentId: board.componentId }],
-          data: { scenario, currentMa: Math.round(usbCurrentMa), maxMa: railMaxMa },
+          data: { scenario, railId: mainRailId, currentMa: Math.round(usbCurrentMa), maxMa: railMaxMa },
         });
       }
       if (vUsb < brownoutV) {
@@ -393,7 +398,7 @@ export function simulatePowerBudget(
           message: `Under "${scenario}" the board's ${mainRailId} rail draws ${Math.round(mainRailCurrentMa)} mA, above its ${railMaxMa} mA limit.`,
           why: 'The onboard regulator and its thermal limit cannot supply motor-class currents.',
           anchors: [{ componentId: board.componentId }],
-          data: { scenario, currentMa: Math.round(mainRailCurrentMa), maxMa: railMaxMa },
+          data: { scenario, railId: mainRailId, currentMa: Math.round(mainRailCurrentMa), maxMa: railMaxMa },
         });
       }
     }
@@ -407,26 +412,30 @@ export function simulatePowerBudget(
         title: '3.3V rail overloaded',
         message: `Under "${scenario}" the 3.3V rail draws ${Math.round(railLoads['3V3'])} mA, above its ${rail33Max} mA limit.`,
         anchors: board ? [{ componentId: board.componentId }] : [],
-        data: { scenario, currentMa: Math.round(railLoads['3V3']), maxMa: rail33Max },
+        data: { scenario, railId: '3V3', currentMa: Math.round(railLoads['3V3']), maxMa: rail33Max },
       });
     }
 
-    // Motor terminal voltage check
+    // Motor terminal voltage check (resolved per motor supply)
     const motors = loads.filter((l) => l.isMotor);
     if (motors.length > 0 && (scenario === 'motor_stall' || scenario === 'motor_start')) {
       const driver = Object.entries(doc.components).find(([, c]) => partKind(catalog.get(c.partId)) === 'motor_driver');
       const driverPart = driver ? catalog.get(driver[1].partId) : undefined;
-      const dropV = typeof driverPart?.behavioral?.params.dropV === 'number' ? (driverPart.behavioral.params.dropV as number) : 0;
-      // Voltage feeding the motors
-      let supplyV = mainRailVoltageV;
-      const motorSupply = motors[0].supply;
-      if (motorSupply.kind === 'source') {
-        supplyV = sourceResults.find((s) => s.componentId === motorSupply.componentId)?.vUnderLoad ?? supplyV;
-      }
-      const motorV = Math.max(0, supplyV - dropV);
+      const dropV = typeof driverPart?.behavioral?.params.dropV === 'number' && Number.isFinite(driverPart.behavioral.params.dropV)
+        ? Math.max(0, driverPart.behavioral.params.dropV as number)
+        : 0;
       for (const m of motors) {
+        const supply = m.supply;
+        if (supply.kind === 'unpowered') continue;
+        let supplyV = mainRailVoltageV;
+        if (supply.kind === 'source') {
+          supplyV = sourceResults.find((s) => s.componentId === supply.componentId)?.vUnderLoad ?? supplyV;
+        }
+        const motorV = Math.max(0, supplyV - dropV);
         const part = catalog.get(doc.components[m.componentId].partId)!;
-        const nominal = typeof part.behavioral?.params.nominalV === 'number' ? (part.behavioral.params.nominalV as number) : 6;
+        const nominal = typeof part.behavioral?.params.nominalV === 'number' && Number.isFinite(part.behavioral.params.nominalV) && part.behavioral.params.nominalV > 0
+          ? (part.behavioral.params.nominalV as number)
+          : 6;
         if (motorV < nominal * 0.65) {
           diagnostics.push({
             code: 'PWR_MOTOR_STALL_SAG',
@@ -485,6 +494,8 @@ export function simulatePowerBudget(
           .join(',') +
         '|' +
         (diag.data?.sourceId ?? '') +
+        '|' +
+        (diag.data?.railId ?? '') +
         '|' +
         (diag.data?.currentMa ? 'cur' : '');
       if (seen.has(key)) continue;
@@ -715,6 +726,9 @@ function assertPatchContainer(value: unknown, path: string, operationIndex: numb
 
 /** Apply an RFC-6902-style JSON Patch subset (add/replace/remove) to a deep-cloned doc. */
 export function applyPatch<T>(input: T, patch: Array<Record<string, unknown>>): T {
+  if (!Array.isArray(patch)) {
+    throw new JsonPatchError('INVALID_OPERATION', '', -1, 'JSON Patch must be an array');
+  }
   const doc = structuredClone(input) as unknown;
   for (let operationIndex = 0; operationIndex < patch.length; operationIndex++) {
     const op = patch[operationIndex];

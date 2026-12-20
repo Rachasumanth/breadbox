@@ -6,7 +6,7 @@ import { catalog } from '@breadbox/catalog';
 import { getTemplate } from '@breadbox/projects';
 import { verifyProject } from '@breadbox/verifiers';
 import { clearCompileCache, compileFirmware } from './compile.js';
-import { buildEsp32QemuArgs, detectQemu, Esp32QemuRuntime, mergeEsp32FlashImage } from './qemu.js';
+import { buildEsp32QemuArgs, buildSafeQemuEnv, detectQemu, Esp32QemuRuntime, mergeEsp32FlashImage } from './qemu.js';
 
 const qemu = detectQemu();
 
@@ -66,6 +66,76 @@ describe('compiler workspace containment and cache bounds', () => {
     expect(res.diagnostics.map((d) => d.code)).toEqual(['FW_INVALID_PATH']);
   });
 
+  it('rejects prototype keys as board IDs', async () => {
+    for (const board of ['toString', 'constructor', '__proto__']) {
+      const res = await compileFirmware({ board, entry: 'sketch.ino', files: { 'sketch.ino': 'void setup() {}\nvoid loop() {}\n' } });
+      expect(res.success).toBe(false);
+      expect(res.diagnostics.map((d) => d.code)).toEqual(['FW_UNSUPPORTED_BOARD']);
+    }
+  });
+
+  it('rejects VFS src/include traversal and invalid library folder names', async () => {
+    const srcTraversal = await compileFirmware({
+      board: 'arduino-uno-r3',
+      entry: 'src/main.cpp',
+      vfs: true,
+      files: {
+        'src/main.cpp': 'void setup() {}\nvoid loop() {}\n',
+        'src/../../outside.h': '#define BAD 1\n',
+      },
+    });
+    expect(srcTraversal.success).toBe(false);
+    expect(srcTraversal.diagnostics.map((d) => d.code)).toEqual(['FW_INVALID_PATH']);
+
+    const badLib = await compileFirmware({
+      board: 'arduino-uno-r3',
+      entry: 'src/main.cpp',
+      vfs: true,
+      files: {
+        'src/main.cpp': 'void setup() {}\nvoid loop() {}\n',
+        'lib/-flag/evil.h': '#define BAD 1\n',
+      },
+    });
+    expect(badLib.success).toBe(false);
+    expect(badLib.diagnostics.map((d) => d.code)).toEqual(['FW_INVALID_PATH']);
+  });
+
+  it('rejects non-VFS traversal paths and unsafe library names', async () => {
+    const nonVfs = await compileFirmware({
+      board: 'arduino-uno-r3',
+      entry: 'sketch.ino',
+      files: {
+        'sketch.ino': 'void setup() {}\nvoid loop() {}\n',
+        '..': 'invalid',
+      },
+    });
+    expect(nonVfs.success).toBe(false);
+    expect(nonVfs.diagnostics.map((d) => d.code)).toEqual(['FW_INVALID_PATH']);
+
+    const dir = mkdtempSync(join(tmpdir(), 'breadbox-fake-cli-lib-'));
+    const cli = join(dir, 'arduino-cli');
+    const previousCli = process.env.BREADBOX_ARDUINO_CLI;
+    writeFileSync(cli, '#!/usr/bin/env bash\nexit 1\n', 'utf8');
+    chmodSync(cli, 0o755);
+    process.env.BREADBOX_ARDUINO_CLI = cli;
+    try {
+      const badLib = await compileFirmware(
+        {
+          board: 'arduino-uno-r3',
+          entry: 'sketch.ino',
+          files: { 'sketch.ino': 'void setup() {}\nvoid loop() {}\n' },
+          libraries: ['BadLib"; rm -rf / #'],
+        },
+        { useCache: false },
+      );
+      expect(badLib.diagnostics.some((d) => d.code === 'FW_INVALID_LIBRARY')).toBe(true);
+    } finally {
+      if (previousCli === undefined) delete process.env.BREADBOX_ARDUINO_CLI;
+      else process.env.BREADBOX_ARDUINO_CLI = previousCli;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('bounds the compile cache and promotes cache hits in LRU order', async () => {
     clearCompileCache();
     const dir = mkdtempSync(join(tmpdir(), 'breadbox-fake-cli-'));
@@ -120,15 +190,42 @@ echo 'Global variables use 10 bytes (0%) of dynamic memory. Maximum is 2048 byte
   }, 30_000);
 });
 
-describe('ESP32 QEMU network isolation', () => {
-  it('disables guest networking by default and requires explicit opt-in', () => {
+describe('ESP32 QEMU network isolation and safe env/args', () => {
+  it('disables guest networking by default and requires explicit boolean opt-in', () => {
     const isolated = buildEsp32QemuArgs({ firmwareBin: '/tmp/esp32.bin' });
     const nic = isolated.indexOf('-nic');
     expect(isolated[nic + 1]).toBe('none');
     expect(isolated).not.toContain('user,model=open_eth');
+    expect(isolated[isolated.indexOf('-serial') + 1]).toBe('mon:stdio');
+
+    // Non-boolean truthy value must not enable networking.
+    const truthyString = buildEsp32QemuArgs({ firmwareBin: '/tmp/esp32.bin', allowNetwork: 'false' as unknown as boolean });
+    expect(truthyString[truthyString.indexOf('-nic') + 1]).toBe('none');
 
     const networked = buildEsp32QemuArgs({ firmwareBin: '/tmp/esp32.bin', allowNetwork: true });
     expect(networked[networked.indexOf('-nic') + 1]).toBe('user,model=open_eth');
+  });
+
+  it('escapes commas and rejects control/null characters in firmwareBin', () => {
+    const escaped = buildEsp32QemuArgs({ firmwareBin: '/tmp/a,b/esp32.bin' });
+    expect(escaped[escaped.indexOf('-drive') + 1]).toBe('file=/tmp/a,,b/esp32.bin,if=mtd,format=raw');
+    expect(() => buildEsp32QemuArgs({ firmwareBin: '/tmp/bad\npath.bin' })).toThrow(/Invalid QEMU firmwareBin/);
+    expect(() => buildEsp32QemuArgs({ firmwareBin: '/tmp/bad\0path.bin' })).toThrow(/Invalid QEMU firmwareBin/);
+  });
+
+  it('strips secrets from the QEMU subprocess environment', () => {
+    const env = buildSafeQemuEnv({
+      PATH: '/usr/bin',
+      HOME: '/home/test',
+      TMPDIR: '/tmp',
+      FIREWORKS_API_KEY: 'secret-fw',
+      ARENA_API_KEY: 'secret-arena',
+      SESSION_SECRET: 'secret-session',
+    });
+    expect(env).toEqual({ PATH: '/usr/bin', HOME: '/home/test', TMPDIR: '/tmp' });
+    expect(env.FIREWORKS_API_KEY).toBeUndefined();
+    expect(env.ARENA_API_KEY).toBeUndefined();
+    expect(env.SESSION_SECRET).toBeUndefined();
   });
 });
 

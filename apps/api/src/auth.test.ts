@@ -247,4 +247,16 @@ describe('auth credential bounds and rate limits', () => {
     }
     expect(lastStatus).toBe(429);
   });
+
+  it('rate-limits magic link consumption by IP', async () => {
+    const { app } = authApp();
+    const ip = remoteAddress();
+    let lastStatus = 0;
+    for (let i = 0; i < 31; i++) {
+      const response = await app.inject({ method: 'GET', url: '/api/auth/magic?token=bad', remoteAddress: ip });
+      lastStatus = response.statusCode;
+      if (i < 30) expect(response.statusCode).toBe(400);
+    }
+    expect(lastStatus).toBe(429);
+  });
 });

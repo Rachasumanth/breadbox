@@ -35,7 +35,7 @@ import {
 } from '@breadbox/digital-twin';
 import type { PartLookup } from '@breadbox/schema';
 import { MujocoRuntime, type MujocoModule } from './engine/mujocoRuntime';
-import { AvrMcuBridge } from './engine/mcuBridge';
+import { AvrMcuBridge, isSupportedAvrBoard, unsupportedBoardMessage } from './engine/mcuBridge';
 import { PolicyRuntime, buildObservation } from './engine/policyRuntime';
 import { randomizeTwin, type RandomizationScales } from './engine/domainRandomizer';
 import {
@@ -279,8 +279,8 @@ function createMcu(): boolean {
   mcu = null;
   if (!firmwareInfo.hex || !doc || !catalogLookup) return false;
   const board = firmwareInfo.board ?? '';
-  if (!['arduino-uno-r3', 'arduino-nano-v3'].includes(board)) {
-    firmwareInfo.error = `${board || 'This board'} has no in-browser firmware loop yet — load an RL policy or use an Arduino Uno/Nano.`;
+  if (!isSupportedAvrBoard(board)) {
+    firmwareInfo.error = unsupportedBoardMessage(board);
     return false;
   }
   try {
@@ -353,7 +353,23 @@ function applyTwin(manifest: DigitalTwinManifest, newDoc: any, parts: any[], kee
   refreshActiveManifest();
   if (!activeManifest) return;
   solver = new ElectricalSolver(activeManifest, { initialSoc });
-  if (firmwareInfo.hex) createMcu();
+  const board = newDoc?.firmware?.board ?? firmwareInfo.board;
+  if (firmwareInfo.board && newDoc?.firmware?.board && newDoc.firmware.board !== firmwareInfo.board) {
+    mcu = null;
+    firmwareInfo = {};
+  }
+  if (manifest.capabilities?.firmwareLoop === false || (board && !isSupportedAvrBoard(board))) {
+    mcu = null;
+    firmwareInfo = {
+      board,
+      entry: newDoc?.firmware?.entry ?? firmwareInfo.entry,
+      error: manifest.capabilities?.firmwareReason ?? unsupportedBoardMessage(board),
+    };
+    if (controllerMode === 'firmware') controllerMode = 'idle';
+  } else if (firmwareInfo.hex) {
+    const ok = createMcu();
+    if (!ok && controllerMode === 'firmware') controllerMode = 'idle';
+  }
   rebuildRuntime(false);
   if (reset) {
     resetSim();
@@ -763,11 +779,12 @@ function runControllerFull(rootPose: { pos: Vec3; quat: Quat }, omega: Record<st
             prevAction = [policyActions[0], policyActions[1]];
           })
           .catch((err) => {
+            if (policy !== p) return;
             pushSerialLine(`[policy] inference error: ${(err as Error)?.message ?? String(err)}`);
             policyActions = [0, 0];
           })
           .finally(() => {
-            policyInFlight = false;
+            if (policy === p) policyInFlight = false;
           });
       } catch (err) {
         policyInFlight = false;
@@ -1217,7 +1234,7 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
     injectedFaults,
     controller: {
       mode: controllerMode,
-      firmwareLoaded: !!firmwareInfo.hex,
+      firmwareLoaded: !!mcu && !firmwareInfo.error,
       firmwareRunning: !!mcu && controllerMode === 'firmware' && resetHold <= 0 && !firmwareInfo.error,
       ...(firmwareInfo.error ? { firmwareError: firmwareInfo.error } : {}),
       policyLoaded: !!policy,
@@ -1296,7 +1313,17 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         paused = !!msg.options?.paused;
         randomization = { enabled: !!msg.options?.domainRandomization, seed: msg.options?.seed ?? 1 };
     lowPower = !!msg.options?.lowPower;
-        firmwareInfo = {};
+        const board = msg.doc?.firmware?.board ?? '';
+        const unsupportedBoard =
+          msg.manifest.capabilities?.firmwareLoop === false ||
+          (!!board && !isSupportedAvrBoard(board));
+        firmwareInfo = unsupportedBoard
+          ? {
+              board,
+              entry: msg.doc?.firmware?.entry,
+              error: msg.manifest.capabilities?.firmwareReason ?? unsupportedBoardMessage(board),
+            }
+          : {};
         mcu = null;
         policy = null;
         sensorOverrides.clear();
@@ -1306,7 +1333,7 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         delete envExtra.humidity;
         delete envExtra.pressureHpa;
         delete envExtra.distanceM;
-        controllerMode = 'firmware';
+        controllerMode = unsupportedBoard ? 'idle' : 'firmware';
         applyTwin(msg.manifest, msg.doc, msg.catalogParts, false, true);
         post({ type: 'ready', manifest: activeManifest!, arena: arena!, stepHz: STEP_HZ });
         startLoop();
@@ -1381,24 +1408,54 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         if (msg.error) {
           firmwareInfo = { error: msg.error, board: msg.board, entry: msg.entry };
           mcu = null;
+          if (controllerMode === 'firmware') controllerMode = 'idle';
           post({ type: 'firmwareLoaded', board: msg.board, ...(msg.entry ? { entry: msg.entry } : {}), ok: false, message: msg.error });
+          emitFrame(performance.now(), 0, 0, true);
+          break;
+        }
+        if (!isSupportedAvrBoard(msg.board)) {
+          const message = unsupportedBoardMessage(msg.board);
+          firmwareInfo = { error: message, board: msg.board, entry: msg.entry };
+          mcu = null;
+          if (controllerMode === 'firmware') controllerMode = 'idle';
+          post({ type: 'firmwareLoaded', board: msg.board, ...(msg.entry ? { entry: msg.entry } : {}), ok: false, message });
+          emitFrame(performance.now(), 0, 0, true);
           break;
         }
         if (!msg.hexBase64) {
-          firmwareInfo = { error: 'No compiled firmware image', board: msg.board, entry: msg.entry };
+          const message = 'No compiled firmware image';
+          firmwareInfo = { error: message, board: msg.board, entry: msg.entry };
           mcu = null;
-          post({ type: 'firmwareLoaded', board: msg.board, ...(msg.entry ? { entry: msg.entry } : {}), ok: false, message: 'No compiled firmware image' });
+          if (controllerMode === 'firmware') controllerMode = 'idle';
+          post({ type: 'firmwareLoaded', board: msg.board, ...(msg.entry ? { entry: msg.entry } : {}), ok: false, message });
+          emitFrame(performance.now(), 0, 0, true);
           break;
         }
         let hex = '';
         try {
           hex = atob(msg.hexBase64);
         } catch {
-          hex = '';
+          const message = 'Invalid base64 firmware image';
+          firmwareInfo = { error: message, board: msg.board, entry: msg.entry };
+          mcu = null;
+          if (controllerMode === 'firmware') controllerMode = 'idle';
+          post({ type: 'firmwareLoaded', board: msg.board, ...(msg.entry ? { entry: msg.entry } : {}), ok: false, message });
+          emitFrame(performance.now(), 0, 0, true);
+          break;
+        }
+        if (!hex) {
+          const message = 'Empty firmware image';
+          firmwareInfo = { error: message, board: msg.board, entry: msg.entry };
+          mcu = null;
+          if (controllerMode === 'firmware') controllerMode = 'idle';
+          post({ type: 'firmwareLoaded', board: msg.board, ...(msg.entry ? { entry: msg.entry } : {}), ok: false, message });
+          emitFrame(performance.now(), 0, 0, true);
+          break;
         }
         firmwareInfo = { hex, board: msg.board, entry: msg.entry };
         const ok = createMcu();
         if (ok && controllerMode !== 'policy') controllerMode = 'firmware';
+        else if (!ok && controllerMode === 'firmware') controllerMode = 'idle';
         resetSim();
         post({
           type: 'firmwareLoaded',
@@ -1444,6 +1501,12 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         break;
       }
       case 'setController': {
+        if (msg.mode === 'firmware' && !mcu && firmwareInfo.error) {
+          controllerMode = 'idle';
+          pushSerialLine(`[firmware] ${firmwareInfo.error}`);
+          emitFrame(performance.now(), 0, 0, true);
+          break;
+        }
         controllerMode = msg.mode;
         emitFrame(performance.now(), 0, 0, true);
         break;

@@ -9,7 +9,13 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Module from 'manifold-3d';
 import type { ManifoldToplevel, Manifold } from 'manifold-3d';
-import { normalizeCustomSpec, type CustomCadSpec, type NormalizedPrimitive } from './custom.js';
+import {
+  MAX_CUSTOM_PRIMITIVE_DIMENSION_MM,
+  MAX_CUSTOM_PRIMITIVE_POSITION_MM,
+  normalizeCustomSpec,
+  type CustomCadSpec,
+  type NormalizedPrimitive,
+} from './custom.js';
 import { analyzeStlDfm, primitiveToSolidBox, type CadSolidBox } from './dfm.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -136,54 +142,130 @@ const DEFAULTS: Required<Pick<EngineOptions, 'thicknessMm' | 'marginMm' | 'wallM
 };
 
 const BED_MM: [number, number, number] = [220, 220, 250];
+const MAX_FEATURE_COUNT = 32;
 
 export const STEP_EXPORT_UNAVAILABLE_REASON =
   'Exact STEP (B-rep) export is unavailable from the manifold-3d mesh pipeline. Use STL or 3MF instead; STEP requires a B-rep kernel such as build123d.';
+
+interface DeletableHandle {
+  delete(): void;
+}
+
+/**
+ * Tracks every Manifold and CrossSection handle allocated during a single CAD
+ * generation call and releases all WASM heap memory on dispose().
+ */
+class HandleScope {
+  private readonly handles = new Set<DeletableHandle>();
+
+  track<T extends DeletableHandle>(handle: T): T {
+    if (handle) this.handles.add(handle);
+    return handle;
+  }
+
+  dispose(): number {
+    let count = 0;
+    for (const handle of this.handles) {
+      try {
+        handle.delete();
+        count++;
+      } catch {
+        // Never mask a generation error or throw during cleanup.
+      }
+    }
+    this.handles.clear();
+    return count;
+  }
+}
 
 function diag(code: string, severity: EngineDiagnostic['severity'], title: string, message: string, why?: string, data?: Record<string, unknown>): EngineDiagnostic {
   return { code, severity, title, message, ...(why ? { why } : {}), ...(data ? { data } : {}) };
 }
 
-function box(w: number, d: number, h: number, cx: number, cy: number, cz: number): Manifold {
-  return M.cube([Math.max(0.2, w), Math.max(0.2, d), Math.max(0.2, h)], true).translate([cx, cy, cz]);
+function box(scope: HandleScope, w: number, d: number, h: number, cx: number, cy: number, cz: number): Manifold {
+  const cube = scope.track(M.cube([Math.max(0.2, w), Math.max(0.2, d), Math.max(0.2, h)], true));
+  return scope.track(cube.translate([cx, cy, cz]));
 }
 
-function cylZ(r: number, h: number, cx: number, cy: number, cz: number, segments = 32): Manifold {
-  return M.cylinder(h, r, r, segments, true).translate([cx, cy, cz]);
+function cylZ(scope: HandleScope, r: number, h: number, cx: number, cy: number, cz: number, segments = 32): Manifold {
+  const cyl = scope.track(M.cylinder(h, r, r, segments, true));
+  return scope.track(cyl.translate([cx, cy, cz]));
 }
 
-function roundedPrism(w: number, d: number, h: number, r: number, cx: number, cy: number, cz: number): Manifold {
+function roundedPrism(scope: HandleScope, w: number, d: number, h: number, r: number, cx: number, cy: number, cz: number): Manifold {
   const rr = Math.max(0, Math.min(r, w / 2 - 0.05, d / 2 - 0.05));
-  if (rr < 0.2) return box(w, d, h, cx, cy, cz);
-  const parts: Manifold[] = [box(w - 2 * rr, d, h, cx, cy, cz), box(w, d - 2 * rr, h, cx, cy, cz)];
+  if (rr < 0.2) return box(scope, w, d, h, cx, cy, cz);
+  const parts: Manifold[] = [box(scope, w - 2 * rr, d, h, cx, cy, cz), box(scope, w, d - 2 * rr, h, cx, cy, cz)];
   for (const [sx, sy] of [
     [-1, -1],
     [1, -1],
     [1, 1],
     [-1, 1],
   ]) {
-    parts.push(cylZ(rr, h, cx + sx * (w / 2 - rr), cy + sy * (d / 2 - rr), cz, 24));
+    parts.push(cylZ(scope, rr, h, cx + sx * (w / 2 - rr), cy + sy * (d / 2 - rr), cz, 24));
   }
   let acc = parts[0];
-  for (let i = 1; i < parts.length; i++) acc = M.union(acc, parts[i]);
+  for (let i = 1; i < parts.length; i++) acc = scope.track(M.union(acc, parts[i]));
   return acc;
 }
 
-function subtractAll(base: Manifold, cutters: Manifold[]): Manifold {
+function subtractAll(scope: HandleScope, base: Manifold, cutters: Manifold[]): Manifold {
   const valid = cutters.filter((c) => c && !c.isEmpty());
   if (valid.length === 0) return base;
   let acc = base;
-  for (const c of valid) acc = M.difference(acc, c);
+  for (const c of valid) acc = scope.track(M.difference(acc, c));
   return acc;
 }
 
-function unionAll(parts: Manifold[]): Manifold {
+function unionAll(scope: HandleScope, parts: Manifold[]): Manifold {
   const valid = parts.filter((p) => p && !p.isEmpty());
-  if (valid.length === 0) return M.cube([0.1, 0.1, 0.1], true);
+  if (valid.length === 0) return scope.track(M.cube([0.1, 0.1, 0.1], true));
   if (valid.length === 1) return valid[0];
   let acc = valid[0];
-  for (let i = 1; i < valid.length; i++) acc = M.union(acc, valid[i]);
+  for (let i = 1; i < valid.length; i++) acc = scope.track(M.union(acc, valid[i]));
   return acc;
+}
+
+function validateEngineInputs(kind: string, components: EngineComponent[], opts: EngineOptions): string | null {
+  const checkBound = (value: unknown, label: string, min: number, max: number): string | null => {
+    if (value === undefined) return null;
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+      return `${label} must be a finite number between ${min} and ${max}.`;
+    }
+    return null;
+  };
+  const checks = [
+    checkBound(opts.thicknessMm, 'thicknessMm', 0.2, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM),
+    checkBound(opts.wallMm, 'wallMm', 0.2, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM),
+    checkBound(opts.marginMm, 'marginMm', 0, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM),
+    checkBound(opts.clearanceMm, 'clearanceMm', 0, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM),
+    checkBound(opts.holeDiameterMm, 'holeDiameterMm', 0.2, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM),
+    checkBound(opts.filletMm, 'filletMm', 0, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM),
+    checkBound(opts.pillarHeightMm, 'pillarHeightMm', 0.5, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM),
+    checkBound(opts.slotCount, 'slotCount', 0, MAX_FEATURE_COUNT),
+    checkBound(opts.ventCount, 'ventCount', 0, MAX_FEATURE_COUNT),
+  ];
+  for (const err of checks) {
+    if (err) return err;
+  }
+  const usesComponents = kind !== 'bracket-motor' && kind !== 'bracket-servo' && kind !== 'bracket-ultrasonic' && kind !== 'custom';
+  if (usesComponents) {
+    for (let i = 0; i < components.length; i++) {
+      const c = components[i];
+      if (!c || !Array.isArray(c.bbox) || c.bbox.length !== 3 || c.bbox.some((n) => typeof n !== 'number' || !Number.isFinite(n) || n <= 0 || n > MAX_CUSTOM_PRIMITIVE_DIMENSION_MM)) {
+        return `Component "${c?.id ?? i}" has invalid bbox dimensions (must be 3 finite numbers in (0, ${MAX_CUSTOM_PRIMITIVE_DIMENSION_MM}] mm).`;
+      }
+      if (!Array.isArray(c.position) || c.position.length !== 3 || c.position.some((n) => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > MAX_CUSTOM_PRIMITIVE_POSITION_MM)) {
+        return `Component "${c?.id ?? i}" has invalid position (must be 3 finite numbers within ±${MAX_CUSTOM_PRIMITIVE_POSITION_MM} mm).`;
+      }
+      for (const f of c.frames ?? []) {
+        if (!Array.isArray(f.position) || f.position.length !== 3 || f.position.some((n) => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > MAX_CUSTOM_PRIMITIVE_POSITION_MM)) {
+          return `Component "${c.id}" frame "${f.id}" has invalid position.`;
+        }
+      }
+    }
+  }
+  return null;
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -210,7 +292,7 @@ interface NormalizedCutout {
 
 function cutoutDim(value: number | undefined, fallback: number): number {
   const n = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
-  return Math.max(0.5, n);
+  return Math.min(MAX_CUSTOM_PRIMITIVE_DIMENSION_MM, Math.max(0.5, n));
 }
 
 function normalizeCutouts(cutouts: EngineCutout[] | undefined): NormalizedCutout[] {
@@ -238,6 +320,7 @@ function isUsableSolid(shape: Manifold): boolean {
 }
 
 function applyPlateCutouts(
+  scope: HandleScope,
   plate: Manifold,
   cutouts: EngineCutout[] | undefined,
   fp: Footprint,
@@ -258,7 +341,7 @@ function applyPlateCutouts(
         ? Math.min(fp.cx + fp.L / 2 - w / 2 - 0.5, Math.max(fp.cx - fp.L / 2 + w / 2 + 0.5, c.xMm))
         : fp.cx + spread;
     const y = fp.cy;
-    cutters.push(box(w, h, t + 2, x, y, t / 2));
+    cutters.push(box(scope, w, h, t + 2, x, y, t / 2));
     applied.push({
       name: c.name,
       kind: 'plate',
@@ -271,12 +354,13 @@ function applyPlateCutouts(
       through: 'plate',
     });
   }
-  const candidate = subtractAll(plate, cutters);
+  const candidate = subtractAll(scope, plate, cutters);
   if (!isUsableSolid(candidate)) return { shape: plate, applied: [] };
   return { shape: candidate, applied };
 }
 
 function applyEnclosureCutouts(
+  scope: HandleScope,
   body: Manifold,
   cutouts: EngineCutout[] | undefined,
   fp: Footprint,
@@ -303,7 +387,7 @@ function applyEnclosureCutouts(
         ? Math.min(H - wall - h / 2 - 0.5, Math.max(wall + h / 2 + 0.5, c.zMm))
         : Math.min(H - wall - h / 2 - 0.5, Math.max(wall + h / 2 + 0.5, H * 0.55));
     const x = fp.cx + L / 2 - wall / 2;
-    cutters.push(box(depth, w, h, x, y, z));
+    cutters.push(box(scope, depth, w, h, x, y, z));
     applied.push({
       name: c.name,
       kind: 'enclosure',
@@ -317,7 +401,7 @@ function applyEnclosureCutouts(
       wallThrough: true,
     });
   }
-  const candidate = subtractAll(body, cutters);
+  const candidate = subtractAll(scope, body, cutters);
   if (!isUsableSolid(candidate)) return { shape: body, applied: [] };
   return { shape: candidate, applied };
 }
@@ -384,7 +468,16 @@ export function analyzeRawMesh(raw: RawMesh): MeshAnalysis {
     maxY = Math.max(maxY, v[1]);
     maxZ = Math.max(maxZ, v[2]);
   }
+  if (!Number.isFinite(minX)) {
+    minX = 0;
+    minY = 0;
+    minZ = 0;
+    maxX = 0;
+    maxY = 0;
+    maxZ = 0;
+  }
   const edges = new Map<string, number>();
+  const usedVerts = new Uint8Array(verts.length);
   const parent = new Int32Array(verts.length).map((_, i) => i);
   const find = (x: number): number => {
     while (parent[x] !== x) {
@@ -408,6 +501,9 @@ export function analyzeRawMesh(raw: RawMesh): MeshAnalysis {
       finite = false;
       continue;
     }
+    usedVerts[a] = 1;
+    usedVerts[b] = 1;
+    usedVerts[c] = 1;
     union(a, b);
     union(b, c);
     for (const [i, j] of [
@@ -435,7 +531,9 @@ export function analyzeRawMesh(raw: RawMesh): MeshAnalysis {
     else if (count !== 2) nonManifoldEdges++;
   }
   const roots = new Set<number>();
-  for (let i = 0; i < verts.length; i++) roots.add(find(i));
+  for (let i = 0; i < verts.length; i++) {
+    if (usedVerts[i]) roots.add(find(i));
+  }
   const bodies = roots.size;
   // Overhang is computed per connected body, excluding faces resting on the build plate.
   const compMinZ = new Map<number, number>();
@@ -597,9 +695,10 @@ export function meshTo3mf(raw: RawMesh, name = 'Breadbox part'): Buffer {
   const { verts, tris } = raw;
   const vertexXml = verts.map((v) => `<vertex x="${v[0].toFixed(4)}" y="${v[1].toFixed(4)}" z="${v[2].toFixed(4)}"/>`).join('');
   const triXml = tris.map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('');
+  const safeTitle = name.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f<>&"']/g, '');
   const model = `<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
- <metadata name="Title">${name.replace(/[<>&]/g, '')}</metadata>
+ <metadata name="Title">${safeTitle}</metadata>
  <metadata name="Application">Breadbox manifold-3d</metadata>
  <resources><object id="1" type="model"><mesh><vertices>${vertexXml}</vertices><triangles>${triXml}</triangles></mesh></object></resources>
  <build><item objectid="1"/></build>
@@ -622,14 +721,14 @@ export function meshTo3mf(raw: RawMesh, name = 'Breadbox part'): Buffer {
 
 // ── Part generators ──────────────────────────────────────────────────────────
 
-function generatePlate(components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown>; holes: any[]; skipped: string[] } {
+function generatePlate(scope: HandleScope, components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown>; holes: any[]; skipped: string[] } {
   const t = Math.max(0.2, opts.thicknessMm ?? DEFAULTS.thicknessMm);
   const margin = opts.marginMm ?? DEFAULTS.marginMm;
   const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
   const fillet = opts.filletMm ?? DEFAULTS.filletMm;
   const slotCount = Math.max(0, Math.round(opts.slotCount ?? DEFAULTS.slotCount));
   const fp = computeFootprint(components, margin);
-  let plate = roundedPrism(fp.L, fp.W, t, fillet, fp.cx, fp.cy, t / 2);
+  let plate = roundedPrism(scope, fp.L, fp.W, t, fillet, fp.cx, fp.cy, t / 2);
   const cutters: Manifold[] = [];
   const holes: any[] = [];
   const skipped: string[] = [];
@@ -642,7 +741,7 @@ function generatePlate(components: EngineComponent[], opts: EngineOptions): { sh
         skipped.push(`${c.id}.${f.id}`);
         continue;
       }
-      cutters.push(cylZ(holeD / 2, t + 2, hx, hy, t / 2));
+      cutters.push(cylZ(scope, holeD / 2, t + 2, hx, hy, t / 2));
       holes.push({ componentId: c.id, frameId: f.id, x: Math.round(hx * 100) / 100, y: Math.round(hy * 100) / 100 });
     }
   }
@@ -654,7 +753,7 @@ function generatePlate(components: EngineComponent[], opts: EngineOptions): { sh
     [fp.cx - fp.L / 2 + inset, fp.cy + fp.W / 2 - inset],
   ];
   for (const [hx, hy] of corners) {
-    cutters.push(cylZ(holeD / 2, t + 2, hx, hy, t / 2));
+    cutters.push(cylZ(scope, holeD / 2, t + 2, hx, hy, t / 2));
     holes.push({ componentId: 'corner', frameId: 'corner', x: Math.round(hx * 100) / 100, y: Math.round(hy * 100) / 100 });
   }
   // Wire routing slots along the front/back edges, inset so outer rim wall >= 3.0 mm.
@@ -662,13 +761,13 @@ function generatePlate(components: EngineComponent[], opts: EngineOptions): { sh
   const slotRimInset = 3.0 + slotW / 2;
   if (fp.W > 2 * (slotRimInset + slotW / 2) && fp.L > 28) {
     for (let i = 0; i < slotCount; i++) {
-      const sx = fp.cx - fp.L / 4 + (i / Math.max(1, slotCount - 1)) * (fp.L / 2);
+      const sx = slotCount === 1 ? fp.cx : fp.cx - fp.L / 4 + (i / (slotCount - 1)) * (fp.L / 2);
       const sy = i % 2 === 0 ? fp.cy - fp.W / 2 + slotRimInset : fp.cy + fp.W / 2 - slotRimInset;
-      cutters.push(box(16, slotW, t + 2, sx, sy, t / 2));
+      cutters.push(box(scope, 16, slotW, t + 2, sx, sy, t / 2));
     }
   }
-  plate = subtractAll(plate, cutters);
-  const userCutouts = applyPlateCutouts(plate, opts.cutouts, fp, t);
+  plate = subtractAll(scope, plate, cutters);
+  const userCutouts = applyPlateCutouts(scope, plate, opts.cutouts, fp, t);
   plate = userCutouts.shape;
   const extra = {
     holes,
@@ -682,20 +781,23 @@ function generatePlate(components: EngineComponent[], opts: EngineOptions): { sh
   return { shape: plate, extra, holes, skipped };
 }
 
-function generateEnclosure(components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+function generateEnclosure(scope: HandleScope, components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
   const wall = Math.max(0.2, opts.wallMm ?? DEFAULTS.wallMm);
   const margin = Math.max(opts.marginMm ?? DEFAULTS.marginMm, 6);
   const clearance = opts.clearanceMm ?? DEFAULTS.clearanceMm;
   const fillet = opts.filletMm ?? 5;
   const ventCount = Math.max(0, Math.round(opts.ventCount ?? DEFAULTS.ventCount));
   const fp = computeFootprint(components, margin);
-  const innerHeight = fp.maxTop + 4.0 + clearance;
+  const innerHeight = Math.max(wall + 2, fp.maxTop + 4.0 + clearance);
   const H = innerHeight + wall;
   const L = Math.max(fp.L, 30);
   const W = Math.max(fp.W, 24);
-  let body = roundedPrism(L, W, H, fillet, fp.cx, fp.cy, H / 2);
-  const cavity = roundedPrism(L - 2 * wall, W - 2 * wall, H - wall + 1, Math.max(0, fillet - wall), fp.cx, fp.cy, (wall + H + 1) / 2);
-  body = M.difference(body, cavity);
+  if (L - 2 * wall < 2 || W - 2 * wall < 2) {
+    throw new Error(`wallMm (${wall} mm) is too thick for the ${round2(L)}×${round2(W)} mm enclosure footprint.`);
+  }
+  let body = roundedPrism(scope, L, W, H, fillet, fp.cx, fp.cy, H / 2);
+  const cavity = roundedPrism(scope, L - 2 * wall, W - 2 * wall, H - wall + 1, Math.max(0, fillet - wall), fp.cx, fp.cy, (wall + H + 1) / 2);
+  body = scope.track(M.difference(body, cavity));
   const add: Manifold[] = [body];
   const cutters: Manifold[] = [];
 
@@ -709,7 +811,7 @@ function generateEnclosure(components: EngineComponent[], opts: EngineOptions): 
     const minBz = wall + usbH / 2;
     const maxBz = H - topRim - usbH / 2;
     const bz = maxBz >= minBz ? Math.min(maxBz, Math.max(minBz, board.position[2] + 3.5)) : Math.max(usbH / 2 + 1, H / 2);
-    cutters.push(box(14, wall + 3, usbH, bx, fp.minY - margin, bz));
+    cutters.push(box(scope, 14, wall + 3, usbH, bx, fp.minY - margin, bz));
     cutouts.push({ name: 'usb', x: Math.round(bx * 100) / 100, y: Math.round((fp.minY - margin) * 100) / 100, z: Math.round(bz * 100) / 100 });
   }
   // Ventilation slots on both long walls, keeping top/bottom rims >= max(wall, 2.5) mm.
@@ -719,8 +821,8 @@ function generateEnclosure(components: EngineComponent[], opts: EngineOptions): 
     for (let i = 0; i < ventCount; i++) {
       const frac = ventCount === 1 ? 0.5 : i / (ventCount - 1);
       const vx = fp.cx - L / 3 + frac * ((2 * L) / 3);
-      cutters.push(box(3, wall + 3, ventH, vx, fp.cy + W / 2 - wall / 2, vz));
-      cutters.push(box(3, wall + 3, ventH, vx, fp.cy - W / 2 + wall / 2, vz));
+      cutters.push(box(scope, 3, wall + 3, ventH, vx, fp.cy + W / 2 - wall / 2, vz));
+      cutters.push(box(scope, 3, wall + 3, ventH, vx, fp.cy - W / 2 + wall / 2, vz));
     }
   }
 
@@ -737,24 +839,25 @@ function generateEnclosure(components: EngineComponent[], opts: EngineOptions): 
     [fp.cx - L / 2 + inset, fp.cy + W / 2 - inset],
   ];
   for (const [bx, by] of bossCenters) {
-    add.push(cylZ(bossR, bossH, bx, by, wall + bossH / 2, 24));
-    cutters.push(cylZ(bossHoleR, bossH + 2, bx, by, wall + bossH / 2 + 0.5, 20));
-    cutters.push(cylZ(lidHoleR, H + 2, bx, by, H / 2, 20));
+    add.push(cylZ(scope, bossR, bossH, bx, by, wall + bossH / 2, 24));
+    cutters.push(cylZ(scope, bossHoleR, bossH + 2, bx, by, wall + bossH / 2 + 0.5, 20));
+    cutters.push(cylZ(scope, lidHoleR, H + 2, bx, by, H / 2, 20));
   }
-  body = subtractAll(unionAll(add), cutters);
-  const userCutouts = applyEnclosureCutouts(body, opts.cutouts, fp, L, W, H, wall);
+  body = subtractAll(scope, unionAll(scope, add), cutters);
+  const userCutouts = applyEnclosureCutouts(scope, body, opts.cutouts, fp, L, W, H, wall);
   body = userCutouts.shape;
 
   // Separate lid laid flat at z = 0 beside the body (no floating island or overhang).
   const lidOffsetX = W < L ? 0 : L + 8;
   const lidOffsetY = W < L ? W + 8 : 0;
   const lidZ = wall / 2;
-  let lid = roundedPrism(L, W, wall, fillet, fp.cx + lidOffsetX, fp.cy + lidOffsetY, lidZ);
+  let lid = roundedPrism(scope, L, W, wall, fillet, fp.cx + lidOffsetX, fp.cy + lidOffsetY, lidZ);
   lid = subtractAll(
+    scope,
     lid,
-    bossCenters.map(([bx, by]) => cylZ(lidHoleR, wall + 2, bx + lidOffsetX, by + lidOffsetY, lidZ, 20)),
+    bossCenters.map(([bx, by]) => cylZ(scope, lidHoleR, wall + 2, bx + lidOffsetX, by + lidOffsetY, lidZ, 20)),
   );
-  const shape = M.union(body, lid);
+  const shape = scope.track(M.union(body, lid));
   const extra = {
     multiPart: true,
     sizeMm: [Math.round(L * 100) / 100, Math.round(W * 100) / 100, Math.round(H * 100) / 100],
@@ -770,7 +873,7 @@ function generateEnclosure(components: EngineComponent[], opts: EngineOptions): 
   return { shape, extra };
 }
 
-function generateStandoffs(components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+function generateStandoffs(scope: HandleScope, components: EngineComponent[], opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
   const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
   const target = components.find((c) => c.id === opts.targetComponentId) ?? components.find((c) => c.category === 'board') ?? components[0];
   const pillarH = Math.max(2.5, opts.pillarHeightMm ?? Math.max(6, target.position[2] || 8));
@@ -792,13 +895,13 @@ function generateStandoffs(components: EngineComponent[], opts: EngineOptions): 
     ];
   }
   for (const [x, y, id] of coords) {
-    let pillar = cylZ(pillarR, pillarH, x, y, pillarH / 2, 24);
-    pillar = M.difference(pillar, cylZ(holeR, pillarH + 2, x, y, pillarH / 2, 20));
+    let pillar = cylZ(scope, pillarR, pillarH, x, y, pillarH / 2, 24);
+    pillar = scope.track(M.difference(pillar, cylZ(scope, holeR, pillarH + 2, x, y, pillarH / 2, 20)));
     pillars.push(pillar);
     holes.push({ componentId: target.id, frameId: id, x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, height: pillarH });
   }
   return {
-    shape: unionAll(pillars),
+    shape: unionAll(scope, pillars),
     extra: {
       ...(coords.length > 1 ? { multiPart: true } : {}),
       targetComponentId: target.id,
@@ -811,29 +914,30 @@ function generateStandoffs(components: EngineComponent[], opts: EngineOptions): 
   };
 }
 
-function generateMotorBracket(opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+function generateMotorBracket(scope: HandleScope, opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
   const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
   const t = Math.max(2.5, opts.thicknessMm ?? 4);
   const W = 34;
   const L = 76;
   const wallH = 22;
-  const base = box(L, W, t, 0, 0, t / 2);
-  const wallA = box(t, W, wallH, -L / 2 + t / 2, 0, t + wallH / 2);
-  const wallB = box(t, W, wallH, L / 2 - t / 2, 0, t + wallH / 2);
-  let shape = M.union([base, wallA, wallB]);
+  const base = box(scope, L, W, t, 0, 0, t / 2);
+  const wallA = box(scope, t, W, wallH, -L / 2 + t / 2, 0, t + wallH / 2);
+  const wallB = box(scope, t, W, wallH, L / 2 - t / 2, 0, t + wallH / 2);
+  let shape = scope.track(M.union([base, wallA, wallB]));
   const cutters: Manifold[] = [];
   // Axle holes through both side walls (along X axis; manifold-3d rotate takes degrees).
   for (const sx of [-L / 2 + t / 2, L / 2 - t / 2]) {
-    const axle = M.cylinder(t + 4, 3.2, 3.2, 20, true).rotate([0, 90, 0]).translate([sx, 0, t + wallH / 2]);
-    cutters.push(axle);
+    const axleCyl = scope.track(M.cylinder(t + 4, 3.2, 3.2, 20, true));
+    const axleRot = scope.track(axleCyl.rotate([0, 90, 0]));
+    cutters.push(scope.track(axleRot.translate([sx, 0, t + wallH / 2])));
   }
   // M3 clamp holes through base floor, clear of both side walls and outer edges (>= 3.0 mm margin).
   const mountInset = Math.max(t + holeD / 2 + 3.0, 10);
   for (const mx of [-L / 2 + mountInset, L / 2 - mountInset]) {
-    cutters.push(cylZ(holeD / 2, t + 2, mx, -W / 2 + 6, t / 2, 20));
-    cutters.push(cylZ(holeD / 2, t + 2, mx, W / 2 - 6, t / 2, 20));
+    cutters.push(cylZ(scope, holeD / 2, t + 2, mx, -W / 2 + 6, t / 2, 20));
+    cutters.push(cylZ(scope, holeD / 2, t + 2, mx, W / 2 - 6, t / 2, 20));
   }
-  shape = subtractAll(shape, cutters);
+  shape = subtractAll(scope, shape, cutters);
   return {
     shape,
     extra: {
@@ -846,29 +950,29 @@ function generateMotorBracket(opts: EngineOptions): { shape: Manifold; extra: Re
   };
 }
 
-function generateServoBracket(opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+function generateServoBracket(scope: HandleScope, opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
   const holeD = opts.holeDiameterMm ?? 2.2;
   const t = Math.max(2.5, opts.thicknessMm ?? 3);
   const L = 46;
   const W = 26;
-  let shape = roundedPrism(L, W, t, 4, 0, 0, t / 2);
+  let shape = roundedPrism(scope, L, W, t, 4, 0, 0, t / 2);
   const cutters: Manifold[] = [
     // Servo body pocket (22.5 × 12.0 mm with +0.3 mm FDM clearance)
-    box(22.5 + 0.6, 12.0 + 0.6, t + 2, 0, 0, t / 2),
+    box(scope, 22.5 + 0.6, 12.0 + 0.6, t + 2, 0, 0, t / 2),
     // Mounting tab holes
-    cylZ(holeD / 2, t + 2, -17, 0, t / 2, 20),
-    cylZ(holeD / 2, t + 2, 17, 0, t / 2, 20),
-    cylZ(holeD / 2, t + 2, -17, 8, t / 2, 20),
-    cylZ(holeD / 2, t + 2, 17, 8, t / 2, 20),
+    cylZ(scope, holeD / 2, t + 2, -17, 0, t / 2, 20),
+    cylZ(scope, holeD / 2, t + 2, 17, 0, t / 2, 20),
+    cylZ(scope, holeD / 2, t + 2, -17, 8, t / 2, 20),
+    cylZ(scope, holeD / 2, t + 2, 17, 8, t / 2, 20),
   ];
-  shape = subtractAll(shape, cutters);
+  shape = subtractAll(scope, shape, cutters);
   return {
     shape,
     extra: { bracket: 'sg90-mount', sizeMm: [L, W, t], pocketMm: [23.1, 12.6], holeDiameterMm: holeD, fitToleranceMm: 0.3 },
   };
 }
 
-function generateUltrasonicBracket(opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+function generateUltrasonicBracket(scope: HandleScope, opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
   const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
   const t = Math.max(2.5, opts.thicknessMm ?? 3);
   const L = 60;
@@ -876,20 +980,23 @@ function generateUltrasonicBracket(opts: EngineOptions): { shape: Manifold; extr
   const H = Math.max(24, t + 21);
   // Front face with two Ø16.6 transducer holes.
   // roundedPrism rounds XY corners and extrudes thickness along Z; build (L, H, t) then rotate 90° about X to stand upright.
-  let front = roundedPrism(L, H, t, 4, 0, 0, 0).rotate([90, 0, 0]).translate([0, t / 2, H / 2]);
+  const frontFlat = roundedPrism(scope, L, H, t, 4, 0, 0, 0);
+  const frontRot = scope.track(frontFlat.rotate([90, 0, 0]));
+  const front = scope.track(frontRot.translate([0, t / 2, H / 2]));
   const holeZ = t + (H - t) / 2;
   const cutters: Manifold[] = [];
   for (const cx of [-13, 13]) {
-    const hole = M.cylinder(t + 4, 8.3, 8.3, 32, true).rotate([90, 0, 0]).translate([cx, t / 2, holeZ]);
-    cutters.push(hole);
+    const holeCyl = scope.track(M.cylinder(t + 4, 8.3, 8.3, 32, true));
+    const holeRot = scope.track(holeCyl.rotate([90, 0, 0]));
+    cutters.push(scope.track(holeRot.translate([cx, t / 2, holeZ])));
   }
-  let shape = subtractAll(front, cutters);
+  let shape = subtractAll(scope, front, cutters);
   // Base flange for screwing to the chassis
-  const base = box(L, W, t, 0, W / 2, t / 2);
-  shape = M.union(shape, base);
+  const base = box(scope, L, W, t, 0, W / 2, t / 2);
+  shape = scope.track(M.union(shape, base));
   const baseCutters: Manifold[] = [];
-  for (const cx of [-24, 24]) baseCutters.push(cylZ(holeD / 2, t + 2, cx, W / 2 + 4, t / 2, 20));
-  shape = subtractAll(shape, baseCutters);
+  for (const cx of [-24, 24]) baseCutters.push(cylZ(scope, holeD / 2, t + 2, cx, W / 2 + 4, t / 2, 20));
+  shape = subtractAll(scope, shape, baseCutters);
   return {
     shape,
     extra: {
@@ -905,25 +1012,26 @@ function generateUltrasonicBracket(opts: EngineOptions): { shape: Manifold; extr
 
 // ── Custom parametric primitive/boolean builder ──────────────────────────────
 
-function buildPrimitive(p: NormalizedPrimitive): Manifold {
+function buildPrimitive(scope: HandleScope, p: NormalizedPrimitive): Manifold {
   let shape: Manifold;
   switch (p.type) {
     case 'box':
-      shape = M.cube([p.size[0], p.size[1], p.size[2]], true);
+      shape = scope.track(M.cube([p.size[0], p.size[1], p.size[2]], true));
       break;
     case 'cylinder':
-      shape = M.cylinder(p.size[1], p.size[0], p.size[0], p.segments, true);
+      shape = scope.track(M.cylinder(p.size[1], p.size[0], p.size[0], p.segments, true));
       break;
     case 'cone':
-      shape = M.cylinder(p.size[1], p.size[0], 0, p.segments, true);
+      shape = scope.track(M.cylinder(p.size[1], p.size[0], 0, p.segments, true));
       break;
     case 'sphere':
-      shape = M.sphere(p.size[0], p.segments);
+      shape = scope.track(M.sphere(p.size[0], p.segments));
       break;
     case 'torus': {
       // Revolve a circle offset by majorRadius around the Z axis.
-      const circle = CS.circle(p.size[1], p.segments).translate(p.size[0], 0);
-      shape = M.revolve(circle, p.segments);
+      const baseCircle = scope.track(CS.circle(p.size[1], p.segments));
+      const circle = scope.track(baseCircle.translate(p.size[0], 0));
+      shape = scope.track(M.revolve(circle, p.segments));
       break;
     }
     default:
@@ -931,26 +1039,26 @@ function buildPrimitive(p: NormalizedPrimitive): Manifold {
   }
   // manifold-3d .rotate([rx, ry, rz]) takes DEGREES in extrinsic XYZ order (Rz * Ry * Rx).
   const [rx, ry, rz] = p.rotationDeg;
-  if (rx !== 0 || ry !== 0 || rz !== 0) shape = shape.rotate([rx, ry, rz]);
-  if (p.position[0] !== 0 || p.position[1] !== 0 || p.position[2] !== 0) shape = shape.translate(p.position);
+  if (rx !== 0 || ry !== 0 || rz !== 0) shape = scope.track(shape.rotate([rx, ry, rz]));
+  if (p.position[0] !== 0 || p.position[1] !== 0 || p.position[2] !== 0) shape = scope.track(shape.translate(p.position));
   return shape;
 }
 
-function generateCustom(opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+function generateCustom(scope: HandleScope, opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
   const spec = normalizeCustomSpec(opts.custom);
   let acc: Manifold | undefined;
   const applied: Array<{ index: number; name?: string; type: string; operation: string; position: number[]; rotationDeg: number[] }> = [];
   const solidBoxes: CadSolidBox[] = [];
   for (let i = 0; i < spec.primitives.length; i++) {
     const p = spec.primitives[i];
-    const shape = buildPrimitive(p);
+    const shape = buildPrimitive(scope, p);
     if (String(shape.status()) !== 'NoError') {
       throw new Error(`Primitive ${i + 1} (${p.type}) produced an invalid solid (status ${shape.status()}).`);
     }
     if (!acc) acc = shape;
-    else if (p.operation === 'add') acc = M.union(acc, shape);
-    else if (p.operation === 'subtract') acc = M.difference(acc, shape);
-    else acc = M.intersection(acc, shape);
+    else if (p.operation === 'add') acc = scope.track(M.union(acc, shape));
+    else if (p.operation === 'subtract') acc = scope.track(M.difference(acc, shape));
+    else acc = scope.track(M.intersection(acc, shape));
     applied.push({ index: i, ...(p.name ? { name: p.name } : {}), type: p.type, operation: p.operation, position: p.position, rotationDeg: p.rotationDeg });
     solidBoxes.push(primitiveToSolidBox(p, i));
   }
@@ -979,17 +1087,23 @@ function generateCustom(opts: EngineOptions): { shape: Manifold; extra: Record<s
 export function runManifoldCad(kind: string, components: EngineComponent[], options: EngineOptions = {}): EngineResult {
   const opts: EngineOptions = { ...DEFAULTS, ...options };
   const diagnostics: EngineDiagnostic[] = [];
+  const validationError = validateEngineInputs(kind, components, opts);
+  if (validationError) {
+    return { ok: false, error: validationError, kind, diagnostics };
+  }
   if (components.length === 0 && kind !== 'bracket-motor' && kind !== 'bracket-servo' && kind !== 'bracket-ultrasonic' && kind !== 'custom') {
     return { ok: false, error: 'Add at least one component before generating a part.', kind, diagnostics };
   }
-  let shape: Manifold;
+  const scope = new HandleScope();
+  let raw: RawMesh;
   let extra: Record<string, unknown> = {};
   try {
+    let shape: Manifold;
     switch (kind) {
       case 'plate':
       case 'chassis':
       case 'baseplate': {
-        const r = generatePlate(components, opts);
+        const r = generatePlate(scope, components, opts);
         shape = r.shape;
         extra = r.extra;
         for (const s of r.skipped) {
@@ -999,37 +1113,37 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
       }
       case 'enclosure':
       case 'box': {
-        const r = generateEnclosure(components, opts);
+        const r = generateEnclosure(scope, components, opts);
         shape = r.shape;
         extra = r.extra;
         break;
       }
       case 'standoffs': {
-        const r = generateStandoffs(components, opts);
+        const r = generateStandoffs(scope, components, opts);
         shape = r.shape;
         extra = r.extra;
         break;
       }
       case 'bracket-motor': {
-        const r = generateMotorBracket(opts);
+        const r = generateMotorBracket(scope, opts);
         shape = r.shape;
         extra = r.extra;
         break;
       }
       case 'bracket-servo': {
-        const r = generateServoBracket(opts);
+        const r = generateServoBracket(scope, opts);
         shape = r.shape;
         extra = r.extra;
         break;
       }
       case 'bracket-ultrasonic': {
-        const r = generateUltrasonicBracket(opts);
+        const r = generateUltrasonicBracket(scope, opts);
         shape = r.shape;
         extra = r.extra;
         break;
       }
       case 'custom': {
-        const r = generateCustom(opts);
+        const r = generateCustom(scope, opts);
         shape = r.shape;
         extra = r.extra;
         break;
@@ -1037,14 +1151,16 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
       default:
         return { ok: false, error: `Unknown CAD kind: ${kind}`, kind, diagnostics };
     }
+    if (String(shape.status()) !== 'NoError' || shape.isEmpty()) {
+      return { ok: false, error: `Manifold kernel returned invalid solid (status ${shape.status()})`, kind, diagnostics };
+    }
+    raw = meshFromManifold(shape);
   } catch (e) {
     return { ok: false, error: `CAD kernel error: ${(e as Error).message}`, kind, diagnostics };
+  } finally {
+    scope.dispose();
   }
 
-  if (String(shape.status()) !== 'NoError' || shape.isEmpty()) {
-    return { ok: false, error: `Manifold kernel returned invalid solid (status ${shape.status()})`, kind, diagnostics };
-  }
-  const raw = meshFromManifold(shape);
   const analysis = analyzeRawMesh(raw);
   const stl = meshToBinaryStl(raw);
   const multiPart = Boolean(extra.multiPart || opts.multiPart);

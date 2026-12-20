@@ -60,6 +60,65 @@ def _actor_module(policy: Any):
     return actor
 
 
+def _is_supported_tanh_mlp(policy: Any) -> bool:
+    """True when the actor is FlattenExtractor -> (Linear, Tanh)* -> Linear -> clamp."""
+    import torch.nn as nn
+
+    extractor = getattr(policy, "pi_features_extractor", None)
+    if extractor is None or type(extractor).__name__ != "FlattenExtractor":
+        return False
+    policy_net = getattr(getattr(policy, "mlp_extractor", None), "policy_net", None)
+    if not isinstance(policy_net, nn.Sequential):
+        return False
+    modules = list(policy_net)
+    if len(modules) % 2 != 0:
+        return False
+    for idx, mod in enumerate(modules):
+        expected = nn.Linear if idx % 2 == 0 else nn.Tanh
+        if not isinstance(mod, expected):
+            return False
+    return isinstance(getattr(policy, "action_net", None), nn.Linear)
+
+
+def _export_tanh_mlp_onnx(layers: list[dict[str, Any]], obs_dim: int, out_path: str) -> None:
+    """Build an opset-17, IR-8 ONNX graph directly for a tanh MLP actor."""
+    import onnx
+    from onnx import TensorProto, helper, numpy_helper
+
+    if not layers:
+        raise ValueError("Cannot export empty policy network to ONNX")
+    act_dim = int(layers[-1]["W"].shape[0])
+    nodes = []
+    initializers = []
+    cur = "obs"
+    for i, layer in enumerate(layers):
+        w_name = f"w{i}"
+        b_name = f"b{i}"
+        initializers.append(numpy_helper.from_array(np.asarray(layer["W"], dtype=np.float32), name=w_name))
+        initializers.append(numpy_helper.from_array(np.asarray(layer["b"], dtype=np.float32), name=b_name))
+        lin_out = f"lin_{i}"
+        nodes.append(helper.make_node("Gemm", [cur, w_name, b_name], [lin_out], name=f"gemm_{i}", transB=1))
+        if layer["activation"] == "tanh":
+            act_out = f"tanh_{i}"
+            nodes.append(helper.make_node("Tanh", [lin_out], [act_out], name=f"tanh_{i}"))
+            cur = act_out
+        elif layer["activation"] == "clamp":
+            initializers.append(numpy_helper.from_array(np.array(-1.0, dtype=np.float32), name="clip_min"))
+            initializers.append(numpy_helper.from_array(np.array(1.0, dtype=np.float32), name="clip_max"))
+            nodes.append(helper.make_node("Clip", [lin_out, "clip_min", "clip_max"], ["act"], name="clip_act"))
+            cur = "act"
+        else:
+            raise ValueError(f"Unsupported activation in ONNX export: {layer['activation']!r}")
+    if cur != "act":
+        nodes.append(helper.make_node("Identity", [cur], ["act"], name="act_out"))
+    obs_info = helper.make_tensor_value_info("obs", TensorProto.FLOAT, ["batch", obs_dim])
+    act_info = helper.make_tensor_value_info("act", TensorProto.FLOAT, ["batch", act_dim])
+    graph = helper.make_graph(nodes, "breadbox_policy", [obs_info], [act_info], initializer=initializers)
+    onnx_model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=8)
+    onnx.checker.check_model(onnx_model)
+    onnx.save(onnx_model, out_path)
+
+
 def export_onnx(model: Any, obs_dim: int, out_path: str) -> dict[str, Any]:
     import onnxruntime as ort
     import torch
@@ -67,17 +126,24 @@ def export_onnx(model: Any, obs_dim: int, out_path: str) -> dict[str, Any]:
     policy = model.policy
     policy.eval()
     actor = _actor_module(policy)
-    dummy = torch.zeros(1, obs_dim, dtype=torch.float32)
-    torch.onnx.export(
-        actor,
-        (dummy,),
-        out_path,
-        input_names=["obs"],
-        output_names=["act"],
-        dynamic_axes={"obs": {0: "batch"}, "act": {0: "batch"}},
-        opset_version=17,
-        dynamo=False,
-    )
+    if _is_supported_tanh_mlp(policy):
+        _export_tanh_mlp_onnx(_tanh_layers(policy), obs_dim, out_path)
+    else:
+        dummy = torch.zeros(1, obs_dim, dtype=torch.float32)
+        batch_dim = torch.export.Dim("batch")
+        onnx_program = torch.onnx.export(
+            actor,
+            (dummy,),
+            input_names=["obs"],
+            output_names=["act"],
+            opset_version=18,
+            dynamo=True,
+            external_data=False,
+            dynamic_shapes={"obs": {0: batch_dim}},
+        )
+        if onnx_program is None:
+            raise RuntimeError("torch.onnx.export(dynamo=True) returned no ONNXProgram")
+        onnx_program.save(out_path)
     sess = ort.InferenceSession(out_path, providers=["CPUExecutionProvider"])
     test_obs = np.linspace(-1.0, 1.0, obs_dim, dtype=np.float32).reshape(1, -1)
     onnx_out = sess.run(None, {"obs": test_obs})[0][0]

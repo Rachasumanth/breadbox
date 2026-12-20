@@ -10,6 +10,7 @@ import {
   createFireworksProvider,
   LocalFallbackProvider,
   parseArenaApiKeys,
+  resolveRequestTimeoutMs,
   SequentialProvider,
   type AgentAttachment,
   type AgentEvent,
@@ -366,18 +367,47 @@ function tokenBudgetProposal(proposal: StagedProposal): StagedProposal {
   return { ...proposal, stopReason: 'token_budget', error: undefined };
 }
 
+/** Resolve dynamic model IDs and request timeout strictly from environment variables. */
+export function resolveAgentModels(env: NodeJS.ProcessEnv = process.env): {
+  fireworksModel: string | null;
+  fireworksReasoningModel: string | null;
+  fireworksVisionModel: string | null;
+  arenaModel: string | null;
+  arenaReasoningModel: string | null;
+  arenaVisionModel: string | null;
+  requestTimeoutMs: number;
+} {
+  const fireworksModel = env.FIREWORKS_MODEL?.trim() || null;
+  const fireworksReasoningModel = env.FIREWORKS_MODEL_FRONTIER?.trim() || fireworksModel;
+  const fireworksVisionModel = env.FIREWORKS_MODEL_VISION?.trim() || fireworksModel;
+  const arenaModel = env.ARENA_MODEL?.trim() || null;
+  const arenaReasoningModel = env.ARENA_MODEL_REASONING?.trim() || arenaModel;
+  const arenaVisionModel = env.ARENA_MODEL_VISION?.trim() || arenaModel;
+  return {
+    fireworksModel,
+    fireworksReasoningModel,
+    fireworksVisionModel,
+    arenaModel,
+    arenaReasoningModel,
+    arenaVisionModel,
+    requestTimeoutMs: resolveRequestTimeoutMs(undefined, env),
+  };
+}
+
 export function resolveAgentProvider(env: NodeJS.ProcessEnv, requested?: string): ModelProvider {
   const candidate = requested ?? env.AGENT_PROVIDER ?? 'auto';
   const mode = ALLOWED_PROVIDERS.has(candidate) ? candidate : 'auto';
   if (mode === 'local') return new LocalFallbackProvider();
-  const fireworksKey = env.FIREWORKS_API_KEY;
-  const fireworksModel = env.FIREWORKS_MODEL?.trim();
-  const fireworks = fireworksKey && fireworksModel
+  const models = resolveAgentModels(env);
+  const fireworksKey = env.FIREWORKS_API_KEY?.trim();
+  const fireworks = fireworksKey && models.fireworksModel
     ? createFireworksProvider({
         apiKey: fireworksKey,
-        baseUrl: env.FIREWORKS_BASE_URL,
-        model: fireworksModel,
-        reasoningModel: env.FIREWORKS_MODEL_FRONTIER ?? fireworksModel,
+        baseUrl: env.FIREWORKS_BASE_URL?.trim() || undefined,
+        model: models.fireworksModel,
+        reasoningModel: models.fireworksReasoningModel ?? undefined,
+        visionModel: models.fireworksVisionModel ?? undefined,
+        timeoutMs: models.requestTimeoutMs,
       })
     : null;
   if (mode === 'fireworks') return fireworks ?? new LocalFallbackProvider();
@@ -427,7 +457,8 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
   };
 
   app.get('/api/agent/health', async () => {
-    const configured = !!(env.FIREWORKS_API_KEY && env.FIREWORKS_MODEL?.trim());
+    const models = resolveAgentModels(env);
+    const configured = !!(env.FIREWORKS_API_KEY?.trim() && models.fireworksModel);
     const arenaKeys = parseArenaApiKeys(env);
     const remoteConfigured = configured || arenaKeys.length > 0;
     const fallbackChain = [
@@ -441,10 +472,14 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
       fireworksConfigured: configured,
       arenaConfigured: arenaKeys.length > 0,
       arenaKeys: arenaKeys.length,
-      arenaModel: env.ARENA_MODEL ?? null,
+      arenaModel: models.arenaModel,
+      arenaModelReasoning: models.arenaReasoningModel,
+      arenaModelVision: models.arenaVisionModel,
       fallbackChain,
-      model: env.FIREWORKS_MODEL ?? null,
-      modelFrontier: env.FIREWORKS_MODEL_FRONTIER ?? env.FIREWORKS_MODEL ?? null,
+      model: models.fireworksModel,
+      modelFrontier: models.fireworksReasoningModel,
+      modelVision: models.fireworksVisionModel,
+      requestTimeoutMs: models.requestTimeoutMs,
       skills: ['hardware-architect', 'cad-engineer', 'wiring-engineer', 'firmware-vibecoder', 'sim-debugger', 'rl-trainer'],
       budgets: {
         verified: parseRunLimits({}, { env }),

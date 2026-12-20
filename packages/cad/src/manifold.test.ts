@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { catalog } from '@breadbox/catalog';
 import { getTemplate } from '@breadbox/projects';
 import { generateCad, type CadKind } from './index.js';
+import { analyzeRawMesh, runManifoldCad } from './manifoldEngine.js';
 
 function verifyStl(base64: string) {
   const buf = Buffer.from(base64, 'base64');
@@ -79,4 +80,69 @@ describe('manifold-3d watertight CAD engine', () => {
     const big = generateCad(doc, catalog, 'plate', { marginMm: 80 });
     expect(big.diagnostics.map((d) => d.code)).toContain('DFM_BED_TOO_BIG');
   });
+
+  it('rejects non-finite, negative, and absurd option/component inputs', () => {
+    expect(generateCad(doc, catalog, 'plate', { thicknessMm: Number.NaN }).ok).toBe(false);
+    expect(generateCad(doc, catalog, 'plate', { thicknessMm: -2 }).ok).toBe(false);
+    expect(generateCad(doc, catalog, 'enclosure', { wallMm: Number.POSITIVE_INFINITY }).ok).toBe(false);
+    expect(generateCad(doc, catalog, 'plate', { slotCount: 1000 }).ok).toBe(false);
+    expect(generateCad(doc, catalog, 'enclosure', { ventCount: -1 }).ok).toBe(false);
+
+    const badComp = runManifoldCad('plate', [
+      { id: 'c1', name: 'Bad', bbox: [-10, 10, 5], position: [0, 0, 0], category: 'sensor', frames: [] },
+    ]);
+    expect(badComp.ok).toBe(false);
+    expect(badComp.error).toContain('invalid bbox');
+
+    const badPos = runManifoldCad('plate', [
+      { id: 'c1', name: 'Bad', bbox: [10, 10, 5], position: [Number.POSITIVE_INFINITY, 0, 0], category: 'sensor', frames: [] },
+    ]);
+    expect(badPos.ok).toBe(false);
+    expect(badPos.error).toContain('invalid position');
+
+    const thickWall = runManifoldCad('enclosure', [
+      { id: 'c1', name: 'Tiny', bbox: [10, 10, 5], position: [0, 0, 0], category: 'sensor', frames: [] },
+    ], { wallMm: 20 });
+    expect(thickWall.ok).toBe(false);
+    expect(thickWall.error).toContain('too thick');
+  });
+
+  it('handles empty mesh and unused vertices cleanly in analyzeRawMesh', () => {
+    const empty = analyzeRawMesh({ verts: [], tris: [] });
+    expect(empty.watertight).toBe(false);
+    expect(empty.finite).toBe(false);
+    expect(empty.bboxMm).toEqual([0, 0, 0]);
+    expect(empty.minZ).toBe(0);
+    expect(empty.bodies).toBe(0);
+
+    const withUnused = analyzeRawMesh({
+      verts: [[0, 0, 0], [1, 0, 0], [0, 1, 0], [99, 99, 99]],
+      tris: [[0, 1, 2]],
+    });
+    expect(withUnused.bodies).toBe(1);
+  });
+
+  it('disposes WASM handles cleanly across repeated generations including failures', () => {
+    for (let i = 0; i < 15; i++) {
+      const ok = generateCad(doc, catalog, 'custom', {
+        custom: {
+          name: `iter-${i}`,
+          primitives: [
+            { type: 'box', size: [20, 20, 4], position: [0, 0, 2] },
+            { type: 'torus', size: [5, 1.5], position: [0, 0, 4], segments: 16 },
+          ],
+        },
+      });
+      expect(ok.ok).toBe(true);
+      const fail = generateCad(doc, catalog, 'custom', {
+        custom: {
+          primitives: [
+            { type: 'box', size: [10, 10, 10] },
+            { type: 'box', size: [10, 10, 10], position: [100, 0, 0], operation: 'intersect' },
+          ],
+        },
+      });
+      expect(fail.ok).toBe(false);
+    }
+  }, 60_000);
 });

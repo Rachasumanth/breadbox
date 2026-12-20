@@ -28,22 +28,27 @@ MAX_DURATION_S = 30.0
 MAX_MOTORS = 8
 
 
+def bounded_float(value, default, lo, hi):
+    """Parse a finite float clamped to [lo, hi], falling back to default."""
+    try:
+        num = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(num):
+        return default
+    return min(hi, max(lo, num))
+
+
 def bounded_duration(value):
     """Keep transient and mechanical workloads finite and within their CPU budget."""
-    try:
-        duration = float(value)
-    except (TypeError, ValueError):
-        return 1.0
-    if not math.isfinite(duration):
-        return 1.0
-    return min(MAX_DURATION_S, max(MIN_DURATION_S, duration))
+    return bounded_float(value, 1.0, MIN_DURATION_S, MAX_DURATION_S)
 
 
 def bounded_motors(req):
     motors = req.get("motors", [])
     if not isinstance(motors, list):
         motors = []
-    motors = motors[:MAX_MOTORS]
+    motors = [m for m in motors if isinstance(m, dict)][:MAX_MOTORS]
     if not motors:
         motors = [{"id": "motor", "resistanceOhm": 7.5, "inductanceH": 0.001, "nominalV": 6.0}]
     return motors
@@ -70,19 +75,16 @@ def run_ngspice(req):
     if not ngspice:
         return None, [diag("NGSPICE_UNAVAILABLE", "error", "ngspice not installed", "Could not find an ngspice binary (set BREADBOX_NGSPICE_BIN).")]
 
-    battery = req.get("battery", {})
-    voc = float(battery.get("vocV", 8.4))
-    rint = float(battery.get("rintOhm", 0.15))
+    battery = req.get("battery") if isinstance(req.get("battery"), dict) else {}
+    voc = bounded_float(battery.get("vocV", 8.4), 8.4, 0.1, 1000.0)
+    rint = bounded_float(battery.get("rintOhm", 0.15), 0.15, 1e-4, 1000.0)
     motors = bounded_motors(req)
-    driver_drop = float(req.get("driverDropV", 0.0))
-    base_a = max(0.0, float(req.get("baseLoadA", 0.05)))
-    cap_uf = float(req.get("capacitorUf", 0.0))
+    driver_drop = bounded_float(req.get("driverDropV", 0.0), 0.0, 0.0, 100.0)
+    base_a = bounded_float(req.get("baseLoadA", 0.05), 0.05, 0.0, 1000.0)
+    cap_uf = bounded_float(req.get("capacitorUf", 0.0), 0.0, 0.0, 1_000_000.0)
     duration = bounded_duration(req.get("durationS", 1.0))
-    stall_at = float(req.get("stallAtS", duration * 0.5))
-    if not math.isfinite(stall_at):
-        stall_at = duration * 0.5
-    stall_at = min(duration, max(0.0, stall_at))
-    drive_v = float(req.get("driveVoltageV", 4.0))
+    stall_at = bounded_float(req.get("stallAtS", duration * 0.5), duration * 0.5, 0.0, duration)
+    drive_v = bounded_float(req.get("driveVoltageV", 4.0), 4.0, 0.0, 1000.0)
     r_base = voc / base_a if base_a > 1e-6 else 1e9
 
     lines = ["* Breadbox T3 electrical transient (ngspice)", "Vbat 1 0 %g" % voc, "Vmeas 1 10 0", "Rint 10 2 %g" % rint]
@@ -96,9 +98,9 @@ def run_ngspice(req):
         lines.append("Cbulk 2 0 %gu" % cap_uf)
 
     for i, m in enumerate(motors):
-        r = float(m.get("resistanceOhm", 7.5))
-        l = float(m.get("inductanceH", 0.001))
-        a, b, c = f"m{i}a", f"m{i}b", f"m{i}c"
+        r = bounded_float(m.get("resistanceOhm", 7.5), 7.5, 0.01, 10_000.0)
+        l = bounded_float(m.get("inductanceH", 0.001), 0.001, 1e-7, 10.0)
+        a, b = f"m{i}a", f"m{i}b"
         lines.append(f"Rm{i} {motor_node} {a} {r}")
         lines.append(f"Lm{i} {a} {b} {l}")
         # Back-EMF collapses from drive_v to 0 at the stall instant (wheel blocked -> omega -> 0)
@@ -117,7 +119,10 @@ def run_ngspice(req):
         cir_path = os.path.join(tmp, "circuit.cir")
         with open(cir_path, "w", encoding="utf-8") as circuit:
             circuit.write("\n".join(lines) + "\n")
-        res = subprocess.run([ngspice, "-b", cir_path], capture_output=True, text=True, timeout=60)
+        try:
+            res = subprocess.run([ngspice, "-b", cir_path], capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            return None, [diag("NGSPICE_TIMEOUT", "error", "ngspice transient timed out", "ngspice exceeded the 60-second transient timeout.")]
         if res.returncode != 0 or not os.path.exists(out_file):
             return None, [diag("NGSPICE_FAILED", "error", "ngspice transient failed", (res.stderr or res.stdout)[-400:])]
         rows = []
@@ -126,7 +131,9 @@ def run_ngspice(req):
                 parts = line.split()
                 if len(parts) >= 4:
                     try:
-                        rows.append([float(x) for x in parts[:4]])
+                        parsed_row = [float(x) for x in parts[:4]]
+                        if all(math.isfinite(x) for x in parsed_row):
+                            rows.append(parsed_row)
                     except ValueError:
                         pass
     if not rows:
@@ -188,14 +195,15 @@ def run_mujoco(req, ng_rows):
     except Exception as e:  # noqa: BLE001
         return None, [diag("MUJOCO_UNAVAILABLE", "error", "MuJoCo not installed", f"pip install mujoco failed or missing: {e}")]
 
-    mech = req.get("mechanical", {})
+    mech = req.get("mechanical") if isinstance(req.get("mechanical"), dict) else {}
     duration = bounded_duration(mech.get("durationS", req.get("durationS", 1.0)))
-    kt = float(mech.get("wheelTorquePerAmp", 0.095))
-    wheel_r = float(mech.get("wheelRadiusM", 0.0325))
-    mass = float(mech.get("massKg", 0.35))
+    kt = bounded_float(mech.get("wheelTorquePerAmp", 0.095), 0.095, 0.0, 100.0)
+    wheel_r = bounded_float(mech.get("wheelRadiusM", 0.0325), 0.0325, 0.005, 1.0)
+    mass = bounded_float(mech.get("massKg", 0.35), 0.35, 0.01, 1000.0)
     n_motors = len(bounded_motors(req))
-    base_a = max(0.0, float(req.get("baseLoadA", 0.05)))
-    stalled_after = mech.get("blockAfterS", None)
+    base_a = bounded_float(req.get("baseLoadA", 0.05), 0.05, 0.0, 1000.0)
+    raw_block = mech.get("blockAfterS", None)
+    stalled_after = None if raw_block is None else bounded_float(raw_block, duration, 0.0, duration)
 
     # Build an articulated two-wheel rover MJCF model
     xml = f"""
@@ -276,15 +284,19 @@ def run_mujoco(req, ng_rows):
 def main():
     try:
         req = json.loads(sys.stdin.read())
+        if not isinstance(req, dict):
+            print(json.dumps({"ok": False, "error": "Request payload must be a JSON object", "diagnostics": []}))
+            return
         electrical, diags = run_ngspice(req)
         diagnostics = list(diags)
         rows = electrical.pop("_rows", []) if electrical else []
         mechanical = None
-        if electrical and req.get("mechanical", {}).get("enabled", True):
+        mech_cfg = req.get("mechanical") if isinstance(req.get("mechanical"), dict) else {}
+        if electrical and mech_cfg.get("enabled", True):
             mechanical, mdiags = run_mujoco(req, rows)
             diagnostics.extend(mdiags)
         ok = electrical is not None
-        print(json.dumps({"ok": ok, "electrical": electrical, "mechanical": mechanical, "diagnostics": diagnostics}))
+        print(json.dumps({"ok": ok, "electrical": electrical, "mechanical": mechanical, "diagnostics": diagnostics}, allow_nan=False))
     except Exception as e:  # noqa: BLE001
         print(json.dumps({"ok": False, "error": f"{type(e).__name__}: {e}", "diagnostics": []}))
 

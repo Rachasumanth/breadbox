@@ -244,6 +244,14 @@ function parseInstalledLibrariesText(text: string): Set<string> | undefined {
   return names.size > 0 ? names : undefined;
 }
 
+const VALID_LIBRARY_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$/;
+
+function isValidLibraryName(name: string): boolean {
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.includes('..')) return false;
+  return VALID_LIBRARY_NAME.test(trimmed);
+}
+
 let installedLibrariesCache: { cli: string; promise: Promise<Set<string> | undefined> } | undefined;
 
 function getInstalledLibraries(cli: string): Promise<Set<string> | undefined> {
@@ -260,7 +268,20 @@ function getInstalledLibraries(cli: string): Promise<Set<string> | undefined> {
       if (parsed) return parsed;
     }
     return undefined;
-  })();
+  })().then(
+    (result) => {
+      if (!result && installedLibrariesCache?.promise === promise) {
+        installedLibrariesCache = undefined;
+      }
+      return result;
+    },
+    () => {
+      if (installedLibrariesCache?.promise === promise) {
+        installedLibrariesCache = undefined;
+      }
+      return undefined;
+    },
+  );
   installedLibrariesCache = { cli, promise };
   return promise;
 }
@@ -273,7 +294,7 @@ function vfsLibraryNames(files: Record<string, string>, boardPrefix: string): Se
       if (!p.startsWith(prefix)) continue;
       const rel = p.slice(prefix.length);
       const m = rel.match(/^lib\/([^/]+)\//);
-      if (m && m[1]) {
+      if (m && m[1] && isValidLibraryName(m[1])) {
         names.add(m[1]);
         break;
       }
@@ -337,10 +358,32 @@ function findEsp32BootApp0(): string | undefined {
 }
 
 const MAX_COMPILE_CACHE_ENTRIES = 32;
-const cache = new Map<string, CompileResult>();
+const MAX_COMPILE_CACHE_ENTRY_BYTES = 8 * 1024 * 1024;
+const MAX_COMPILE_CACHE_BYTES = 64 * 1024 * 1024;
+const cache = new Map<string, { result: CompileResult; bytes: number }>();
+let cacheTotalBytes = 0;
+
+function estimateCompileResultBytes(result: CompileResult): number {
+  let bytes = result.stderr.length;
+  for (const field of [result.hexBase64, result.binBase64, result.uf2Base64, result.pyBase64, result.esp32BootloaderBase64, result.esp32PartitionsBase64, result.esp32BootApp0Base64]) {
+    if (field) bytes += field.length;
+  }
+  if (result.artifacts) {
+    for (const a of result.artifacts) bytes += a.base64.length + a.name.length;
+  }
+  return bytes;
+}
 
 export function clearCompileCache(): void {
   cache.clear();
+  cacheTotalBytes = 0;
+}
+
+function deleteCacheEntry(hash: string): void {
+  const existing = cache.get(hash);
+  if (!existing) return;
+  cache.delete(hash);
+  cacheTotalBytes = Math.max(0, cacheTotalBytes - existing.bytes);
 }
 
 function getCachedCompileResult(hash: string): CompileResult | undefined {
@@ -349,25 +392,35 @@ function getCachedCompileResult(hash: string): CompileResult | undefined {
   // Map iteration order is insertion order; reinsert hits to maintain LRU order.
   cache.delete(hash);
   cache.set(hash, hit);
-  return hit;
+  return hit.result;
 }
 
 function cacheCompileResult(hash: string, result: CompileResult): void {
-  cache.delete(hash);
-  cache.set(hash, result);
-  while (cache.size > MAX_COMPILE_CACHE_ENTRIES) {
+  const bytes = estimateCompileResultBytes(result);
+  if (bytes > MAX_COMPILE_CACHE_ENTRY_BYTES) return;
+  deleteCacheEntry(hash);
+  cache.set(hash, { result, bytes });
+  cacheTotalBytes += bytes;
+  while (cache.size > MAX_COMPILE_CACHE_ENTRIES || cacheTotalBytes > MAX_COMPILE_CACHE_BYTES) {
     const oldest = cache.keys().next().value as string | undefined;
     if (oldest === undefined) break;
-    cache.delete(oldest);
+    deleteCacheEntry(oldest);
   }
 }
 
 /** Resolve a user-controlled relative path without allowing it to escape its workspace root. */
 function resolveWorkspacePath(root: string, relativePath: string): string | undefined {
+  if (!relativePath || relativePath.includes('\0')) return undefined;
   const resolvedRoot = resolve(root);
   const target = resolve(resolvedRoot, relativePath);
   if (target === resolvedRoot || !target.startsWith(resolvedRoot + sep)) return undefined;
   return target;
+}
+
+function sanitizeSketchName(entry: string): string {
+  const raw = basename(entry || '').replace(/\.ino$/i, '');
+  const safe = raw.replace(/[^A-Za-z0-9_-]/g, '_').replace(/^[_-]+/, '');
+  return safe || 'sketch';
 }
 
 function invalidPathDiagnostic(path: string): Diagnostic {
@@ -452,18 +505,36 @@ async function compilePython(input: CompileInput, started: number, signal?: Abor
   const work = mkdtempSync(join(tmpdir(), 'breadbox-py-'));
   const resolvedFiles: Array<{ rel: string; content: string; file: string }> = [];
   try {
+    // Validate every path before writing any file or spawning python3.
     for (const [rel, content] of Object.entries(pyFiles)) {
       const file = resolveWorkspacePath(work, rel.replace(/[^a-zA-Z0-9_./-]/g, '_'));
       if (!file) {
         diagnostics.push(invalidPathDiagnostic(rel));
         continue;
       }
-      mkdirSync(join(file, '..'), { recursive: true });
-      writeFileSync(file, content, 'utf8');
       resolvedFiles.push({ rel, content, file });
     }
+    if (diagnostics.length > 0) {
+      return {
+        success: false,
+        diagnostics,
+        stderr: diagnostics.map((d) => d.message).join('\n'),
+        cached: false,
+        durationMs: Date.now() - started,
+        language: 'python',
+        framework: input.framework ?? 'micropython',
+      };
+    }
+    for (const { content, file } of resolvedFiles) {
+      mkdirSync(join(file, '..'), { recursive: true });
+      writeFileSync(file, content, 'utf8');
+    }
     for (const { rel, file } of resolvedFiles) {
-      const check = await runCommand('python3', ['-c', 'import ast,sys; ast.parse(open(sys.argv[1]).read())', file], { timeoutMs: 15_000, signal });
+      const check = await runCommand(
+        'python3',
+        ['-c', 'import ast,sys\nwith open(sys.argv[1],"r",encoding="utf-8") as f:\n ast.parse(f.read(), filename=sys.argv[1])', file],
+        { timeoutMs: 15_000, signal },
+      );
       if (check.error) {
         diagnostics.push({
           code: 'FW_COMPILER_UNAVAILABLE',
@@ -530,7 +601,7 @@ async function compilePython(input: CompileInput, started: number, signal?: Abor
 }
 
 export async function compileFirmware(input: CompileInput, opts: { useCache?: boolean; signal?: AbortSignal } = {}): Promise<CompileResult> {
-  const fqbn = BOARD_FQBN[input.board];
+  const fqbn = Object.hasOwn(BOARD_FQBN, input.board) ? BOARD_FQBN[input.board] : undefined;
   const started = Date.now();
   const isPython = input.language === 'python' || input.framework === 'micropython' || input.framework === 'circuitpython';
   if (isPython) return await compilePython(input, started, opts.signal);
@@ -566,8 +637,8 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
   }
 
   const work = mkdtempSync(join(tmpdir(), 'breadbox-compile-'));
-  const sketchName = basename(input.entry).replace(/\.ino$/i, '') || 'sketch';
-  const sketchDir = join(work, sketchName);
+  const sketchName = sanitizeSketchName(input.entry);
+  const sketchDir = resolveWorkspacePath(work, sketchName) ?? join(work, 'sketch');
   const outDir = join(work, 'out');
   const libsDir = join(work, 'libs');
   try {
@@ -594,16 +665,42 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
         else if (/^(include|src|lib)\//.test(path)) rel = path;
         else continue;
         if (/^src\/(main|sketch)\.(cpp|ino|c)$/i.test(rel)) {
+          if (!resolveWorkspacePath(work, rel)) {
+            vfsPathDiagnostics.push(invalidPathDiagnostic(path));
+            continue;
+          }
           mainContent = content;
           mainVfsPath = path;
         } else if (/^src\/.*\.(cpp|c|h|hpp)$/i.test(rel)) {
-          writeFileSync(join(sketchDir, basename(rel)), content, 'utf8');
+          if (!resolveWorkspacePath(work, rel)) {
+            vfsPathDiagnostics.push(invalidPathDiagnostic(path));
+            continue;
+          }
+          const target = resolveWorkspacePath(sketchDir, basename(rel));
+          if (!target) {
+            vfsPathDiagnostics.push(invalidPathDiagnostic(path));
+            continue;
+          }
+          writeFileSync(target, content, 'utf8');
         } else if (/^(include|src)\//.test(rel) && /\.(h|hpp)$/i.test(rel)) {
-          writeFileSync(join(sketchDir, basename(rel)), content, 'utf8');
+          if (!resolveWorkspacePath(work, rel)) {
+            vfsPathDiagnostics.push(invalidPathDiagnostic(path));
+            continue;
+          }
+          const target = resolveWorkspacePath(sketchDir, basename(rel));
+          if (!target) {
+            vfsPathDiagnostics.push(invalidPathDiagnostic(path));
+            continue;
+          }
+          writeFileSync(target, content, 'utf8');
         } else if (/^lib\//.test(rel)) {
           const libRel = rel.slice(4);
           const libName = libRel.split('/')[0];
           if (/\.(h|hpp|cpp|c)$/i.test(libRel) && libName) {
+            if (!isValidLibraryName(libName)) {
+              vfsPathDiagnostics.push(invalidPathDiagnostic(path));
+              continue;
+            }
             const libDir = resolveWorkspacePath(libsDir, libName);
             const sub = libRel.split('/').slice(1).join('/') || basename(libRel);
             const target = libDir ? resolveWorkspacePath(libDir, sub) : undefined;
@@ -614,7 +711,10 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
             mkdirSync(libDir, { recursive: true });
             mkdirSync(join(target, '..'), { recursive: true });
             writeFileSync(target, content, 'utf8');
-            if (/\.h$/i.test(libRel)) writeFileSync(join(sketchDir, basename(libRel)), content, 'utf8');
+            if (/\.h$/i.test(libRel)) {
+              const sketchHeader = resolveWorkspacePath(sketchDir, basename(libRel));
+              if (sketchHeader) writeFileSync(sketchHeader, content, 'utf8');
+            }
           }
         }
       }
@@ -646,7 +746,24 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
       writeFileSync(join(sketchDir, `${sketchName}.ino`), mainContent, 'utf8');
     } else {
       for (const [name, content] of Object.entries(input.files)) {
-        writeFileSync(join(sketchDir, basename(name)), content, 'utf8');
+        const safeRel = resolveWorkspacePath(work, name);
+        const target = safeRel ? resolveWorkspacePath(sketchDir, basename(name)) : undefined;
+        if (!target) {
+          vfsPathDiagnostics.push(invalidPathDiagnostic(name));
+          continue;
+        }
+        writeFileSync(target, content, 'utf8');
+      }
+      if (vfsPathDiagnostics.length > 0) {
+        return {
+          success: false,
+          diagnostics: vfsPathDiagnostics,
+          stderr: vfsPathDiagnostics.map((d) => d.message).join('\n'),
+          cached: false,
+          durationMs: Date.now() - started,
+          language: 'cpp',
+          framework: input.framework ?? 'arduino',
+        };
       }
     }
     const cli = findArduinoCli();
@@ -692,21 +809,37 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     }
     // Validate required libraries against the installed arduino-cli library list.
     if (Array.isArray(input.libraries) && input.libraries.length > 0 && res.error?.message !== 'Compilation aborted') {
-      const installed = await getInstalledLibraries(cli);
-      if (installed) {
-        const available = new Set<string>([...installed, ...vfsLibraryNames(input.files, isVfs ? boardPrefix : '')]);
-        for (const lib of input.libraries) {
-          if (typeof lib !== 'string' || !lib.trim()) continue;
-          const required = lib.trim();
-          if (isLibraryAvailable(required, available)) continue;
+      const validRequired: string[] = [];
+      for (const lib of input.libraries) {
+        if (typeof lib !== 'string' || !lib.trim()) continue;
+        const required = lib.trim();
+        if (!isValidLibraryName(required)) {
           diagnostics.push({
-            code: 'FW_LIBRARY_MISSING',
+            code: 'FW_INVALID_LIBRARY',
             severity: 'error',
-            title: 'Library not installed',
-            message: `Required library "${required}" is not installed. Install it with \`arduino-cli lib install "${required}"\`.`,
+            title: 'Invalid library name',
+            message: 'Required library name contains unsupported characters.',
             anchors: [],
-            data: { library: required },
           });
+          continue;
+        }
+        validRequired.push(required);
+      }
+      if (validRequired.length > 0) {
+        const installed = await getInstalledLibraries(cli);
+        if (installed) {
+          const available = new Set<string>([...installed, ...vfsLibraryNames(input.files, isVfs ? boardPrefix : '')]);
+          for (const required of validRequired) {
+            if (isLibraryAvailable(required, available)) continue;
+            diagnostics.push({
+              code: 'FW_LIBRARY_MISSING',
+              severity: 'error',
+              title: 'Library not installed',
+              message: `Required library "${required}" is not installed. Install it with \`arduino-cli lib install "${required}"\`.`,
+              anchors: [],
+              data: { library: required },
+            });
+          }
         }
       }
     }

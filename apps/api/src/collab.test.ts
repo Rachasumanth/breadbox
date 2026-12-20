@@ -94,4 +94,68 @@ describe('collaboration WebSocket hub (Yjs)', () => {
     wsB.close();
     await app.close();
   }, 15_000);
+
+  it('rejects unauthenticated upgrades, enforces viewer read-only, and cleans up idle rooms', async () => {
+    const app = Fastify();
+    const stored: ProjectDoc = structuredClone(getTemplate('weather-station')!);
+    const hub = attachCollab(app, {
+      getProject: () => stored,
+      saveProject: () => {},
+      saveDebounceMs: 25,
+      idleRoomTtlMs: 80,
+      authenticate: (req) => {
+        const url = new URL(req.url ?? '', 'http://localhost');
+        const role = url.searchParams.get('role');
+        if (role === 'viewer') return { user: { id: 'viewer-1', name: 'Viewer' }, role: 'viewer' };
+        if (role === 'editor') return { user: { id: 'editor-1', name: 'Editor' }, role: 'editor' };
+        return null;
+      },
+    });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    const address = app.server.address() as any;
+    const base = `ws://127.0.0.1:${address.port}/collab/idle-project`;
+
+    // Unauthenticated upgrade is rejected with 401
+    await expect(
+      new Promise<void>((resolve, reject) => {
+        const ws = new WebSocket(base);
+        ws.on('unexpected-response', (_req, res) => {
+          expect(res.statusCode).toBe(401);
+          resolve();
+        });
+        ws.on('open', () => reject(new Error('should not open unauthenticated ws')));
+        ws.on('error', () => {});
+      }),
+    ).resolves.toBeUndefined();
+
+    // Viewer connects, room is created, update from viewer is NOT relayed to editor
+    const viewerWs = new WebSocket(`${base}?role=viewer`);
+    const viewerSync = await nextMessage(viewerWs, (m) => m.type === 'sync');
+    const editorWs = new WebSocket(`${base}?role=editor`);
+    await nextMessage(editorWs, (m) => m.type === 'sync');
+    expect(hub.rooms.size).toBe(1);
+
+    let editorReceivedUpdate = false;
+    editorWs.on('message', (raw) => {
+      if (JSON.parse(String(raw)).type === 'update') editorReceivedUpdate = true;
+    });
+    viewerWs.send(JSON.stringify({ type: 'update', update: viewerSync.update }));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(editorReceivedUpdate).toBe(false);
+
+    // After both clients disconnect, idle room is evicted automatically
+    viewerWs.close();
+    editorWs.close();
+    await new Promise((r) => setTimeout(r, 200));
+    expect(hub.rooms.size).toBe(0);
+
+    // Explicit evictRoom cleans up immediately
+    const ws2 = new WebSocket(`${base}?role=editor`);
+    await nextMessage(ws2, (m) => m.type === 'sync');
+    expect(hub.rooms.size).toBe(1);
+    hub.evictRoom('idle-project');
+    expect(hub.rooms.size).toBe(0);
+
+    await app.close();
+  }, 15_000);
 });

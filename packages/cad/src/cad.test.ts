@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { catalog } from '@breadbox/catalog';
 import { getTemplate } from '@breadbox/projects';
-import { generateCad } from './index.js';
+import { generateCad, isRealStepPayload } from './index.js';
 
 describe('parametric CAD + DFM', () => {
   it('generates a watertight mounting plate with holes for mount frames and corners', () => {
@@ -66,5 +66,14 @@ describe('parametric CAD + DFM', () => {
     const res = generateCad(doc, catalog, 'plate');
     expect(res.ok).toBe(false);
     expect(res.error).toContain('at least one component');
+  });
+
+  it('rejects empty or comment-only STEP payloads and accepts real B-rep entity data', () => {
+    const fakeHeaderOnly = Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n/* no entities */\nENDSEC;\nEND-ISO-10303-21;').toString('base64');
+    const realEntity = Buffer.from('ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT(\'\',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;').toString('base64');
+    expect(isRealStepPayload(undefined)).toBe(false);
+    expect(isRealStepPayload('')).toBe(false);
+    expect(isRealStepPayload(fakeHeaderOnly)).toBe(false);
+    expect(isRealStepPayload(realEntity)).toBe(true);
   });
 });

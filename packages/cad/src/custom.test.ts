@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { catalog } from '@breadbox/catalog';
 import { getTemplate } from '@breadbox/projects';
-import { generateCad, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM, MAX_CUSTOM_PRIMITIVE_SEGMENTS } from './index.js';
+import {
+  generateCad,
+  MIN_CUSTOM_PRIMITIVE_DIMENSION_MM,
+  MAX_CUSTOM_PRIMITIVE_DIMENSION_MM,
+  MAX_CUSTOM_PRIMITIVE_POSITION_MM,
+  MAX_CUSTOM_PRIMITIVE_ROTATION_DEG,
+  MAX_CUSTOM_PRIMITIVE_SEGMENTS,
+} from './index.js';
 import { normalizeCustomSpec } from './custom.js';
 
 describe('custom parametric CAD builder', () => {
@@ -99,10 +106,38 @@ describe('custom parametric CAD builder', () => {
     expect(res.ok).toBe(false);
     expect(res.error).toContain(`between 6 and ${MAX_CUSTOM_PRIMITIVE_SEGMENTS}`);
 
+    const stringSegments = generateCad(doc, catalog, 'custom', {
+      custom: { primitives: [{ type: 'sphere', size: [5], segments: '32' as any }] },
+    });
+    expect(stringSegments.ok).toBe(false);
+    expect(stringSegments.error).toContain('segments must be a number');
+
     const normalized = normalizeCustomSpec({
       primitives: [{ type: 'sphere', size: [MAX_CUSTOM_PRIMITIVE_DIMENSION_MM], segments: MAX_CUSTOM_PRIMITIVE_SEGMENTS }],
     });
     expect(normalized.primitives[0].size).toEqual([MAX_CUSTOM_PRIMITIVE_DIMENSION_MM]);
     expect(normalized.primitives[0].segments).toBe(MAX_CUSTOM_PRIMITIVE_SEGMENTS);
+  });
+
+  it('rejects sub-epsilon dimensions and absurd position/rotation bounds', () => {
+    expect(() =>
+      normalizeCustomSpec({ primitives: [{ type: 'box', size: [MIN_CUSTOM_PRIMITIVE_DIMENSION_MM / 2, 5, 5] }] }),
+    ).toThrow(`at least ${MIN_CUSTOM_PRIMITIVE_DIMENSION_MM} mm`);
+
+    expect(() =>
+      normalizeCustomSpec({ primitives: [{ type: 'box', size: [10, 10, 10], position: [MAX_CUSTOM_PRIMITIVE_POSITION_MM + 1, 0, 0] }] }),
+    ).toThrow(`within ±${MAX_CUSTOM_PRIMITIVE_POSITION_MM} mm`);
+
+    expect(() =>
+      normalizeCustomSpec({ primitives: [{ type: 'box', size: [10, 10, 10], rotationDeg: [0, MAX_CUSTOM_PRIMITIVE_ROTATION_DEG + 1, 0] }] }),
+    ).toThrow(`within ±${MAX_CUSTOM_PRIMITIVE_ROTATION_DEG} deg`);
+
+    expect(() =>
+      normalizeCustomSpec({ primitives: [{ type: 'box', size: [Number.NaN, 10, 10] }] }),
+    ).toThrow('positive finite numbers');
+
+    expect(() =>
+      normalizeCustomSpec({ primitives: [{ type: 'box', size: [10, 10, 10], position: [0, Number.POSITIVE_INFINITY, 0] }] }),
+    ).toThrow('3 finite numbers');
   });
 });
