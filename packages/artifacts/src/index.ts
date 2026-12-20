@@ -149,3 +149,6 @@ export * from './pilot.js';
 export type PilotTeam = PilotTeamResult;
 /** @deprecated Use the mismatch entries on PilotTeamResult. */
 export type PilotMismatch = NonNullable<PilotTeamResult['simRealMismatches']>[number];
+
+export * from './otaBundle.js';
+export * from './harnessSheet.js';
