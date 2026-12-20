@@ -114,13 +114,13 @@ describe('tool-registry <-> agent-sdk overlap alignment', () => {
 
     const chassisDiff = diffToolSchemas(TOOL_MAP['generate_chassis'], TOOL_BY_NAME['generate_chassis']);
     expect(chassisDiff.missingInLegacy).toEqual([]);
-    expect(chassisDiff.missingInSdk).toEqual(['holeDiameterMm']);
+    expect(chassisDiff.missingInSdk).toEqual([]);
     expect(chassisDiff.requiredOnlyInLegacy).toEqual([]);
     expect(chassisDiff.requiredOnlyInSdk).toEqual([]);
 
     const enclosureDiff = diffToolSchemas(TOOL_MAP['generate_enclosure'], TOOL_BY_NAME['generate_enclosure']);
     expect(enclosureDiff.missingInLegacy).toEqual([]);
-    expect(enclosureDiff.missingInSdk).toEqual(['filletMm']);
+    expect(enclosureDiff.missingInSdk).toEqual([]);
     expect(enclosureDiff.requiredOnlyInLegacy).toEqual([]);
     expect(enclosureDiff.requiredOnlyInSdk).toEqual([]);
   });

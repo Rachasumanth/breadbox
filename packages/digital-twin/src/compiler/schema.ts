@@ -50,9 +50,46 @@ export const arenaPatchSchema = z.object({
 });
 export type ArenaPatch = z.infer<typeof arenaPatchSchema>;
 
+export const arenaSolarConfigSchema = z.object({
+  /** Observer latitude in degrees (-90..90). Defaults to the India demo location. */
+  latitudeDeg: z.number().min(-90).max(90).optional(),
+  /** Observer longitude in degrees (-180..180). */
+  longitudeDeg: z.number().min(-180).max(180).optional(),
+  /** Local clock hour (0..24) used with `utcOffsetMin`. */
+  timeOfDayH: z.number().min(0).max(24).optional(),
+  /** Optional UTC ISO instant (overrides timeOfDayH when it includes a time). */
+  date: z.string().optional(),
+  /** Minutes east of UTC (e.g. +330 for IST). */
+  utcOffsetMin: z.number().min(-720).max(840).optional(),
+  /** Cloud/atmosphere transmission 0..1 (1 = clear sky). */
+  cloudTransmission: z.number().min(0).max(1).optional(),
+});
+export type ArenaSolarConfig = z.infer<typeof arenaSolarConfigSchema>;
+
+export const arenaSunStateSchema = z.object({
+  altitudeDeg: z.number().min(-90).max(90),
+  /** North-based clockwise azimuth in degrees (0 = N, 90 = E). */
+  azimuthDeg: z.number().min(0).max(360),
+  /** Horizontal clear-sky irradiance in W/m² after cloud attenuation. */
+  irradianceWm2: z.number().min(0).max(1500),
+  directNormalIrradianceWm2: z.number().min(0).max(1500).optional(),
+  lux: z.number().min(0).max(200_000),
+  light: z.number().min(0).max(1).optional(),
+  ldrResistanceOhm: z.number().min(0).max(100_000_000).optional(),
+  isDay: z.boolean().optional(),
+  timeOfDayH: z.number().min(0).max(24).optional(),
+  sunriseIso: z.string().optional(),
+  sunsetIso: z.string().optional(),
+});
+export type ArenaSunState = z.infer<typeof arenaSunStateSchema>;
+
 export const arenaEnvironmentSchema = z.object({
   /** Ambient/solar light level 0 (night) .. 1 (bright sunlight). Feeds LDR/light/solar sensors and scene lighting. */
   light: z.number().min(0).max(1).optional(),
+  /** Computed sun position/irradiance snapshot for rendering and solar-aware sensors. */
+  sun: arenaSunStateSchema.optional(),
+  /** Solar observer clock configuration used to derive `sun` and `light`. */
+  solar: arenaSolarConfigSchema.optional(),
   /** Ambient temperature in Celsius. Feeds temperature sensors. */
   temperatureC: z.number().min(-40).max(85).optional(),
   /** Wind vector & gustiness applied to the robot body in physics and shown as airflow streaks. */

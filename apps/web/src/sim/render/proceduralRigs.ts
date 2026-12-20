@@ -4,14 +4,18 @@
  */
 export {
   RIG_CAMERA_FRAMING,
+  RIG_STRUCTURAL_PART_IDS,
+  auditRigGrounding,
   createProceduralRig,
   createProceduralRigFromManifest,
+  getRigStructuralPartIds,
   readRigType,
   readRigTypeFromDoc,
   type CreateRigOptions,
   type RigCameraFraming,
   type RigController,
   type RigDocLike,
+  type RigGroundingAudit,
   type RigLightCandidate,
   type RigManifestLike,
   type RigSimFrame,

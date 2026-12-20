@@ -329,6 +329,13 @@ export class RobotAssembly {
     // Mount dedicated articulated 3D rig shared identically with Design Mode.
     this.rig = createProceduralRigFromManifest(this.manifest);
     if (this.rig) {
+      // Align the shared rig's rest pose with the physics root: the physics
+      // chassis sits at `spawnZ` above the ground, while the rig is authored
+      // with its lowest foot/base at `-restHeightM` in its own frame.
+      const spawnZ = this.manifest.robot.spawnZ ?? 0;
+      if (this.rig.restHeightM > 0) {
+        this.rig.root.position.y = this.rig.restHeightM - spawnZ;
+      }
       this.chassis.add(this.rig.root as unknown as THREE.Object3D);
       this.updateChassisPlateVisibility();
       // Keep componentId holders for compatibility with getComponentIds()

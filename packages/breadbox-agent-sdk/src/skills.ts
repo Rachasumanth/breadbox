@@ -138,6 +138,10 @@ export function scopedToolsForSkills(skills: string[]): Set<string> {
     for (const t of skill.tools) allowed.add(t);
   }
   // Always-available inspection, research, screenshot, external toolchain & orchestration tools.
+  // CAD creation/integration and simulation/physical-environment tools are also always available:
+  // a wiring/firmware/CAD specialist must be free to build geometry, stage real-world stimuli
+  // (light, wind, water, temperature, spawn pose) and run closed-loop tests without first having
+  // to discover and load another skill. Guide mode still removes every mutating tool afterwards.
   for (const t of [
     'get_project_summary',
     'search_part_catalog',
@@ -150,9 +154,21 @@ export function scopedToolsForSkills(skills: string[]): Set<string> {
     'vfs_grep',
     'get_sim_telemetry',
     'control_simulation',
+    'configure_sim_arena',
+    'set_sim_environment',
+    'run_sim_rollout',
+    'run_sim_test_script',
+    'generate_chassis',
+    'generate_enclosure',
+    'generate_standoffs_and_mounts',
+    'build_cad_model',
+    'mount_components_on_chassis',
+    'attach_component_to_cad',
+    'add_cad_cutout',
     'get_rl_job_status',
     'get_usb_status',
     'load_skill',
+    'spawn_subagent',
     'update_plan',
     'ask_user_clarification',
     'capture_screenshot',

@@ -28,9 +28,9 @@ import { Scene3D, type RigViewMode } from './Scene3D';
 import { readRigTypeFromDoc } from './render3d/proceduralRigs';
 import { downloadBase64, downloadText, flashHexViaWebSerial } from './serial';
 import { CollabClient, type CollabStatus } from './collab';
-import { connectHil, type HilConnection } from './hil';
+import { connectHil, getGrantedHilPorts, hilSupported, type HilConnection } from './hil';
 import { instrumentFirmware } from '@breadbox/telemetry';
-import { compileDigitalTwin, defaultArena, arenaSpecSchema, type ArenaSpec, type DigitalTwinManifest } from '@breadbox/digital-twin';
+import { compileDigitalTwin, defaultArena, arenaSpecSchema, arenaEnvironmentSchema, type ArenaSpec, type DigitalTwinManifest } from '@breadbox/digital-twin';
 import type { PeerInfo } from '@breadbox/collab';
 import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, Vec3, VerifyResponse } from './types';
 import {
@@ -192,11 +192,15 @@ function sanitizeAgentArena(raw: unknown): ArenaSpec | null {
       });
     }
   }
+  // Preserve staged physical environment (light/wind/water/temperature) so agent-applied
+  // arenas and subsequent agent snapshots never silently drop set_sim_environment effects.
+  const envParsed = r.environment && typeof r.environment === 'object' ? arenaEnvironmentSchema.safeParse(r.environment) : null;
   const candidate = {
     ...base,
     ...(isVec3(r.gravity) ? { gravity: r.gravity } : {}),
     ...(r.ground && typeof r.ground === 'object' && isNum(r.ground.friction) && isNum(r.ground.reflectance) && typeof r.ground.color === 'string' ? { ground: r.ground } : {}),
     ...(r.spawn && typeof r.spawn === 'object' && isNum(r.spawn.x) && isNum(r.spawn.y) && isNum(r.spawn.yaw) ? { spawn: r.spawn } : {}),
+    ...(envParsed?.success ? { environment: envParsed.data } : {}),
     obstacles,
     patches: Array.isArray(r.patches) ? r.patches : base.patches,
   };
@@ -422,6 +426,8 @@ export default function App() {
   const [hilStatus, setHilStatus] = useState<string>('not connected');
   const [hilFrame, setHilFrame] = useState<any>(null);
   const [hilConnected, setHilConnected] = useState(false);
+  const [hilLines, setHilLines] = useState<Array<{ t: number; dir: 'rx' | 'tx' | 'sys'; text: string; count?: number }>>([]);
+  const [hilPortInfo, setHilPortInfo] = useState<{ vendorId?: number; productId?: number } | null>(null);
   const hilConnRef = useRef<HilConnection | null>(null);
 
   // ── Breadbox Agent SDK state (unified across DESIGN / WIRE / CODE / SIMULATE) ──
@@ -1785,6 +1791,21 @@ export default function App() {
     toast('HIL telemetry helper added to firmware.');
   };
 
+  const pushHilLine = (dir: 'rx' | 'tx' | 'sys', text: string) => {
+    const line = text.trim();
+    if (!line) return;
+    setHilLines((prev) => {
+      const last = prev[prev.length - 1];
+      if (last && last.dir === dir && last.text === line) {
+        // Collapse repeated lines (e.g. Wi-Fi retry loops) into a counter.
+        const merged = { ...last, t: Date.now(), count: (last.count ?? 1) + 1 };
+        return [...prev.slice(0, -1), merged];
+      }
+      const next = [...prev, { t: Date.now(), dir, text: line }];
+      return next.length > 400 ? next.slice(-400) : next;
+    });
+  };
+
   const hilConnectAction = async () => {
     if (hilConnRef.current) {
       hilConnRef.current.close();
@@ -1793,19 +1814,72 @@ export default function App() {
       setHilStatus('disconnected');
       return;
     }
+    if (!hilSupported()) {
+      const msg = 'WebSerial is not available in this browser. Use Chrome/Edge on desktop.';
+      setHilStatus(`error: ${msg}`);
+      pushHilLine('sys', msg);
+      toast(msg);
+      return;
+    }
     try {
+      // Fast reconnect: if the user already granted exactly one USB serial port to this origin,
+      // open it directly. Otherwise fall through to the browser's port chooser.
+      const granted = await getGrantedHilPorts();
+      const usbGranted = granted.filter((p) => {
+        try {
+          const info = p?.getInfo?.() ?? {};
+          return info.usbVendorId !== undefined;
+        } catch {
+          return false;
+        }
+      });
+      const port = usbGranted.length === 1 ? usbGranted[0] : granted.length === 1 ? granted[0] : undefined;
       const conn = await connectHil(
-        (_ev, latest) => {
+        (ev, latest) => {
           if (latest) setHilFrame(latest);
+          if (ev.type === 'text') pushHilLine('rx', ev.text);
+          else if (ev.type === 'frame') pushHilLine('rx', `@B: frame t=${ev.frame.t}ms`);
         },
-        (st) => setHilStatus(st),
+        (st) => {
+          setHilStatus(st);
+          if (st === 'disconnected') {
+            setHilConnected(false);
+            pushHilLine('sys', 'Serial port disconnected.');
+          }
+        },
+        port ? { port } : {},
       );
       hilConnRef.current = conn;
       setHilConnected(true);
+      const info = conn.info();
+      setHilPortInfo(info);
+      const vid = info.vendorId !== undefined ? `0x${info.vendorId.toString(16).padStart(4, '0')}` : '?';
+      const pid = info.productId !== undefined ? `0x${info.productId.toString(16).padStart(4, '0')}` : '?';
+      pushHilLine('sys', `Connected over WebSerial (VID ${vid} · PID ${pid} · 115200 baud).`);
     } catch (e) {
-      setHilStatus(`error: ${(e as Error).message}`);
+      const msg = (e as Error).message || String(e);
+      setHilStatus(`error: ${msg}`);
       setHilConnected(false);
-      toast('HIL connect failed: ' + (e as Error).message);
+      pushHilLine('sys', `Connect failed: ${msg}`);
+      toast('HIL connect failed: ' + msg);
+    }
+  };
+
+  const hilSendAction = async (text: string) => {
+    const conn = hilConnRef.current;
+    if (!conn) {
+      toast('Connect a board over HIL first.');
+      return;
+    }
+    const line = text.replace(/[\r\n]+$/g, '');
+    if (!line) return;
+    try {
+      await conn.send(line);
+      pushHilLine('tx', line);
+    } catch (e) {
+      const msg = (e as Error).message || String(e);
+      pushHilLine('sys', `Send failed: ${msg}`);
+      toast('HIL send failed: ' + msg);
     }
   };
 
@@ -1963,11 +2037,13 @@ export default function App() {
       }
     }
     const hasEnvironment = Object.keys(cleanEnvironment).length > 0;
-    if (hasSimArena || hasInitialSoc || hasEnvironment) {
+    // An explicit empty environment map means set_sim_environment(reset:true) cleared overrides.
+    const simEnvironmentProvided = !!simCfg && typeof simCfg.environment === 'object' && simCfg.environment !== null;
+    if (hasSimArena || hasInitialSoc || hasEnvironment || simEnvironmentProvided) {
       const build = ((nextDoc as any).build ??= {});
       if (cleanArena) build.arena = structuredClone(cleanArena);
       if (hasInitialSoc) build.initialSoc = Math.max(0, Math.min(1, Number(simCfg!.initialSoc)));
-      if (hasEnvironment) build.environment = cleanEnvironment;
+      if (simEnvironmentProvided) build.environment = cleanEnvironment;
     }
     const hasCadPlan = Array.isArray((nextDoc as any).build?.cad);
     const cadPlan = ((nextDoc as any).build?.cad ?? []) as Array<{ kind: string; options?: Record<string, unknown> }>;
@@ -2114,14 +2190,18 @@ export default function App() {
           };
           const values: Record<string, number> = { ...(params.values && typeof params.values === 'object' ? params.values : {}) };
           if (params.reset) {
+            // Reset clears every manual sensor override so sensors return to Auto world coupling.
             for (const s of simState.manifest?.sensors ?? []) {
-              if ((s.type === 'analog_env' || s.type === 'digital_env') && values[s.id] === undefined) values[s.id] = 0.5;
+              simEngine.clearSensorOverride(s.id);
+              if (s.componentId) simEngine.clearSensorOverride(s.componentId);
             }
           }
-          simEngine.applySensorValues(values);
+          // Apply global physical effects first; explicit per-sensor values then win over the
+          // conflicting-override clearing that setEnvironment performs for light/rain/temp/water.
           if (params.arenaEnvironment && typeof params.arenaEnvironment === 'object') {
             simEngine.setEnvironment(params.arenaEnvironment);
           }
+          simEngine.applySensorValues(values);
           if (params.spawnPose && typeof params.spawnPose === 'object') {
             simEngine.setSpawnPose(params.spawnPose, true);
           }
@@ -2272,6 +2352,7 @@ export default function App() {
     };
     if (typeof build.initialSoc === 'number') simConfig.initialSoc = build.initialSoc;
     if (build.environment && typeof build.environment === 'object') simConfig.environment = build.environment;
+    simConfig.usb = { connected: hilConnected, status: hilStatus, port: hilPortInfo };
     const rlJobs = rl.jobs.slice(0, 8).map((j) => ({
       id: j.id,
       name: j.name,
@@ -4791,6 +4872,10 @@ export default function App() {
                     hilStatus={hilStatus}
                     hilConnected={hilConnected}
                     onHilConnect={() => void hilConnectAction()}
+                    hilLines={hilLines}
+                    hilPortInfo={hilPortInfo}
+                    onHilSend={(text) => void hilSendAction(text)}
+                    onHilClear={() => setHilLines([])}
                     doc={doc}
                     catalog={catalog}
                     onSelectComponent={setSelectedId}

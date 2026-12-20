@@ -19,6 +19,7 @@ import {
   defaultUltrasonicParams,
   gaussian,
   mulberry32,
+  normalizeEnvironment,
   quatConj,
   quatRotate,
   recompileArena,
@@ -38,6 +39,16 @@ import { MujocoRuntime, type MujocoModule } from './engine/mujocoRuntime';
 import { AvrMcuBridge, isSupportedAvrBoard, unsupportedBoardMessage } from './engine/mcuBridge';
 import { PolicyRuntime, buildObservation, getPolicyObsTerms, mapServoJointActions, normalizePolicySpec } from './engine/policyRuntime';
 import { randomizeTwin, type RandomizationScales } from './engine/domainRandomizer';
+import { computeSolarCoupling, computeTemperatureDerating } from '@breadbox/physics/environment';
+import { computeSunState, type SunState } from '@breadbox/physics/sun';
+import {
+  bodyPhysicalDims,
+  buildEnvironmentInput,
+  resolveAnalogEnvSensor,
+  waterForceForBody,
+  windDragForBody,
+  type BodyPhysicalDims,
+} from './environmentModel';
 import {
   FRAME_EVERY,
   STEP_DT,
@@ -134,6 +145,11 @@ const stuckSensorValues = new Map<string, number>();
 const stuckUltraValues = new Map<string, number>();
 const envExtra: { humidity?: number; pressureHpa?: number; distanceM?: number } = {};
 let goal = { x: 1.5, y: 0 };
+let lastMoistureLevel = 0;
+let lastThermalDerating = 1;
+let waterIngressWarned = false;
+let lastSunState: SunState | null = null;
+let bodyDimsCache = new Map<string, BodyPhysicalDims>();
 
 function envClamp(key: SimEnvKey, raw: number): number {
   const v = Number.isFinite(raw) ? raw : 0;
@@ -219,6 +235,47 @@ function pushEnvPhysicalToMcu(simAny: any, key: SimEnvKey, value: number): void 
   }
 }
 
+function pushAllEnvPhysicalToMcu(): void {
+  const simAny = mcu?.sim as any;
+  if (!simAny || !arena?.environment) return;
+  const env = arena.environment;
+  const light = env.light ?? (env.sun ? clamp(env.sun.lux / 100_000, 0, 1) : undefined);
+  if (light !== undefined) pushEnvPhysicalToMcu(simAny, 'light', light);
+  const sunLux = env.sun?.lux ?? lastSunState?.lux;
+  if (sunLux !== undefined && typeof simAny.setSensorPhysical === 'function') {
+    simAny.setSensorPhysical('lux', sunLux);
+  }
+  if (env.temperatureC !== undefined) pushEnvPhysicalToMcu(simAny, 'temperatureC', env.temperatureC);
+  if (env.water?.rain !== undefined) pushEnvPhysicalToMcu(simAny, 'rain', env.water.rain);
+  if (env.water?.enabled && env.water.levelM !== undefined) pushEnvPhysicalToMcu(simAny, 'waterLevel', env.water.levelM);
+  if (envExtra.humidity !== undefined) pushEnvPhysicalToMcu(simAny, 'humidity', envExtra.humidity);
+  if (envExtra.pressureHpa !== undefined) pushEnvPhysicalToMcu(simAny, 'pressureHpa', envExtra.pressureHpa);
+  if (envExtra.distanceM !== undefined) pushEnvPhysicalToMcu(simAny, 'distanceM', envExtra.distanceM);
+}
+
+/** Derive `sun` + `light` from `solar` when a caller supplied only the solar clock config. */
+function ensureSunState(): void {
+  if (!arena?.environment) return;
+  const env = arena.environment;
+  if (env.sun) {
+    lastSunState = env.sun as SunState;
+    return;
+  }
+  if (!env.solar) return;
+  const sun = computeSunState(env.solar);
+  lastSunState = sun;
+  arena = { ...arena, environment: { ...env, sun, light: sun.light } };
+  if (activeManifest) activeManifest = { ...activeManifest, arena };
+}
+
+function refreshBodyDims(): void {
+  bodyDimsCache = new Map();
+  if (!activeManifest) return;
+  for (const b of activeManifest.robot.bodies) {
+    bodyDimsCache.set(b.id, bodyPhysicalDims(b, b.massKg || 0.05));
+  }
+}
+
 let prevAction: [number, number] = [0, 0];
 let policyActions: number[] = [0, 0];
 let policyServoTargets: Record<string, number> = {};
@@ -270,6 +327,7 @@ function refreshActiveManifest(): void {
     activeManifest = recompileArena(baseManifest, arena);
     scales = { mass: 1, friction: 1, torque: 1, noise: 1 };
   }
+  refreshBodyDims();
 }
 
 function rebuildRuntime(keepState: boolean): void {
@@ -370,6 +428,10 @@ function resetSim(): void {
   policyStartSimTime = 0;
   policyAccum = 0;
   policyInFlight = false;
+  lastMoistureLevel = 0;
+  lastThermalDerating = 1;
+  waterIngressWarned = false;
+  lastSunState = null;
   if (mcu) {
     mcu.reset();
     mcu.drainSerial();
@@ -389,7 +451,9 @@ function applyTwin(manifest: DigitalTwinManifest, newDoc: any, parts: any[], kee
   const byId = new Map<string, any>();
   for (const p of parts) byId.set(p.id, p);
   catalogLookup = { version: '0.1.0', get: (id: string) => byId.get(id), all: () => parts };
-  arena = keepArena && arena ? arena : structuredClone(manifest.arena);
+  const rawArena = keepArena && arena ? arena : structuredClone(manifest.arena);
+  arena = { ...rawArena, environment: normalizeEnvironment(rawArena.environment) };
+  ensureSunState();
   refreshActiveManifest();
   if (!activeManifest) return;
   solver = new ElectricalSolver(activeManifest, { initialSoc });
@@ -448,7 +512,18 @@ function readSensorsAndFeed(): void {
   // Forward global physical environment values to protocol-level device emulators (BH1750, BMP/BME280, DHT, VL53L0X).
   if (simAny && typeof simAny.setSensorPhysical === 'function') {
     const env = ar.environment;
-    if (env?.light !== undefined) simAny.setSensorPhysical('light', env.light);
+    const light = env?.light ?? (env?.sun ? clamp(env.sun.lux / 100_000, 0, 1) : undefined);
+    if (light !== undefined) simAny.setSensorPhysical('light', light);
+    if (env?.sun?.irradianceWm2 !== undefined) {
+      const coupling = computeSolarCoupling({
+        solarIrradianceWM2: env.sun.irradianceWm2,
+        cloudTransmission: 1,
+        incidenceAngleDeg: 0,
+      });
+      simAny.setSensorPhysical('lux', coupling.lux);
+    } else if ((env?.sun?.lux ?? lastSunState?.lux) !== undefined) {
+      simAny.setSensorPhysical('lux', (env?.sun?.lux ?? lastSunState?.lux)!);
+    }
     if (env?.temperatureC !== undefined) simAny.setSensorPhysical('temperatureC', env.temperatureC);
     if (envExtra.humidity !== undefined) simAny.setSensorPhysical('humidity', envExtra.humidity);
     if (envExtra.pressureHpa !== undefined) simAny.setSensorPhysical('pressureHpa', envExtra.pressureHpa);
@@ -593,25 +668,13 @@ function readSensorsAndFeed(): void {
       case 'analog_env':
       case 'digital_env': {
         const sensorName = String(s.params.sensor ?? '').toLowerCase();
-        const env = ar.environment;
         // Derive fallback normalized reading from physical arena effects (light, water/rain, temperature, humidity, pressure, distance).
-        let envFallback: number | undefined;
-        if (env?.light !== undefined && /light|ldr|photo|lux|solar|sun|uv|bh1750/.test(sensorName)) {
-          envFallback = env.light;
-        } else if (envExtra.humidity !== undefined && /humid|dht|bme280/.test(sensorName)) {
-          envFallback = clamp(envExtra.humidity / 100, 0, 1);
-        } else if (envExtra.pressureHpa !== undefined && /press|bmp|bme|baro/.test(sensorName)) {
-          envFallback = clamp((envExtra.pressureHpa - 300) / 800, 0, 1);
-        } else if (envExtra.distanceM !== undefined && /dist|tof|vl53|ultra|range/.test(sensorName)) {
-          envFallback = clamp(envExtra.distanceM / 4, 0, 1);
-        } else if (env?.water?.rain !== undefined && env.water.rain > 0 && /rain|water|moisture|soil|flood|humid|wet/.test(sensorName)) {
-          envFallback = Math.min(1, env.water.rain);
-        } else if (env?.water?.enabled && /water|flood|level|submerg|liquid/.test(sensorName)) {
-          const sub = clamp((env.water.levelM - lastRootPose.pos[2]) / 0.15, 0, 1);
-          envFallback = sub;
-        } else if (env?.temperatureC !== undefined && /temp|dht|lm35|ds18|bme|bmp|therm/.test(sensorName)) {
-          envFallback = clamp((env.temperatureC + 10) / 60, 0, 1);
-        }
+        const envFallback = resolveAnalogEnvSensor(
+          ar.environment,
+          sensorName,
+          { ...envExtra, moistureLevel: lastMoistureLevel },
+          lastRootPose.pos[2],
+        );
         const btnEnv =
           buttonInputs.get(s.id) ??
           buttonInputs.get(s.componentId) ??
@@ -1090,77 +1153,83 @@ function stepOnceInternal(): void {
   }
   const holdTorque = resetHold > 0 || zeroTorque;
 
+  // 5b. Temperature derating (reuse the physics thermal model)
+  lastThermalDerating = computeTemperatureDerating(arena.environment?.temperatureC ?? 24).deratingFactor;
+
   // 6. Apply actuator commands to MuJoCo
   for (const m of twin.robot.motors) {
     const mf = faultFor(m.componentId, m.id);
     const stalledFault = mf?.type === 'stall';
     const openOrShort = mf?.type === 'open' || mf?.type === 'short_gnd';
-    const torque = holdTorque || stalledFault || openOrShort ? 0 : (elec.motors[m.id]?.torqueNm ?? 0);
-    runtime.setCtrl(m.actuatorId, torque);
+    const baseTorque = holdTorque || stalledFault || openOrShort ? 0 : (elec.motors[m.id]?.torqueNm ?? 0);
+    runtime.setCtrl(m.actuatorId, baseTorque * lastThermalDerating);
   }
   for (const s of twin.robot.servos) {
     const sf = faultFor(s.componentId, s.id);
     const inp = ctrl.servoInputs[s.id];
-    const targetDeg = holdTorque || sf?.type === 'stall' || sf?.type === 'open' || sf?.type === 'short_gnd' ? (inp?.actualDeg ?? 90) : (inp?.targetDeg ?? 90);
+    let targetDeg = holdTorque || sf?.type === 'stall' || sf?.type === 'open' || sf?.type === 'short_gnd' ? (inp?.actualDeg ?? 90) : (inp?.targetDeg ?? 90);
+    if (lastThermalDerating < 0.999 && !holdTorque) {
+      const actual = inp?.actualDeg ?? 90;
+      targetDeg = actual + (targetDeg - actual) * lastThermalDerating;
+    }
     const rad = ((targetDeg - 90) * Math.PI) / 180;
     runtime.setCtrl(s.actuatorId, clamp(rad, -Math.PI, Math.PI));
   }
 
-  // 6b. Physical environment forces: wind drag/gusts + water buoyancy/drag/flow
+  // 6b. Physical environment forces: per-body wind drag/gusts + water buoyancy/drag/flow.
+  // Reuses the shared @breadbox/physics models instead of ad-hoc constants.
   const envFx = arena.environment;
+  runtime.clearExternalForces();
   if (envFx) {
-    let fx = 0;
-    let fy = 0;
-    let fz = 0;
-    let tx = 0;
-    let ty = 0;
-    let tz = 0;
-    // Wind: quadratic aerodynamic drag + smooth deterministic gusts
-    const wind = envFx.wind;
-    if (wind && wind.speedMps > 0.05) {
-      const dirRad = (wind.dirDeg * Math.PI) / 180;
-      const gust = 1 + wind.gustiness * (0.55 * Math.sin(simTime * 2.1) + 0.35 * Math.sin(simTime * 5.7 + 1.3));
-      const vWind = Math.max(0, wind.speedMps * gust);
-      const wx = vWind * Math.cos(dirRad) - lastRootVel[0];
-      const wy = vWind * Math.sin(dirRad) - lastRootVel[1];
-      const wSpeed = Math.hypot(wx, wy);
-      // rho_air=1.225 kg/m³, effective frontal area ~0.04 m², Cd ~1.1
-      const dragK = 0.5 * 1.225 * 0.04 * 1.1;
-      fx += dragK * wSpeed * wx;
-      fy += dragK * wSpeed * wy;
-      // Small turbulent roll/pitch/yaw disturbance proportional to gustiness
-      const gustTorque = wind.gustiness * 0.008 * vWind;
-      tx += gustTorque * Math.sin(simTime * 3.7);
-      ty += gustTorque * Math.cos(simTime * 2.9);
-      tz += gustTorque * 0.6 * Math.sin(simTime * 4.3);
+    const envInput = buildEnvironmentInput(
+      envFx,
+      { ...envExtra, moistureLevel: lastMoistureLevel },
+      simTime,
+      STEP_DT,
+    );
+    let rootMoisture: number | undefined;
+    const rootId = twin.robot.rootBodyId;
+    for (const body of twin.robot.bodies) {
+      const pose = body.id === rootId ? rootPose : runtime.bodyPose(body.id);
+      if (!pose) continue;
+      const bodyVel = body.id === rootId ? lastRootVel : runtime.bodyLinearVelocity(body.id);
+      const dims = bodyDimsCache.get(body.id) ?? bodyPhysicalDims(body, body.massKg || 0.05);
+      // The main chassis gets the original 0.03 m² reference area so light robots
+      // respond realistically to gusts; limbs/sensors use their own geometry area.
+      const area = body.id === rootId ? Math.max(dims.areaM2, 0.03) : dims.areaM2;
+      const windForce = windDragForBody(envInput, bodyVel, area, body.id === rootId ? 1.1 : 1.25);
+      let force: Vec3 = [windForce[0], windForce[1], windForce[2]];
+      const torque: Vec3 = [0, 0, 0];
+
+      if (body.id === rootId && envFx.wind && envFx.wind.speedMps > 0.05 && envFx.wind.gustiness > 0.01) {
+        const gustTorque = envFx.wind.gustiness * 0.008 * envFx.wind.speedMps;
+        torque[0] += gustTorque * Math.sin(simTime * 3.7);
+        torque[1] += gustTorque * Math.cos(simTime * 2.9);
+        torque[2] += gustTorque * 0.6 * Math.sin(simTime * 4.3);
+      }
+
+      const bottomZ = pose.pos[2] + dims.minLocalZ;
+      const waterFx = waterForceForBody(envFx, envInput, dims, bottomZ, bodyVel);
+      force = [force[0] + waterFx.force[0], force[1] + waterFx.force[1], force[2] + waterFx.force[2]];
+      if (body.id === rootId) {
+        rootMoisture = waterFx.waterState.moistureLevel;
+        const sub = waterFx.waterState.submergedFraction;
+        if (sub > 0.001) {
+          torque[0] -= lastRootAngVel[0] * 0.12 * sub;
+          torque[1] -= lastRootAngVel[1] * 0.12 * sub;
+          torque[2] -= lastRootAngVel[2] * 0.15 * sub;
+        }
+      }
+      const fMag = Math.abs(force[0]) + Math.abs(force[1]) + Math.abs(force[2]) + Math.abs(torque[0]) + Math.abs(torque[1]) + Math.abs(torque[2]);
+      if (fMag > 1e-5) runtime.applyExternalForceToBody(body.id, force, torque, STEP_DT);
     }
-    // Water: Archimedes buoyancy + quadratic drag + surface current drift
-    const water = envFx.water;
-    if (water && water.enabled && rootPose.pos[2] < water.levelM) {
-      const depth = clamp(water.levelM - rootPose.pos[2], 0, 0.25);
-      const subFrac = clamp(depth / 0.1, 0, 1);
-      const mass = Math.max(0.05, twin.robot.totalMassKg || 0.35);
-      // Upward buoyancy slightly exceeds weight when deeply submerged (so floating bots bob realistically)
-      fz += subFrac * mass * 9.81 * 1.12;
-      const relVx = water.flowX - lastRootVel[0];
-      const relVy = water.flowY - lastRootVel[1];
-      const relVz = -lastRootVel[2];
-      const relSpeed = Math.hypot(relVx, relVy, relVz);
-      const waterDrag = subFrac * 18.0 * (0.4 + relSpeed);
-      fx += waterDrag * relVx;
-      fy += waterDrag * relVy;
-      fz += waterDrag * relVz * 1.6;
-      // Angular damping in water
-      tx -= lastYawRate * 0.0;
-      tz -= lastYawRate * 0.15 * subFrac;
+    lastMoistureLevel = clamp(rootMoisture ?? lastMoistureLevel, 0, 1);
+    if (!waterIngressWarned && lastMoistureLevel >= 0.45) {
+      waterIngressWarned = true;
+      pushSerialLine(`[environment] water ingress risk ${(lastMoistureLevel * 100).toFixed(0)}% — enclosure not sealed`);
+    } else if (lastMoistureLevel < 0.2) {
+      waterIngressWarned = false;
     }
-    if (fx || fy || fz || tx || ty || tz) {
-      runtime.applyExternalForce([fx, fy, fz], [tx, ty, tz], STEP_DT);
-    } else {
-      runtime.clearExternalForces();
-    }
-  } else {
-    runtime.clearExternalForces();
   }
 
   // 7. Physics step
@@ -1577,21 +1646,44 @@ async function handleMessage(msg: ToWorker): Promise<void> {
       case 'setArena': {
         if (!baseManifest) break;
         const prevEnv = arena?.environment;
-        const nextEnv = msg.arena.environment;
+        const nextArena = { ...msg.arena, environment: normalizeEnvironment(msg.arena.environment) };
+        const nextEnv = nextArena.environment;
         if (nextEnv) {
           if (nextEnv.light !== undefined && nextEnv.light !== prevEnv?.light) clearConflictingOverrides('light');
           if (nextEnv.temperatureC !== undefined && nextEnv.temperatureC !== prevEnv?.temperatureC) clearConflictingOverrides('temperatureC');
           if (nextEnv.water?.rain !== undefined && nextEnv.water.rain !== prevEnv?.water?.rain) clearConflictingOverrides('rain');
           if (nextEnv.water?.levelM !== undefined && nextEnv.water.levelM !== prevEnv?.water?.levelM) clearConflictingOverrides('waterLevel');
         }
-        arena = msg.arena;
+        arena = nextArena;
+        ensureSunState();
         refreshActiveManifest();
         if (msg.keepState === false) {
           resetSim();
         } else {
           rebuildRuntime(true);
+          pushAllEnvPhysicalToMcu();
+          readSensorsAndFeed();
           emitFrame(performance.now(), 0, 0, true);
         }
+        break;
+      }
+      case 'setEnvironment': {
+        if (!baseManifest || !arena) break;
+        const prevEnv = arena.environment;
+        const nextEnv = normalizeEnvironment(msg.environment);
+        // A solar clock update always takes over from a manual LDR/light override.
+        if (nextEnv.solar || nextEnv.light !== prevEnv?.light) clearConflictingOverrides('light');
+        if (nextEnv.temperatureC !== prevEnv?.temperatureC) clearConflictingOverrides('temperatureC');
+        if (nextEnv.water?.rain !== prevEnv?.water?.rain) clearConflictingOverrides('rain');
+        if (nextEnv.water?.levelM !== prevEnv?.water?.levelM) clearConflictingOverrides('waterLevel');
+        // Environment-only updates do not change robot/obstacle geometry, so skip
+        // MuJoCo recompilation and just hot-swap the arena environment snapshot.
+        arena = { ...arena, environment: nextEnv };
+        ensureSunState();
+        if (activeManifest) activeManifest = { ...activeManifest, arena };
+        pushAllEnvPhysicalToMcu();
+        readSensorsAndFeed();
+        emitFrame(performance.now(), 0, 0, true);
         break;
       }
       case 'setPaused': {
@@ -1863,9 +1955,13 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         else if (msg.key === 'pressureHpa') envExtra.pressureHpa = val;
         else if (msg.key === 'distanceM') envExtra.distanceM = val;
         else if (arena) {
-          const env = arena.environment ? { ...arena.environment } : {};
-          if (msg.key === 'light') env.light = val;
-          else if (msg.key === 'temperatureC') env.temperatureC = val;
+          const env = normalizeEnvironment(arena.environment);
+          if (msg.key === 'light') {
+            env.light = val;
+            // Manual light overrides the solar clock until the user moves the sun control again.
+            delete env.solar;
+            delete env.sun;
+          } else if (msg.key === 'temperatureC') env.temperatureC = val;
           else if (msg.key === 'rain' || msg.key === 'waterLevel') {
             const w = env.water ? { ...env.water } : { enabled: false, levelM: 0.12, rain: 0, flowX: 0, flowY: 0 };
             if (msg.key === 'rain') w.rain = val;
@@ -1876,6 +1972,9 @@ async function handleMessage(msg: ToWorker): Promise<void> {
             env.water = w;
           }
           arena = { ...arena, environment: env };
+          // Environment-only change: readSensorsAndFeed() and stepOnceInternal()
+          // read activeManifest.arena / arena.environment directly, so no MJCF
+          // recompile or MuJoCo runtime rebuild is required here.
           if (activeManifest) activeManifest = { ...activeManifest, arena };
         }
         pushEnvPhysicalToMcu(mcu?.sim as any, msg.key, val);

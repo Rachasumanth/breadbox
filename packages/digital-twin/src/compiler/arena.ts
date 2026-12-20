@@ -1,4 +1,4 @@
-import type { ArenaObstacle, ArenaPatch, ArenaSpec, Quat } from './schema.js';
+import type { ArenaEnvironment, ArenaObstacle, ArenaPatch, ArenaSpec, Quat } from './schema.js';
 
 export const FRICTION_PRESETS = {
   tile: { friction: 0.7, reflectance: 0.9, color: '#E6E6E0', label: 'tile' },
@@ -174,14 +174,67 @@ export function frictionPatch(
   };
 }
 
+export interface DefaultEnvironment {
+  light: number;
+  temperatureC: number;
+  wind: { speedMps: number; dirDeg: number; gustiness: number };
+  water: { enabled: boolean; levelM: number; rain: number; flowX: number; flowY: number };
+  sun: {
+    altitudeDeg: number;
+    azimuthDeg: number;
+    irradianceWm2: number;
+    lux: number;
+    light: number;
+    isDay: boolean;
+  };
+}
+
 /** Default physical environment (bright daylight, calm wind, dry ground, 24°C). */
-export function defaultEnvironment() {
+export function defaultEnvironment(): DefaultEnvironment {
   return {
     light: 0.85,
     temperatureC: 24,
     wind: { speedMps: 0, dirDeg: 0, gustiness: 0.2 },
     water: { enabled: false, levelM: 0.12, rain: 0, flowX: 0, flowY: 0 },
+    // Midday clear-sky snapshot so the sun disc, sky tint and sun readout are
+    // present immediately; moving the Sun time control replaces it with the
+    // suncalc-derived position for the observer's date/location.
+    sun: {
+      altitudeDeg: 50,
+      azimuthDeg: 135,
+      irradianceWm2: 720,
+      lux: 86_000,
+      light: 0.85,
+      isDay: true,
+    },
   };
+}
+
+/** Merge a partial/legacy arena environment with the default world so no field is ever undefined. */
+export function normalizeEnvironment(env?: Partial<ArenaEnvironment> | null): ArenaEnvironment {
+  const d = defaultEnvironment();
+  const out: ArenaEnvironment = {
+    ...d,
+    ...(env ?? {}),
+    wind: {
+      speedMps: env?.wind?.speedMps ?? d.wind.speedMps,
+      dirDeg: env?.wind?.dirDeg ?? d.wind.dirDeg,
+      gustiness: env?.wind?.gustiness ?? d.wind.gustiness,
+    },
+    water: {
+      enabled: env?.water?.enabled ?? d.water.enabled,
+      levelM: env?.water?.levelM ?? d.water.levelM,
+      rain: env?.water?.rain ?? d.water.rain,
+      flowX: env?.water?.flowX ?? d.water.flowX,
+      flowY: env?.water?.flowY ?? d.water.flowY,
+    },
+  };
+  // Never let the static default sun mask a real solar clock or a manual light value.
+  if (env?.sun) return out;
+  if (env?.solar || (env?.light !== undefined && Math.abs(env.light - d.light) > 0.05)) {
+    delete out.sun;
+  }
+  return out;
 }
 
 /** Default rover obstacle course: wall ahead, box, cylinder, ramp, carpet + gravel patches. */
@@ -202,6 +255,7 @@ export function defaultArena(): ArenaSpec {
       frictionPatch('patch-carpet', 'carpet', 0.35, -0.45, 0.34, 0.34),
       frictionPatch('patch-gravel', 'gravel', 1.0, 0.5, 0.36, 0.3),
     ],
+    environment: defaultEnvironment(),
   };
 }
 

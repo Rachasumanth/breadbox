@@ -442,21 +442,35 @@ function buildSpiderMechanical(
     }
   }
 
-  for (const [cid, comp] of comps) {
-    if (placements[cid]) continue;
+  // Chassis top is z = -0.004 + 0.017 = 0.013 m (root local); rest remaining
+  // electronics on the top deck instead of embedding them inside the hull.
+  const spiderDeckTopZ = 0.013;
+  const spiderFallbackParts = comps.filter(([cid]) => !placements[cid]);
+  spiderFallbackParts.forEach(([cid, comp], idx) => {
     const part = partOf(cid);
+    const fz = (part?.mechanical.bbox[2] ?? 10) / 1000;
+    const fx = (part?.mechanical.bbox[0] ?? 20) / 1000;
+    const fy = (part?.mechanical.bbox[1] ?? 20) / 1000;
+    // Simple two-column shelf on the carapace so components do not stack on one point.
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const pos: Vec3 = [
+      r4(col === 0 ? -0.012 - fx / 2 : 0.012 + fx / 2),
+      r4(-0.02 + row * 0.022 + fy / 2),
+      r4(spiderDeckTopZ + fz / 2),
+    ];
     placements[cid] = {
       componentId: cid,
       partId: comp.partId,
       bodyId: rootBodyId,
-      pos: [0, 0, 0.015],
+      pos,
       quat: Q_ID,
       ...(part?.mechanical.model ? { model: part.mechanical.model } : {}),
       bboxMm: part ? [part.mechanical.bbox[0], part.mechanical.bbox[1], part.mechanical.bbox[2]] : [20, 20, 10],
       role: 'component',
     };
-    mounts[cid] = { bodyId: rootBodyId, pos: [0, 0, 0.015], quat: Q_ID, rootPos: [0, 0, 0.015] };
-  }
+    mounts[cid] = { bodyId: rootBodyId, pos, quat: Q_ID, rootPos: pos };
+  });
 
   const totalMassKg = r4(0.26 + 0.005 + 4 * (0.015 + 0.013 + 0.01 + 0.005));
   return {
@@ -751,21 +765,33 @@ function buildRobotDogMechanical(
     }
   }
 
-  for (const [cid, comp] of comps) {
-    if (placements[cid]) continue;
+  // Torso top is z = 0.022 m (root local); rest remaining electronics on it.
+  const dogDeckTopZ = 0.022;
+  const dogFallbackParts = comps.filter(([cid]) => !placements[cid]);
+  dogFallbackParts.forEach(([cid, comp], idx) => {
     const part = partOf(cid);
+    const fz = (part?.mechanical.bbox[2] ?? 10) / 1000;
+    const fx = (part?.mechanical.bbox[0] ?? 20) / 1000;
+    const fy = (part?.mechanical.bbox[1] ?? 20) / 1000;
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const pos: Vec3 = [
+      r4(col === 0 ? -0.018 - fx / 2 : 0.018 + fx / 2),
+      r4(-0.03 + row * 0.024 + fy / 2),
+      r4(dogDeckTopZ + fz / 2),
+    ];
     placements[cid] = {
       componentId: cid,
       partId: comp.partId,
       bodyId: rootBodyId,
-      pos: [0, 0, 0.02],
+      pos,
       quat: Q_ID,
       ...(part?.mechanical.model ? { model: part.mechanical.model } : {}),
       bboxMm: part ? [part.mechanical.bbox[0], part.mechanical.bbox[1], part.mechanical.bbox[2]] : [20, 20, 10],
       role: 'component',
     };
-    mounts[cid] = { bodyId: rootBodyId, pos: [0, 0, 0.02], quat: Q_ID, rootPos: [0, 0, 0.02] };
-  }
+    mounts[cid] = { bodyId: rootBodyId, pos, quat: Q_ID, rootPos: pos };
+  });
 
   const totalMassKg = r4(0.24 + 0.02 + 4 * (0.016 + 0.012 + 0.006));
   return {
@@ -933,8 +959,9 @@ export function buildMechanical(
       deckHalfLen = 0.11;
       deckHalfW = 0.085;
     }
-    // Keep the static placeholder support flush at world Z=0..2*PLATE_HALF_T.
-    plateCenterZ = hidePlaceholderPlate ? PLATE_HALF_T : PLATE_CENTER_Z;
+    // Static bench root is fixed at Z=0: keep the support plate flush on the ground
+    // (world Z = 0..2*PLATE_HALF_T) instead of hovering at mobile deck height.
+    plateCenterZ = PLATE_HALF_T;
   } else {
     deckCenterX = 0;
     deckHalfLen = 0.11;
@@ -1515,7 +1542,7 @@ export function buildMechanical(
     const fz = (part?.mechanical.bbox[2] ?? 10) / 1000;
     const fallback = useAuthoredLayout
       ? authoredTransformToPhys(comp.transform, fz)
-      : { pos: [r4(deckCenterX), 0, r4(DECK_TOP_Z + 0.02)] as Vec3, quat: Q_ID };
+      : { pos: [r4(deckCenterX), 0, r4(DECK_TOP_Z + fz / 2)] as Vec3, quat: Q_ID };
     placements[cid] = {
       componentId: cid,
       partId: comp.partId,

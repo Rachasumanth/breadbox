@@ -146,7 +146,31 @@
     "color": "#B8B2A6",
     "label": "gravel"
    }
-  ]
+  ],
+  "environment": {
+   "light": 0.85,
+   "temperatureC": 24,
+   "wind": {
+    "speedMps": 0,
+    "dirDeg": 0,
+    "gustiness": 0.2
+   },
+   "water": {
+    "enabled": false,
+    "levelM": 0.12,
+    "rain": 0,
+    "flowX": 0,
+    "flowY": 0
+   },
+   "sun": {
+    "altitudeDeg": 50,
+    "azimuthDeg": 135,
+    "irradianceWm2": 720,
+    "lux": 86000,
+    "light": 0.85,
+    "isDay": true
+   }
+  }
  },
  "emptyArena": {
   "version": "0.1",
@@ -199,7 +223,31 @@
     "color": "#B8B2A6",
     "label": "gravel"
    }
-  ]
+  ],
+  "environment": {
+   "light": 0.85,
+   "temperatureC": 24,
+   "wind": {
+    "speedMps": 0,
+    "dirDeg": 0,
+    "gustiness": 0.2
+   },
+   "water": {
+    "enabled": false,
+    "levelM": 0.12,
+    "rain": 0,
+    "flowX": 0,
+    "flowY": 0
+   },
+   "sun": {
+    "altitudeDeg": 50,
+    "azimuthDeg": 135,
+    "irradianceWm2": 720,
+    "lux": 86000,
+    "light": 0.85,
+    "isDay": true
+   }
+  }
  },
  "lineArena": {
   "version": "0.1",
@@ -326,7 +374,31 @@
     "color": "#1E1E1E",
     "label": "line"
    }
-  ]
+  ],
+  "environment": {
+   "light": 0.85,
+   "temperatureC": 24,
+   "wind": {
+    "speedMps": 0,
+    "dirDeg": 0,
+    "gustiness": 0.2
+   },
+   "water": {
+    "enabled": false,
+    "levelM": 0.12,
+    "rain": 0,
+    "flowX": 0,
+    "flowY": 0
+   },
+   "sun": {
+    "altitudeDeg": 50,
+    "azimuthDeg": 135,
+    "irradianceWm2": 720,
+    "lux": 86000,
+    "light": 0.85,
+    "isDay": true
+   }
+  }
  },
  "rays": [
   {

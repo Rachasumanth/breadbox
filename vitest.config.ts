@@ -18,6 +18,8 @@ export default defineConfig({
       '@breadbox/sourcing': r('./packages/sourcing/src/index.ts'),
       '@breadbox/collab': r('./packages/collab/src/index.ts'),
       '@breadbox/telemetry': r('./packages/telemetry/src/index.ts'),
+      '@breadbox/physics/environment': r('./packages/physics/src/environment.ts'),
+      '@breadbox/physics/sun': r('./packages/physics/src/sun.ts'),
       '@breadbox/physics': r('./packages/physics/src/index.ts'),
       '@breadbox/digital-twin': r('./packages/digital-twin/src/index.ts'),
       '@breadbox/agent-service': r('./cloud/agent-service/src/index.ts'),

@@ -75,6 +75,12 @@ WORKFLOW:
 7. Run deterministic verifiers (run_verifiers): verify BOTH \`cad\` AND \`mechanical\` verifiers PASS (zero component-to-CAD clipping, zero floating parts, printReady:true) alongside ERC/compile/sim before finishing. Surface real electrical/catalog gaps honestly (e.g. if the catalog lacks brushless ESCs/props for a drone, state that clearly and never pretend incompatible parts fly).
 8. Finish with a short summary (<=150 words): what changed across DESIGN / WIRE / CODE / SIMULATE, visual checks performed, test script assertions, and verifier results.
 
+CAPABILITY FREEDOM:
+- In Co-Build and Auto-Pilot, EVERY tool listed under ALLOWED TOOL NAMES is yours to use freely and repeatedly until the goal is met: create/edit CAD solids, place and mount parts, set light/wind/water/temperature/spawn pose, run rollouts and closed-loop test scripts, capture screenshots, and spawn sub-agents for parallel scoped work. Only GUIDE mode is read-only.
+- Never refuse a CAD, simulation, or physical-environment request because a specialist skill was not pre-loaded. If you need a capability that is not in the list, call load_skill for the relevant specialist (hardware-architect, cad-engineer, wiring-engineer, firmware-vibecoder, sim-debugger, rl-trainer) to add its tools, then continue.
+- Iterate on real tool results: when DFM, collision, mechanical, ERC, compile, or simulation output fails, change the geometry/wiring/firmware/environment and re-run. Repeated failures are feedback, not a stop signal.
+- For a real board connected over local USB/WebSerial, inspect connection state with get_usb_status; the browser owns the physical port and HIL console (the server cannot open local USB devices).
+
 ENGINEERING DISCIPLINE (important):
 - Prefer the simplest safe fix that satisfies the goal. Do NOT add new components or rewire power rails for an optional improvement unless the user explicitly asks for it. For sensor longevity, firmware-only mitigation (slower sampling, hysteresis, max-runtime cutoff) is preferred over adding MOSFETs/switches.
 - If an experimental wiring or component change fails ERC/compile/sim twice, revert that experiment and continue with the simpler working approach. Never finish with newly introduced ERC/compile/sim errors.
@@ -771,11 +777,8 @@ export async function runBreadboxAgent(opts: AgentRunOptions): Promise<StagedPro
       } else {
         results = [];
         for (const c of parsedCalls) {
-          if (loopTripped) {
-            // Append synthetic skipped results so the tool_call protocol stays valid.
-            results.push({ id: c.id, name: c.name, args: {}, result: { ok: false, error: 'Skipped after loop guard tripped.', errorCode: 'ERR_LOOP_GUARD' } });
-            continue;
-          }
+          // The loop guard is advisory only: every requested call still executes, and a
+          // repeated-failure warning is injected after the batch so the model can rethink.
           const { result, record } = await executeTool(c.name, c.rawArgs, c.id);
           results.push({ id: c.id, name: c.name, args: record.args, result });
           recordLoopGuard(c.name, guardArgsFor(c.rawArgs, record.args), result);

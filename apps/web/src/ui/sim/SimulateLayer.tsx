@@ -407,6 +407,11 @@ export function ArenaPanel({
   const selectedPatch = ui.selectedId ? arena.patches.find((p) => p.id === ui.selectedId) : undefined;
   const toolDef = ARENA_TOOLS.find((t) => t.id === ui.tool);
   const update = (next: ArenaSpec) => engine.setArena(next, { keepState: true });
+  const restoreDefaultCourse = () => {
+    const base = defaultArena();
+    // Keep the live environment (sun clock, wind, water) when only the obstacle course is reset.
+    update({ ...base, environment: arena.environment ?? base.environment });
+  };
 
   const body = (
     <>
@@ -648,7 +653,7 @@ export function ArenaPanel({
       )}
 
       <div className="arena-footer">
-        <button type="button" className="mini-btn" onClick={() => update(defaultArena())} title="Restore the default obstacle course">
+        <button type="button" className="mini-btn" onClick={restoreDefaultCourse} title="Restore the default obstacle course">
           Default course
         </button>
         <button type="button" className="mini-btn" onClick={() => update(clearDynamicArena(arena))} title="Remove all obstacles and patches">

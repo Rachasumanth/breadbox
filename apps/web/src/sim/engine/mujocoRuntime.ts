@@ -97,35 +97,65 @@ export class MujocoRuntime {
 
   /** Apply an external world-frame force (N) and torque (N·m) to the free root body for one step. */
   applyExternalForce(force: Vec3, torque: Vec3, dt: number): void {
-    const bid = this.bodyIdx.get(this.robot.rootBodyId);
-    if (bid === undefined || this.data.qvel.length < 6) return;
-    const mass = Math.max(0.05, Number(this.model.body_mass[bid]) || this.robot.totalMassKg || 0.3);
+    this.clearExternalForces();
+    this.applyExternalForceToBody(this.robot.rootBodyId, force, torque, dt);
+  }
+
+  /**
+   * Accumulate an external world-frame force (N) and torque (N·m) on any body.
+   * Forces are written to MuJoCo's `xfrc_applied` (world frame); if that array
+   * is unavailable on a given WASM build, only the free root body falls back
+   * to a semi-implicit Euler impulse.
+   */
+  applyExternalForceToBody(bodyId: string, force: Vec3, torque: Vec3, dt = 0): boolean {
+    const bid = this.bodyIdx.get(bodyId);
+    if (bid === undefined) return false;
     const xfrc = (this.data as any).xfrc_applied as Float64Array | undefined;
     if (xfrc && xfrc.length >= (bid + 1) * 6) {
       const o = bid * 6;
-      xfrc[o + 0] = force[0];
-      xfrc[o + 1] = force[1];
-      xfrc[o + 2] = force[2];
-      xfrc[o + 3] = torque[0];
-      xfrc[o + 4] = torque[1];
-      xfrc[o + 5] = torque[2];
-      return;
+      xfrc[o + 0] += force[0];
+      xfrc[o + 1] += force[1];
+      xfrc[o + 2] += force[2];
+      xfrc[o + 3] += torque[0];
+      xfrc[o + 4] += torque[1];
+      xfrc[o + 5] += torque[2];
+      return true;
     }
-    // Fallback if xfrc_applied is not exposed on this WASM build: semi-implicit Euler impulse.
+    if (bodyId !== this.robot.rootBodyId || this.data.qvel.length < 6) return false;
+    const mass = Math.max(0.05, Number(this.model.body_mass[bid]) || this.robot.totalMassKg || 0.3);
     this.data.qvel[0] += (force[0] / mass) * dt;
     this.data.qvel[1] += (force[1] / mass) * dt;
     this.data.qvel[2] += (force[2] / mass) * dt;
     this.data.qvel[3] += (torque[0] / (mass * 0.01)) * dt;
     this.data.qvel[4] += (torque[1] / (mass * 0.01)) * dt;
     this.data.qvel[5] += (torque[2] / (mass * 0.01)) * dt;
+    return true;
   }
 
+  /** Clear external forces on every robot body (called before rebuilding per-step environment forces). */
   clearExternalForces(): void {
-    const bid = this.bodyIdx.get(this.robot.rootBodyId);
     const xfrc = (this.data as any).xfrc_applied as Float64Array | undefined;
-    if (bid === undefined || !xfrc || xfrc.length < (bid + 1) * 6) return;
-    const o = bid * 6;
-    for (let i = 0; i < 6; i++) xfrc[o + i] = 0;
+    if (!xfrc) return;
+    for (const bid of this.bodyIdx.values()) {
+      const o = bid * 6;
+      if (o + 5 >= xfrc.length) continue;
+      for (let i = 0; i < 6; i++) xfrc[o + i] = 0;
+    }
+  }
+
+  /** World-frame linear velocity (m/s) of a body's center of mass. */
+  bodyLinearVelocity(bodyId: string): Vec3 {
+    const bid = this.bodyIdx.get(bodyId);
+    if (bid === undefined) return [0, 0, 0];
+    const cvel = (this.data as any).cvel as Float64Array | undefined;
+    if (cvel && cvel.length >= (bid + 1) * 6) {
+      const o = bid * 6;
+      return [cvel[o + 3], cvel[o + 4], cvel[o + 5]];
+    }
+    if (bodyId === this.robot.rootBodyId && this.data.qvel.length >= 3) {
+      return [this.data.qvel[0], this.data.qvel[1], this.data.qvel[2]];
+    }
+    return [0, 0, 0];
   }
 
   /** Set the 3D robot spawn pose immediately (and optionally teleport the live body there). */

@@ -159,6 +159,60 @@ export const SMART_DUSTBIN_SPEC: TemplateSpec = {
   build: {
     rigType: 'smart-dustbin',
     environment: { ultrasonic: 0.6 },
+    cad: [
+      {
+        kind: 'custom',
+        options: {
+          name: 'Dustbin Body and Lid (2-part print)',
+          multiPart: true,
+          custom: {
+            name: 'Dustbin Body and Lid',
+            primitives: [
+              { name: 'bin-body', type: 'box', size: [110, 100, 160], position: [0, 0, 80] },
+              { name: 'bin-cavity', type: 'box', size: [104, 94, 157], position: [0, 0, 81.5], operation: 'subtract' },
+              { name: 'ultrasonic-window', type: 'box', size: [45, 6, 20], position: [0, -50, 120], operation: 'subtract' },
+              { name: 'hinged-lid', type: 'box', size: [110, 100, 3], position: [0, 108, 1.5] },
+            ],
+          },
+        },
+      },
+      {
+        kind: 'plate',
+        options: {
+          name: 'Electronics Tray Plate',
+          thicknessMm: 3,
+          marginMm: 6,
+          filletMm: 4,
+          slotCount: 2,
+          holeDiameterMm: 3.2,
+        },
+      },
+      {
+        kind: 'bracket-ultrasonic',
+        options: {
+          name: 'HC-SR04 Front Mount Bracket',
+          thicknessMm: 3,
+          holeDiameterMm: 3.2,
+        },
+      },
+      {
+        kind: 'bracket-servo',
+        options: {
+          name: 'SG90 Lid Hinge Servo Bracket',
+          thicknessMm: 3,
+          holeDiameterMm: 2.2,
+        },
+      },
+      {
+        kind: 'standoffs',
+        options: {
+          name: 'Uno Mounting Standoffs',
+          targetComponentId: 'uno',
+          pillarHeightMm: 8,
+          holeDiameterMm: 3.2,
+        },
+      },
+    ],
     quickTestHint: 'Drag the HC-SR04 distance slider below 25 cm to watch the hinged lid swing open, light green, and chime.',
   },
 };

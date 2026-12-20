@@ -295,6 +295,7 @@ export type ToWorker =
       keepState?: boolean;
     }
   | { type: 'setArena'; arena: ArenaSpec; keepState?: boolean }
+  | { type: 'setEnvironment'; environment: NonNullable<ArenaSpec['environment']> }
   | { type: 'setPaused'; paused: boolean }
   | { type: 'stepOnce'; steps?: number }
   | { type: 'setTimeScale'; scale: number }

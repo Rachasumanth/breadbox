@@ -1,4 +1,5 @@
-import type { ArenaSpec, DigitalTwinManifest } from '@breadbox/digital-twin';
+import { normalizeEnvironment, type ArenaSpec, type DigitalTwinManifest } from '@breadbox/digital-twin';
+import { computeSunState, type SolarClockInput } from '@breadbox/physics/sun';
 import type { InstrumentChannelInput, InstrumentLogicInput } from '../ui/sim/InstrumentsPanel';
 import {
   STEP_HZ,
@@ -443,6 +444,7 @@ export class SimEngineClient {
     this.brownoutEvents = [];
     this.prevBrownout = false;
     this.prevResetCount = 0;
+    const normalizedArena: ArenaSpec = { ...manifest.arena, environment: normalizeEnvironment(manifest.arena.environment) };
     this.setState({
       status: 'loading',
       error: null,
@@ -451,7 +453,7 @@ export class SimEngineClient {
       timeScale: scale,
       randomization: rand,
       lowPower,
-      arena: manifest.arena,
+      arena: normalizedArena,
       sensorValues: {},
       envValues: {},
       injectedFaults: {},
@@ -465,7 +467,7 @@ export class SimEngineClient {
     this.post({
       type: 'init',
       manifest,
-      arena: manifest.arena,
+      arena: normalizedArena,
       doc,
       catalogParts,
       options: { initialSoc: soc, timeScale: scale, paused: !!options.paused, domainRandomization: rand, seed: 1, lowPower },
@@ -486,8 +488,9 @@ export class SimEngineClient {
   }
 
   setArena(arena: ArenaSpec, opts: { keepState?: boolean } = {}): void {
-    this.setState({ arena });
-    this.post({ type: 'setArena', arena, keepState: opts.keepState !== false });
+    const nextArena: ArenaSpec = { ...arena, environment: normalizeEnvironment(arena.environment) };
+    this.setState({ arena: nextArena });
+    this.post({ type: 'setArena', arena: nextArena, keepState: opts.keepState !== false });
   }
 
   /** Set a simulated physical environment reading (0..1) for an IoT sensor component. */
@@ -530,9 +533,13 @@ export class SimEngineClient {
     let nextArena = this.state.arena;
     if (nextArena && (key === 'light' || key === 'temperatureC' || key === 'rain' || key === 'waterLevel')) {
       nextArena = structuredClone(nextArena);
-      const env = nextArena.environment ? { ...nextArena.environment } : {};
-      if (key === 'light') env.light = v;
-      else if (key === 'temperatureC') env.temperatureC = v;
+      const env = normalizeEnvironment(nextArena.environment);
+      if (key === 'light') {
+        env.light = v;
+        // Manual light overrides the solar clock until the sun control is moved again.
+        delete env.solar;
+        delete env.sun;
+      } else if (key === 'temperatureC') env.temperatureC = v;
       else if (key === 'rain' || key === 'waterLevel') {
         const w = env.water ? { ...env.water } : { enabled: false, levelM: 0.12, rain: 0, flowX: 0, flowY: 0 };
         if (key === 'rain') w.rain = v;
@@ -817,7 +824,7 @@ export class SimEngineClient {
   setEnvironment(patch: NonNullable<ArenaSpec['environment']>): void {
     const arena = this.state.arena;
     if (!arena) return;
-    const prev = arena.environment ?? {};
+    const prev = normalizeEnvironment(arena.environment);
     const nextEnv: NonNullable<ArenaSpec['environment']> = {
       ...prev,
       ...patch,
@@ -842,13 +849,24 @@ export class SimEngineClient {
           }
         : {}),
     };
+    // Manual light (no solar config) clears the solar snapshot so the slider wins.
+    if (patch.light !== undefined && patch.solar === undefined && patch.sun === undefined) {
+      delete nextEnv.solar;
+      delete nextEnv.sun;
+    }
+    // If a solar clock config was supplied without a computed snapshot, derive sun + light now.
+    if (patch.solar && !patch.sun) {
+      const sun = computeSunState({ ...prev.solar, ...patch.solar });
+      nextEnv.sun = sun;
+      nextEnv.light = sun.light;
+    }
     const next = structuredClone(arena);
     next.environment = nextEnv;
     // Clear conflicting manual sensor overrides so global environment sliders always take effect.
     const nextSensorValues = { ...this.state.sensorValues };
     const nextEnvValues = { ...this.state.envValues };
     const clearKeys: SimEnvKey[] = [];
-    if (patch.light !== undefined) { clearKeys.push('light'); nextEnvValues.light = patch.light; }
+    if (nextEnv.light !== undefined && nextEnv.light !== prev.light) { clearKeys.push('light'); nextEnvValues.light = nextEnv.light; }
     if (patch.temperatureC !== undefined) { clearKeys.push('temperatureC'); nextEnvValues.temperatureC = patch.temperatureC; }
     if (patch.water?.rain !== undefined) { clearKeys.push('rain'); nextEnvValues.rain = patch.water.rain; }
     if (patch.water?.levelM !== undefined) { clearKeys.push('waterLevel'); nextEnvValues.waterLevel = patch.water.levelM; }
@@ -861,7 +879,53 @@ export class SimEngineClient {
       }
     }
     this.setState({ arena: next, sensorValues: nextSensorValues, envValues: nextEnvValues });
-    this.post({ type: 'setArena', arena: next, keepState: true });
+    // Environment-only patch: avoid recompiling the MuJoCo model on every slider move.
+    this.post({ type: 'setEnvironment', environment: nextEnv });
+  }
+
+  /**
+   * Move the virtual sun clock. Computes altitude/azimuth/irradiance/lux with
+   * `suncalc`, writes `environment.sun` + `environment.light`, and clears
+   * conflicting manual light overrides so LDR/light sensors follow the sun.
+   */
+  setSolarTime(input: SolarClockInput = {}): void {
+    const arena = this.state.arena;
+    if (!arena) return;
+    const prev = normalizeEnvironment(arena.environment);
+    const prevSolar = prev.solar ?? {};
+    const merged: SolarClockInput = {
+      latitudeDeg: input.latitudeDeg ?? prevSolar.latitudeDeg,
+      longitudeDeg: input.longitudeDeg ?? prevSolar.longitudeDeg,
+      timeOfDayH: input.timeOfDayH ?? prevSolar.timeOfDayH ?? 12,
+      ...(input.date ?? prevSolar.date ? { date: input.date ?? prevSolar.date } : {}),
+      ...(input.utcOffsetMin ?? prevSolar.utcOffsetMin ? { utcOffsetMin: input.utcOffsetMin ?? prevSolar.utcOffsetMin } : {}),
+      cloudTransmission: input.cloudTransmission ?? prevSolar.cloudTransmission ?? 1,
+    };
+    const sun = computeSunState(merged);
+    const dateStr = merged.date instanceof Date ? merged.date.toISOString() : merged.date;
+    // The sun control always takes over from manual LDR/light overrides, even if
+    // two adjacent clock times happen to normalize to the same light value.
+    const nextSensorValues = { ...this.state.sensorValues };
+    for (const s of this.state.manifest?.sensors ?? []) {
+      if (sensorMatchesEnvKey(s, 'light')) {
+        delete nextSensorValues[s.id];
+        delete nextSensorValues[s.componentId];
+      }
+    }
+    this.setState({ sensorValues: nextSensorValues });
+    this.setEnvironment({
+      ...prev,
+      solar: {
+        latitudeDeg: merged.latitudeDeg,
+        longitudeDeg: merged.longitudeDeg,
+        timeOfDayH: merged.timeOfDayH,
+        ...(dateStr ? { date: dateStr } : {}),
+        ...(merged.utcOffsetMin !== undefined ? { utcOffsetMin: merged.utcOffsetMin } : {}),
+        cloudTransmission: merged.cloudTransmission,
+      },
+      sun,
+      light: sun.light,
+    });
   }
 
   // ── Worker messages ────────────────────────────────────────────────────────

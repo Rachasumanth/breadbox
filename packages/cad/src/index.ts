@@ -3,6 +3,16 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Diagnostic, ProjectDoc, PartLookup } from '@breadbox/schema';
 import { runManifoldCad, type EngineComponent, type EngineOptions } from './manifoldEngine.js';
+import { analyzeStlDfm, type CadDfmMetrics, type CadShellInfo } from './dfm.js';
+import {
+  buildPrintability,
+  evaluatePrintReadiness,
+  normalizeDfmMetrics,
+  PRINT_READY_DEFAULTS,
+  summarizeCadParts,
+  type CadPrintIssue,
+  type CadPrintability,
+} from './printReady.js';
 import type { CadPrimitive, CustomCadSpec } from './custom.js';
 
 export type { CadPrimitive, CustomCadSpec, CadPrimitiveType, CadBooleanOperation } from './custom.js';
@@ -14,6 +24,21 @@ export {
   MAX_CUSTOM_PRIMITIVE_SEGMENTS,
 } from './custom.js';
 export { STEP_EXPORT_UNAVAILABLE_REASON } from './manifoldEngine.js';
+export {
+  PRINT_READY_DEFAULTS,
+  evaluatePrintReadiness,
+  buildPrintability,
+  normalizeDfmMetrics,
+  summarizeCadParts,
+  type PrintReadyDefaults,
+  type PrintReadinessOptions,
+  type PrintReadinessInput,
+  type PrintReadinessResult,
+  type CadPrintIssue,
+  type CadPrintIssueCode,
+  type CadPrintability,
+  type CadPartSummary,
+} from './printReady.js';
 export {
   analyzeMeshDfm,
   analyzeStlDfm,
@@ -163,20 +188,18 @@ export interface CadResult {
   ok: boolean;
   error?: string;
   kind?: CadKind;
+  /** Echo of options.name (or the custom spec name / kind fallback). */
+  name?: string;
+  /** Canonical print-readiness decision from printReady.ts. */
+  printReady?: boolean;
+  /** Structured print-readiness issues behind printReady. */
+  printIssues?: CadPrintIssue[];
   stlBase64?: string;
   stepBase64?: string;
   /** Explanation for an omitted STEP payload; STL and 3MF may still be available. */
   stepUnavailableReason?: string;
   threeMfBase64?: string;
-  printability?: {
-    watertight: boolean;
-    minWallMm: number;
-    fitToleranceMm: number;
-    bedSizeMm: [number, number];
-    fitsBed: boolean;
-    flatBase: boolean;
-    multiPart?: boolean;
-  };
+  printability?: CadPrintability;
   dfm?: {
     watertight: boolean;
     isVolume: boolean;
@@ -187,6 +210,7 @@ export interface CadResult {
     volumeMm3: number;
     surfaceAreaMm2: number;
     overhangAreaPct: number;
+    maxOverhangAngleDeg?: number;
     minWallMm: number;
     measuredMinWallMm?: number | null;
     printReady?: boolean;
@@ -306,14 +330,118 @@ export function runCad(request: CadRequest, opts: { python?: string; timeoutMs?:
       anchors: [],
     });
   }
+
+  const requestOptions = request.options ?? {};
+  const multiPart = Boolean(
+    parsed.extra?.multiPart ||
+      parsed.dfm?.multiPart ||
+      requestOptions.multiPart ||
+      request.kind === 'enclosure' ||
+      request.kind === 'standoffs',
+  );
+
+  let metrics: CadDfmMetrics | null = null;
+  let shells: CadShellInfo[] = [];
+  let score: number | undefined = typeof parsed.dfm?.score === 'number' ? parsed.dfm.score : undefined;
+  if (typeof parsed.stlBase64 === 'string' && parsed.stlBase64.trim()) {
+    try {
+      const stlReport = analyzeStlDfm(parsed.stlBase64, {
+        allowMultiPart: multiPart,
+        buildVolumeMm: PRINT_READY_DEFAULTS.buildVolumeMm,
+        minWallMm: PRINT_READY_DEFAULTS.minWallMm,
+        maxOverhangDeg: PRINT_READY_DEFAULTS.maxOverhangDeg,
+        bedContactToleranceMm: PRINT_READY_DEFAULTS.bedContactToleranceMm,
+        ...(request.kind === 'custom' && requestOptions.custom?.primitives
+          ? { primitives: requestOptions.custom.primitives }
+          : {}),
+      });
+      metrics = stlReport.metrics;
+      shells = stlReport.shells;
+      score = stlReport.score;
+    } catch {
+      // Fall back to the worker's DFM payload below.
+    }
+  }
+  if (!metrics) metrics = normalizeDfmMetrics(parsed.dfm ?? {});
+  const readiness = evaluatePrintReadiness(
+    { ...metrics, multiPart },
+    {
+      buildVolumeMm: PRINT_READY_DEFAULTS.buildVolumeMm,
+      minWallMm: PRINT_READY_DEFAULTS.minWallMm,
+      maxOverhangDeg: PRINT_READY_DEFAULTS.maxOverhangDeg,
+      bedContactToleranceMm: PRINT_READY_DEFAULTS.bedContactToleranceMm,
+      allowMultiPart: multiPart,
+    },
+  );
+  const fitTolerance = Number(parsed.options?.clearanceMm ?? requestOptions.clearanceMm ?? 0.3);
+  const requestedName = typeof requestOptions.name === 'string' ? requestOptions.name.trim() : '';
+  const workerName = typeof parsed.extra?.name === 'string' ? parsed.extra.name.trim() : '';
+  const customName =
+    request.kind === 'custom' && typeof requestOptions.custom?.name === 'string'
+      ? requestOptions.custom.name.trim()
+      : '';
+  const partName = requestedName || workerName || customName || request.kind;
+  const extra: Record<string, unknown> = {
+    ...(parsed.extra ?? {}),
+    name: partName,
+    ...(shells.length > 0
+      ? {
+          parts: summarizeCadParts(
+            shells,
+            request.kind,
+            partName,
+            PRINT_READY_DEFAULTS.buildVolumeMm,
+            PRINT_READY_DEFAULTS.bedContactToleranceMm,
+          ),
+        }
+      : {}),
+  };
+  const dfm: NonNullable<CadResult['dfm']> = {
+    watertight: metrics.watertight,
+    isVolume: metrics.isVolume,
+    bodies: metrics.shellCount,
+    shellCount: metrics.shellCount,
+    floatingShells: metrics.floatingShells,
+    triangles: metrics.triangles,
+    volumeMm3: metrics.volumeMm3,
+    surfaceAreaMm2: metrics.surfaceAreaMm2,
+    overhangAreaPct: metrics.overhangAreaPct,
+    maxOverhangAngleDeg: metrics.maxOverhangAngleDeg,
+    minWallMm: metrics.minWallMm,
+    measuredMinWallMm: metrics.measuredMinWallMm,
+    printReady: readiness.printReady,
+    score: score ?? (readiness.printReady ? 100 : 0),
+    multiPart,
+    bboxMm: metrics.bboxMm,
+    boundaryEdges: metrics.boundaryEdges,
+    nonManifoldEdges: metrics.nonManifoldEdges,
+    vertices: metrics.vertices,
+    minZ: metrics.minZ,
+    flatBase: metrics.flatBase,
+    fitToleranceMm: fitTolerance,
+  };
+  const printability = buildPrintability(
+    {
+      watertight: metrics.watertight,
+      minWallMm: metrics.minWallMm,
+      fitToleranceMm: fitTolerance,
+      bboxMm: metrics.bboxMm,
+    },
+    readiness,
+  );
   return {
     ok: true,
     kind: parsed.kind,
+    name: partName,
+    printReady: readiness.printReady,
+    printIssues: readiness.printIssues,
     stlBase64: parsed.stlBase64,
     ...(stepBase64 ? { stepBase64 } : {}),
     ...(stepUnavailableReason ? { stepUnavailableReason } : {}),
-    dfm: parsed.dfm,
-    extra: parsed.extra,
+    ...(typeof parsed.threeMfBase64 === 'string' ? { threeMfBase64: parsed.threeMfBase64 } : {}),
+    dfm,
+    printability,
+    extra,
     diagnostics,
     options: parsed.options,
   };
@@ -327,7 +455,7 @@ export function generateCad(doc: ProjectDoc, catalog: PartLookup, kind: CadKind,
       return { ok: false, error: 'Custom CAD model needs at least one primitive.', diagnostics: [], kind };
     }
   } else if (request.components.length === 0 && !kind.startsWith('bracket-')) {
-    return { ok: false, error: 'Add at least one component before generating a part.', diagnostics: [] };
+    return { ok: false, error: 'Add at least one component before generating a part.', diagnostics: [], kind };
   }
   // Default path: manifold-3d WASM kernel (guaranteed watertight solids, STL + 3MF).
   const result = runManifoldCad(kind, request.components as EngineComponent[], (request.options ?? options) as EngineOptions);
@@ -344,6 +472,9 @@ export function generateCad(doc: ProjectDoc, catalog: PartLookup, kind: CadKind,
   return {
     ok: true,
     kind: result.kind as CadKind,
+    name: result.name,
+    printReady: result.printReady,
+    printIssues: result.printIssues,
     stlBase64: result.stlBase64,
     stepBase64: result.stepBase64,
     stepUnavailableReason: result.stepUnavailableReason,

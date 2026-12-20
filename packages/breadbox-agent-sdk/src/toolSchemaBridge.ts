@@ -10,8 +10,8 @@ import type { AgentTool } from './types.js';
  *   - `place_component` (reconciled: registry supports `rotationDeg` in addition to `rotation`;
  *      SDK requires only `partId` and defaults `position` to `[0, 0, 0]`, registry requires `position`)
  *   - `connect_pins` (registry uses `{ from, to, netId?, color? }`; SDK uses `{ a, b, color? }` and delegates)
- *   - `generate_chassis` (shared CAD plate generator; registry also exposes `holeDiameterMm` and forwards `cadCutouts`)
- *   - `generate_enclosure` (shared CAD enclosure generator; registry also exposes `filletMm`, sets `multiPart: true`, forwards `cadCutouts`)
+ *   - `generate_chassis` (shared CAD plate generator; both expose `holeDiameterMm` and forward `cadCutouts`)
+ *   - `generate_enclosure` (shared CAD enclosure generator; both expose `filletMm`, set `multiPart: true`, and forward `cadCutouts`)
  *
  * Semantic aliases (different names, overlapping responsibilities) are listed in
  * `LEGACY_TO_SDK_TOOL_MAP` so callers and parity tests share a single source of truth.
@@ -53,8 +53,8 @@ export const TOOL_MAPPING: readonly ToolMappingEntry[] = [
   { legacyName: 'write_firmware', sdkName: 'vfs_write', relation: 'alias', notes: 'Registry replaces full firmware files map; SDK writes one file at a time.' },
   { legacyName: 'compile_firmware', sdkName: 'run_verifiers', relation: 'alias', notes: 'SDK wraps compile inside `run_verifiers` with `which: ["compile"]`.' },
   { legacyName: 'run_simulation', sdkName: 'run_sim_rollout', relation: 'alias', notes: 'Registry accepts `envEvents`/`buttonEvents`/`faultEvents`/`arenaEnvironment`; SDK `run_sim_test_script` also wraps `run_simulation`.' },
-  { legacyName: 'generate_chassis', sdkName: 'generate_chassis', relation: 'exact', notes: 'Registry adds optional `holeDiameterMm` and forwards `build.cadCutouts`.' },
-  { legacyName: 'generate_enclosure', sdkName: 'generate_enclosure', relation: 'exact', notes: 'Registry adds optional `filletMm`, sets `multiPart: true`, and forwards `build.cadCutouts`.' },
+  { legacyName: 'generate_chassis', sdkName: 'generate_chassis', relation: 'exact', notes: 'Both expose optional `holeDiameterMm` and forward `build.cadCutouts`.' },
+  { legacyName: 'generate_enclosure', sdkName: 'generate_enclosure', relation: 'exact', notes: 'Both expose optional `filletMm`, set `multiPart: true`, and forward `build.cadCutouts`.' },
   { legacyName: 'add_mount_for_part', sdkName: 'generate_standoffs_and_mounts', relation: 'alias', notes: 'Both default to `standoffs` with `multiPart: true`.' },
   { legacyName: 'add_cutout', sdkName: 'add_cad_cutout', relation: 'alias', notes: 'Registry also accepts `target`, `xMm`, `zMm`.' },
   { legacyName: 'auto_arrange_for_chassis', sdkName: 'mount_components_on_chassis', relation: 'alias', notes: 'Registry arranges components on the Z=0 XY plane; SDK also builds the chassis plate at z=thicknessMm.' },

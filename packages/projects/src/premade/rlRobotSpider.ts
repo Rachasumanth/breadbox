@@ -205,6 +205,57 @@ export const RL_ROBOT_SPIDER_SPEC: TemplateSpec = {
     arena: OPEN_ARENA,
     policyUrl: '/policies/rl-robot-spider.onnx',
     policySpecUrl: '/policies/rl-robot-spider.json',
+    cad: [
+      {
+        kind: 'custom',
+        options: {
+          name: 'Spider Carapace Shell',
+          custom: {
+            name: 'Spider Carapace Shell',
+            primitives: [
+              { name: 'carapace-outer', type: 'cylinder', size: [58, 18], position: [0, 0, 9], segments: 24 },
+              { name: 'carapace-cavity', type: 'cylinder', size: [52, 16], position: [0, 0, 11], operation: 'subtract', segments: 24 },
+            ],
+          },
+        },
+      },
+      {
+        kind: 'plate',
+        options: {
+          name: 'Chassis Electronics Deck',
+          thicknessMm: 3,
+          marginMm: 6,
+          filletMm: 4,
+          slotCount: 2,
+          holeDiameterMm: 3.2,
+        },
+      },
+      {
+        kind: 'bracket-servo',
+        options: {
+          name: 'MG90S Leg Mount Bracket (print 8x)',
+          thicknessMm: 3,
+          holeDiameterMm: 2.2,
+        },
+      },
+      {
+        kind: 'bracket-ultrasonic',
+        options: {
+          name: 'HC-SR04 Front Bracket',
+          thicknessMm: 3,
+          holeDiameterMm: 3.2,
+        },
+      },
+      {
+        kind: 'standoffs',
+        options: {
+          name: 'Uno Mounting Standoffs',
+          targetComponentId: 'uno',
+          pillarHeightMm: 8,
+          holeDiameterMm: 3.2,
+        },
+      },
+    ],
     quickTestHint: 'Click Simulate to run the trained PPO RL walking policy live in the browser, or switch to Firmware mode to compare.',
   },
 };

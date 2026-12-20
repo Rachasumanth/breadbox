@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Part, ProjectDoc } from '../../types';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
 import { useSimState, useSimTick } from '../../sim/useSimEngine';
+import { formatSolarClock } from '@breadbox/physics/sun';
 import {
   FAULT_OPTIONS,
   applyEnvKeyCompat,
@@ -30,11 +31,12 @@ const ENV_PRESETS: EnvPreset[] = [
   {
     id: 'day',
     label: 'Day',
-    title: 'Bright sunlight (light 92%, 26°C, dry)',
+    title: 'Midday sun, 26°C, calm and dry',
     apply: (e) => {
-      applyEnvKeyCompat(e, 'light', 0.92);
+      e.setSolarTime({ timeOfDayH: 12, cloudTransmission: 1 });
       applyEnvKeyCompat(e, 'temperatureC', 26);
       applyEnvKeyCompat(e, 'rain', 0);
+      e.setEnvironment({ wind: { speedMps: 0, dirDeg: 0, gustiness: 0.2 } });
     },
   },
   {
@@ -42,27 +44,30 @@ const ENV_PRESETS: EnvPreset[] = [
     label: 'Dusk',
     title: 'Twilight / hysteresis zone (light 45%, 20°C)',
     apply: (e) => {
+      // Manual 45% light keeps the traffic-light hysteresis demo inside the 35-42% ADC band.
       applyEnvKeyCompat(e, 'light', 0.45);
       applyEnvKeyCompat(e, 'temperatureC', 20);
       applyEnvKeyCompat(e, 'rain', 0);
+      e.setEnvironment({ wind: { speedMps: 0.6, dirDeg: 25, gustiness: 0.25 } });
     },
   },
   {
     id: 'night',
     label: 'Night',
-    title: 'Dark environment (light 8%, 16°C)',
+    title: 'Sun below the horizon (dark, 16°C)',
     apply: (e) => {
-      applyEnvKeyCompat(e, 'light', 0.08);
+      e.setSolarTime({ timeOfDayH: 22, cloudTransmission: 1 });
       applyEnvKeyCompat(e, 'temperatureC', 16);
       applyEnvKeyCompat(e, 'rain', 0);
+      e.setEnvironment({ wind: { speedMps: 0, dirDeg: 0, gustiness: 0.2 } });
     },
   },
   {
     id: 'storm',
     label: 'Storm',
-    title: 'Dark, rain 85%, wind 12 m/s, 18°C',
+    title: 'Overcast, rain 85%, wind 12 m/s, 18°C',
     apply: (e) => {
-      applyEnvKeyCompat(e, 'light', 0.22);
+      e.setSolarTime({ timeOfDayH: 17.5, cloudTransmission: 0.35 });
       applyEnvKeyCompat(e, 'rain', 0.85);
       applyEnvKeyCompat(e, 'temperatureC', 18);
       applyEnvKeyCompat(e, 'humidity', 92);
@@ -468,7 +473,8 @@ export function DeviceProbePanel({
   const frame = engine.latestFrame as SimFrameExt | null;
   const caps = useMemo(() => getSimCapabilities(state.manifest, doc, catalog), [state.manifest, doc, catalog]);
   const arena = state.arena;
-  const [moreEnv, setMoreEnv] = useState(false);
+  const [moreEnv, setMoreEnv] = useState(true);
+  const [sunCycle, setSunCycle] = useState(false);
 
   const componentIds = useMemo(() => Object.keys(doc?.components ?? {}), [doc?.components]);
   const envSensors = useMemo(
@@ -477,6 +483,9 @@ export function DeviceProbePanel({
   );
 
   const lightVal = eng.state.envValues?.light ?? arena?.environment?.light ?? 0.85;
+  const sun = arena?.environment?.sun;
+  const sunTimeH = arena?.environment?.solar?.timeOfDayH ?? sun?.timeOfDayH ?? 12;
+  const cloudCoverPct = Math.round((1 - (arena?.environment?.solar?.cloudTransmission ?? 1)) * 100);
   const tempVal = eng.state.envValues?.temperatureC ?? arena?.environment?.temperatureC ?? 24;
   const humidityVal = eng.state.envValues?.humidity ?? 55;
   const rainVal = eng.state.envValues?.rain ?? arena?.environment?.water?.rain ?? 0;
@@ -487,6 +496,16 @@ export function DeviceProbePanel({
   const activePresets = caps.hasSoilOrWaterSensor
     ? ENV_PRESETS
     : ENV_PRESETS.filter((p) => p.id !== 'dry' && p.id !== 'wet');
+
+  // Optional animated day/night cycle: advances the solar clock 1 hour per second.
+  useEffect(() => {
+    if (!sunCycle) return;
+    const timer = window.setInterval(() => {
+      const cur = engine.state.arena?.environment?.solar?.timeOfDayH ?? engine.state.arena?.environment?.sun?.timeOfDayH ?? 12;
+      eng.setSolarTime({ timeOfDayH: (cur + 0.25) % 24 });
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [sunCycle, engine, eng]);
 
   return (
     <div className="sim-bench-panel" data-testid="sim-devices-panel">
@@ -502,6 +521,15 @@ export function DeviceProbePanel({
               {p.label}
             </button>
           ))}
+          <button
+            type="button"
+            className={`sim-preset-chip${sunCycle ? ' is-active' : ''}`}
+            title="Animate the solar clock through a full day/night cycle"
+            data-testid="sim-fx-sun-cycle"
+            onClick={() => setSunCycle((v) => !v)}
+          >
+            {sunCycle ? 'Pause sun' : 'Cycle sun'}
+          </button>
         </div>
         <div className="arena-env-list">
           <label className="arena-env-row">
@@ -517,6 +545,54 @@ export function DeviceProbePanel({
             />
             <b className="mono">{Math.round(lightVal * 100)}%</b>
           </label>
+          <label className="arena-env-row">
+            <span className="arena-env-name">Sun time</span>
+            <input
+              type="range"
+              min={0}
+              max={24}
+              step={0.25}
+              value={sunTimeH}
+              data-testid="sim-fx-sun-time"
+              aria-label="Virtual sun time of day"
+              onChange={(e) => eng.setSolarTime({ timeOfDayH: Number(e.target.value) })}
+            />
+            <b className="mono">{formatSolarClock(sunTimeH)}</b>
+          </label>
+          {sun && (
+            <div
+              data-testid="sim-fx-sun-readout"
+              className="arena-env-row"
+              style={{ gridTemplateColumns: '1fr auto', fontSize: 10, color: 'var(--ink-3)' }}
+            >
+              <span>
+                Sun {sun.altitudeDeg.toFixed(0)}° alt · {sun.azimuthDeg.toFixed(0)}° az
+              </span>
+              <b className="mono">
+                {Math.round(sun.lux).toLocaleString()} lx · {Math.round(sun.irradianceWm2)} W/m²
+              </b>
+            </div>
+          )}
+          {moreEnv && (
+            <label className="arena-env-row">
+              <span className="arena-env-name">Clouds</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={cloudCoverPct}
+                data-testid="sim-fx-clouds"
+                aria-label="Cloud cover percent"
+                onChange={(e) =>
+                  eng.setSolarTime({
+                    timeOfDayH: sunTimeH,
+                    cloudTransmission: 1 - Number(e.target.value) / 100,
+                  })
+                }
+              />
+              <b className="mono">{cloudCoverPct}%</b>
+            </label>
+          )}
           <label className="arena-env-row">
             <span className="arena-env-name">Temp</span>
             <input

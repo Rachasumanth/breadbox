@@ -1,4 +1,4 @@
-import { useMemo, useState, type RefObject } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { Part, ProjectDoc } from '../../types';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
 import { useSimState, useSimTick } from '../../sim/useSimEngine';
@@ -70,6 +70,10 @@ export function TelemetryPanel({
   hilStatus,
   hilConnected,
   onHilConnect,
+  hilLines = [],
+  hilPortInfo = null,
+  onHilSend,
+  onHilClear,
   serialRef,
   doc = null,
   catalog = [],
@@ -79,6 +83,10 @@ export function TelemetryPanel({
   hilStatus: string;
   hilConnected: boolean;
   onHilConnect: () => void;
+  hilLines?: Array<{ t: number; dir: 'rx' | 'tx' | 'sys'; text: string; count?: number }>;
+  hilPortInfo?: { vendorId?: number; productId?: number } | null;
+  onHilSend?: (text: string) => void;
+  onHilClear?: () => void;
   serialRef?: RefObject<HTMLDivElement | null>;
   doc?: ProjectDoc | null;
   catalog?: Part[];
@@ -90,6 +98,14 @@ export function TelemetryPanel({
   const caps = useMemo(() => getSimCapabilities(state.manifest, doc, catalog), [state.manifest, doc, catalog]);
   const [tab, setTab] = useState<TeleTab>('power');
   const [serialFilter, setSerialFilter] = useState('');
+  const [hilCmd, setHilCmd] = useState('');
+  const hilLogRef = useRef<HTMLDivElement | null>(null);
+  const webSerialAvailable = typeof navigator !== 'undefined' && !!(navigator as any).serial;
+
+  useEffect(() => {
+    if (tab !== 'serial' || !hilLogRef.current) return;
+    hilLogRef.current.scrollTop = hilLogRef.current.scrollHeight;
+  }, [hilLines.length, tab, hilConnected]);
 
   const tel = engine.telemetry;
   const tail = useMemo(() => tel.slice(-240), [tel.length, engine.tick]);
@@ -412,31 +428,117 @@ export function TelemetryPanel({
       )}
 
       {effectiveTab === 'serial' && (
-        <section className="tele-card serial-card sim-serial-full">
-          <div className="tele-card-head">
-            <span className="tele-card-title">Serial Monitor · MCU UART</span>
-            <input
-              type="text"
-              className="sim-serial-filter mono"
-              placeholder="Filter output…"
-              value={serialFilter}
-              onChange={(e) => setSerialFilter(e.target.value)}
-              aria-label="Filter serial output"
-            />
-          </div>
-          <div className="serial-well sim-serial-tall" ref={serialRef}>
-            {serialLines.length === 0 && (
+        <div className="sim-serial-stack">
+          <section className="tele-card serial-card sim-serial-full" data-testid="hil-serial-console">
+            <div className="tele-card-head">
+              <span className="tele-card-title">
+                HIL · USB Serial (real board)
+                {hilConnected ? (
+                  <span className="sim-chip is-ok" style={{ marginLeft: 8 }}>
+                    {hilPortInfo?.vendorId !== undefined
+                      ? `VID 0x${hilPortInfo.vendorId.toString(16).padStart(4, '0')} PID 0x${(hilPortInfo.productId ?? 0).toString(16).padStart(4, '0')}`
+                      : 'connected'}
+                  </span>
+                ) : (
+                  <span className="sim-chip" style={{ marginLeft: 8 }}>
+                    {webSerialAvailable ? 'disconnected' : 'WebSerial unavailable'}
+                  </span>
+                )}
+              </span>
+              <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {hilLines.length > 0 && onHilClear && (
+                  <button type="button" className="mini-btn" onClick={onHilClear} title="Clear HIL serial log">
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`mini-btn ${hilConnected ? 'is-on' : ''}`}
+                  onClick={onHilConnect}
+                  title={
+                    webSerialAvailable
+                      ? 'Connect/disconnect a real board over USB WebSerial (115200 baud)'
+                      : 'WebSerial requires Chrome/Edge on desktop'
+                  }
+                >
+                  <Icon name="plug" size={12} /> {hilConnected ? 'Disconnect' : 'Connect board'}
+                </button>
+              </span>
+            </div>
+            {!webSerialAvailable && (
               <div className="serial-line dim">
-                [sandbox] waiting for serial output from {frame?.controller.firmwareLoaded ? 'firmware' : 'the controller'}…
+                This browser does not expose WebSerial. Open Breadbox in Chrome or Edge on a desktop to debug a physical board over USB.
               </div>
             )}
-            {serialLines.map((l, i) => (
-              <div key={`${i}-${l.t}`} className={`serial-line ${l.tone ? `is-${l.tone}` : ''}`}>
-                <span className="serial-time">[{l.t.toFixed(2)}s]</span> {l.text}
-              </div>
-            ))}
-          </div>
-        </section>
+            <div className="serial-well sim-serial-tall" ref={hilLogRef} data-testid="hil-serial-log">
+              {hilLines.length === 0 && (
+                <div className="serial-line dim">
+                  {hilConnected
+                    ? '[hil] connected — waiting for serial output from the board…'
+                    : '[hil] click “Connect board” to pick the USB serial port (115200 baud).'}
+                </div>
+              )}
+              {hilLines.map((l, i) => (
+                <div key={`${i}-${l.t}`} className={`serial-line ${l.dir === 'tx' ? 'is-warn' : l.dir === 'sys' ? 'is-info' : ''}`}>
+                  <span className="serial-time">{l.dir === 'tx' ? '→' : l.dir === 'sys' ? '·' : '←'}</span> {l.text}
+                  {l.count && l.count > 1 ? <span className="serial-time"> ×{l.count}</span> : null}
+                </div>
+              ))}
+            </div>
+            <form
+              className="hil-send-row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const text = hilCmd.trim();
+                if (!text || !onHilSend) return;
+                onHilSend(text);
+                setHilCmd('');
+              }}
+              style={{ display: 'flex', gap: 6, marginTop: 8 }}
+            >
+              <input
+                type="text"
+                className="sim-serial-filter mono"
+                style={{ flex: 1 }}
+                placeholder={hilConnected ? 'Send command to board (e.g. PING)…' : 'Connect a board to send commands…'}
+                value={hilCmd}
+                disabled={!hilConnected}
+                onChange={(e) => setHilCmd(e.target.value)}
+                aria-label="HIL serial command"
+                data-testid="hil-serial-input"
+              />
+              <button type="submit" className="mini-btn" disabled={!hilConnected || !hilCmd.trim() || !onHilSend}>
+                Send
+              </button>
+            </form>
+          </section>
+
+          <section className="tele-card serial-card sim-serial-full">
+            <div className="tele-card-head">
+              <span className="tele-card-title">Serial Monitor · MCU UART (simulated)</span>
+              <input
+                type="text"
+                className="sim-serial-filter mono"
+                placeholder="Filter output…"
+                value={serialFilter}
+                onChange={(e) => setSerialFilter(e.target.value)}
+                aria-label="Filter serial output"
+              />
+            </div>
+            <div className="serial-well sim-serial-tall" ref={serialRef}>
+              {serialLines.length === 0 && (
+                <div className="serial-line dim">
+                  [sandbox] waiting for serial output from {frame?.controller.firmwareLoaded ? 'firmware' : 'the controller'}…
+                </div>
+              )}
+              {serialLines.map((l, i) => (
+                <div key={`${i}-${l.t}`} className={`serial-line ${l.tone ? `is-${l.tone}` : ''}`}>
+                  <span className="serial-time">[{l.t.toFixed(2)}s]</span> {l.text}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
       )}
 
       {effectiveTab === 'instruments' && (

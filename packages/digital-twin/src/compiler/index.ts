@@ -2,7 +2,7 @@ import type { PartLookup, ProjectDoc } from '@breadbox/schema';
 import { buildElectrical } from './electrical.js';
 import { buildMechanical } from './mechanical.js';
 import { buildSensors } from './sensors.js';
-import { defaultArena } from './arena.js';
+import { defaultArena, normalizeEnvironment } from './arena.js';
 import { buildMjcf } from './mjcf.js';
 import { manifestToUrdf } from './urdf.js';
 import { digitalTwinManifestSchema, type ArenaSpec, type DigitalTwinManifest, type RigType } from './schema.js';
@@ -23,7 +23,8 @@ export interface CompileOptions {
 const FIRMWARE_LOOP_BOARDS = new Set(['arduino-uno-r3', 'arduino-nano-v3']);
 
 export function compileDigitalTwin(doc: ProjectDoc, catalog: PartLookup, opts: CompileOptions = {}): DigitalTwinManifest {
-  const arena = opts.arena ?? defaultArena();
+  const rawArena = opts.arena ?? defaultArena();
+  const arena: ArenaSpec = { ...rawArena, environment: normalizeEnvironment(rawArena.environment) };
   const electrical = buildElectrical(doc, catalog, { initialSoc: opts.initialSoc });
   const mechanical = buildMechanical(doc, catalog, electrical);
   const sensorBuild = buildSensors(doc, catalog, mechanical, electrical.netlist);
@@ -109,10 +110,11 @@ export function compileDigitalTwin(doc: ProjectDoc, catalog: PartLookup, opts: C
  */
 export function recompileArena(manifest: DigitalTwinManifest, arena: ArenaSpec): DigitalTwinManifest {
   const modelName = `breadbox_${(manifest.meta.name || manifest.meta.projectId).replace(/[^a-z0-9]+/gi, '_').toLowerCase()}`;
+  const normalizedArena: ArenaSpec = { ...arena, environment: normalizeEnvironment(arena.environment) };
   return {
     ...manifest,
-    arena,
-    mjcf: buildMjcf(manifest.robot, arena, modelName),
+    arena: normalizedArena,
+    mjcf: buildMjcf(manifest.robot, normalizedArena, modelName),
   };
 }
 

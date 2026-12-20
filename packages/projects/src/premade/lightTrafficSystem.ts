@@ -168,6 +168,53 @@ export const LIGHT_TRAFFIC_SYSTEM_SPEC: TemplateSpec = {
   build: {
     rigType: 'traffic-light',
     environment: { ldr: 0.85 },
+    cad: [
+      {
+        kind: 'enclosure',
+        options: {
+          name: 'Traffic Light Head Housing',
+          wallMm: 2.4,
+          marginMm: 6,
+          clearanceMm: 0.3,
+          ventCount: 2,
+          filletMm: 4,
+        },
+      },
+      {
+        kind: 'custom',
+        options: {
+          name: 'Mast Base and Pole',
+          custom: {
+            name: 'Mast Base and Pole',
+            primitives: [
+              { name: 'mast-base', type: 'box', size: [120, 120, 12], position: [0, 0, 6] },
+              { name: 'mast-collar', type: 'cylinder', size: [18, 16], position: [0, 0, 19], segments: 24 },
+              { name: 'mast-pole', type: 'cylinder', size: [9, 142], position: [0, 0, 96], segments: 24 },
+            ],
+          },
+        },
+      },
+      {
+        kind: 'plate',
+        options: {
+          name: 'LED and LDR Driver Board',
+          thicknessMm: 3,
+          marginMm: 6,
+          filletMm: 4,
+          slotCount: 2,
+          holeDiameterMm: 3.2,
+        },
+      },
+      {
+        kind: 'standoffs',
+        options: {
+          name: 'Uno Mounting Standoffs',
+          targetComponentId: 'uno',
+          pillarHeightMm: 8,
+          holeDiameterMm: 3.2,
+        },
+      },
+    ],
     quickTestHint: 'Toggle Day/Dusk/Night or drag the Light slider to switch between normal traffic cycle and night caution blink.',
   },
 };

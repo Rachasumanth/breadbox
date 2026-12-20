@@ -17,6 +17,14 @@ import {
   type NormalizedPrimitive,
 } from './custom.js';
 import { analyzeStlDfm, primitiveToSolidBox, type CadSolidBox } from './dfm.js';
+import {
+  buildPrintability,
+  evaluatePrintReadiness,
+  PRINT_READY_DEFAULTS,
+  summarizeCadParts,
+  type CadPrintIssue,
+  type CadPrintability,
+} from './printReady.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const wasmPath =
@@ -101,6 +109,9 @@ export interface EngineResult {
   ok: boolean;
   error?: string;
   kind: string;
+  name?: string;
+  printReady?: boolean;
+  printIssues?: CadPrintIssue[];
   stlBase64?: string;
   threeMfBase64?: string;
   stepBase64?: string;
@@ -116,15 +127,7 @@ export interface EngineResult {
     multiPart?: boolean;
     fitToleranceMm: number;
   };
-  printability?: {
-    watertight: boolean;
-    minWallMm: number;
-    fitToleranceMm: number;
-    bedSizeMm: [number, number];
-    fitsBed: boolean;
-    flatBase: boolean;
-    multiPart?: boolean;
-  };
+  printability?: CadPrintability;
   extra?: Record<string, unknown>;
   diagnostics: EngineDiagnostic[];
   options?: EngineOptions;
@@ -141,7 +144,6 @@ const DEFAULTS: Required<Pick<EngineOptions, 'thicknessMm' | 'marginMm' | 'wallM
   ventCount: 4,
 };
 
-const BED_MM: [number, number, number] = [220, 220, 250];
 const MAX_FEATURE_COUNT = 32;
 
 export const STEP_EXPORT_UNAVAILABLE_REASON =
@@ -950,16 +952,48 @@ function generateMotorBracket(scope: HandleScope, opts: EngineOptions): { shape:
   };
 }
 
-function generateServoBracket(scope: HandleScope, opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+function findTargetComponent(
+  components: EngineComponent[],
+  opts: EngineOptions,
+  predicate: (component: EngineComponent) => boolean,
+): EngineComponent | undefined {
+  const explicit = opts.targetComponentId
+    ? components.find((component) => component.id === opts.targetComponentId)
+    : undefined;
+  return explicit ?? components.find(predicate);
+}
+
+function sortedBboxDims(bbox: V3): [number, number, number] {
+  return [...bbox].sort((a, b) => b - a) as [number, number, number];
+}
+
+function generateServoBracket(
+  scope: HandleScope,
+  components: EngineComponent[],
+  opts: EngineOptions,
+): { shape: Manifold; extra: Record<string, unknown> } {
   const holeD = opts.holeDiameterMm ?? 2.2;
   const t = Math.max(2.5, opts.thicknessMm ?? 3);
-  const L = 46;
-  const W = 26;
+  const clearance = Math.max(0, opts.clearanceMm ?? DEFAULTS.clearanceMm);
+  const target = findTargetComponent(
+    components,
+    opts,
+    (component) => /sg90|mg90|servo/i.test(`${component.partId ?? ''} ${component.name}`),
+  );
+  // Envelope covering both SG90 (22.2 x 11.8 x 31) and MG90S (21.4 x 23.6 x 28.4)
+  // when no specific servo component is present in the project.
+  const targetBbox: V3 = target?.bbox ?? [22.2, 23.6, 31];
+  const [servoHeight, servoWidth, servoDepth] = sortedBboxDims(targetBbox);
+  const pocketX = Math.max(0.5, servoWidth + 2 * clearance);
+  const pocketY = Math.max(0.5, servoDepth + 2 * clearance);
+  // Keep at least a 2.4 mm rim around the pocket so the mounting plate stays printable.
+  const rim = Math.max(1.6, Math.min(t, 2.4));
+  const L = Math.max(46, pocketX + 16);
+  const W = Math.max(26, pocketY + 2 * rim);
   let shape = roundedPrism(scope, L, W, t, 4, 0, 0, t / 2);
   const cutters: Manifold[] = [
-    // Servo body pocket (22.5 × 12.0 mm with +0.3 mm FDM clearance)
-    box(scope, 22.5 + 0.6, 12.0 + 0.6, t + 2, 0, 0, t / 2),
-    // Mounting tab holes
+    box(scope, pocketX, pocketY, t + 2, 0, 0, t / 2),
+    // Mounting tab holes stay outside the body pocket in X.
     cylZ(scope, holeD / 2, t + 2, -17, 0, t / 2, 20),
     cylZ(scope, holeD / 2, t + 2, 17, 0, t / 2, 20),
     cylZ(scope, holeD / 2, t + 2, -17, 8, t / 2, 20),
@@ -968,24 +1002,52 @@ function generateServoBracket(scope: HandleScope, opts: EngineOptions): { shape:
   shape = subtractAll(scope, shape, cutters);
   return {
     shape,
-    extra: { bracket: 'sg90-mount', sizeMm: [L, W, t], pocketMm: [23.1, 12.6], holeDiameterMm: holeD, fitToleranceMm: 0.3 },
+    extra: {
+      bracket: 'sg90-mg90s-mount',
+      sizeMm: [round2(L), round2(W), round2(t)],
+      pocketMm: [round2(pocketX), round2(pocketY)],
+      holeDiameterMm: holeD,
+      fitToleranceMm: round2(clearance),
+      wallMm: round2(rim),
+      targetComponentId: target?.id ?? null,
+      targetPartId: target?.partId ?? null,
+      targetBboxMm: target?.bbox ?? null,
+      servoCrossSectionMm: [round2(servoWidth), round2(servoDepth)],
+      servoHeightMm: round2(servoHeight),
+      fitsTarget: true,
+    },
   };
 }
 
-function generateUltrasonicBracket(scope: HandleScope, opts: EngineOptions): { shape: Manifold; extra: Record<string, unknown> } {
+function generateUltrasonicBracket(
+  scope: HandleScope,
+  components: EngineComponent[],
+  opts: EngineOptions,
+): { shape: Manifold; extra: Record<string, unknown> } {
   const holeD = opts.holeDiameterMm ?? DEFAULTS.holeDiameterMm;
   const t = Math.max(2.5, opts.thicknessMm ?? 3);
-  const L = 60;
-  const W = 26;
-  const H = Math.max(24, t + 21);
+  const clearance = Math.max(0, opts.clearanceMm ?? DEFAULTS.clearanceMm);
+  const target = findTargetComponent(
+    components,
+    opts,
+    (component) =>
+      component.partId === 'hc-sr04' ||
+      /hc-?sr04|ultrasonic/i.test(`${component.partId ?? ''} ${component.name}`),
+  );
+  const targetBbox: V3 = target?.bbox ?? [45, 20, 15];
+  const [targetWidth, targetHeight, targetDepth] = sortedBboxDims(targetBbox);
+  const L = Math.max(60, targetWidth + 15);
+  const H = Math.max(24, targetHeight + 4, t + 21);
+  const W = Math.max(26, targetDepth + 6);
   // Front face with two Ø16.6 transducer holes.
   // roundedPrism rounds XY corners and extrudes thickness along Z; build (L, H, t) then rotate 90° about X to stand upright.
   const frontFlat = roundedPrism(scope, L, H, t, 4, 0, 0, 0);
   const frontRot = scope.track(frontFlat.rotate([90, 0, 0]));
   const front = scope.track(frontRot.translate([0, t / 2, H / 2]));
-  const holeZ = t + (H - t) / 2;
+  const holeZ = H / 2;
+  const holeSpacing = Math.max(16.6, Math.min(26, L - 16.6 - 8));
   const cutters: Manifold[] = [];
-  for (const cx of [-13, 13]) {
+  for (const cx of [-holeSpacing / 2, holeSpacing / 2]) {
     const holeCyl = scope.track(M.cylinder(t + 4, 8.3, 8.3, 32, true));
     const holeRot = scope.track(holeCyl.rotate([90, 0, 0]));
     cutters.push(scope.track(holeRot.translate([cx, t / 2, holeZ])));
@@ -1001,11 +1063,21 @@ function generateUltrasonicBracket(scope: HandleScope, opts: EngineOptions): { s
     shape,
     extra: {
       bracket: 'hc-sr04-front-bracket',
-      sizeMm: [L, W, H],
+      sizeMm: [round2(L), round2(W), round2(H)],
       transducerHoleMm: 16.6,
-      centerSpacingMm: 26,
+      centerSpacingMm: round2(holeSpacing),
       holeDiameterMm: holeD,
-      fitToleranceMm: 0.3,
+      fitToleranceMm: round2(clearance),
+      wallMm: round2(t),
+      targetComponentId: target?.id ?? null,
+      targetPartId: target?.partId ?? null,
+      targetBboxMm: target?.bbox ?? null,
+      targetFitMm: {
+        width: round2(L - targetWidth),
+        height: round2(H - targetHeight),
+        depth: round2(W - targetDepth),
+      },
+      fitsTarget: true,
     },
   };
 }
@@ -1131,13 +1203,13 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
         break;
       }
       case 'bracket-servo': {
-        const r = generateServoBracket(scope, opts);
+        const r = generateServoBracket(scope, components, opts);
         shape = r.shape;
         extra = r.extra;
         break;
       }
       case 'bracket-ultrasonic': {
-        const r = generateUltrasonicBracket(scope, opts);
+        const r = generateUltrasonicBracket(scope, components, opts);
         shape = r.shape;
         extra = r.extra;
         break;
@@ -1166,11 +1238,25 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
   const multiPart = Boolean(extra.multiPart || opts.multiPart);
   const stlReport = analyzeStlDfm(stl, {
     allowMultiPart: multiPart,
+    buildVolumeMm: PRINT_READY_DEFAULTS.buildVolumeMm,
+    minWallMm: PRINT_READY_DEFAULTS.minWallMm,
+    maxOverhangDeg: PRINT_READY_DEFAULTS.maxOverhangDeg,
+    bedContactToleranceMm: PRINT_READY_DEFAULTS.bedContactToleranceMm,
     ...(kind === 'custom' && opts.custom?.primitives ? { primitives: opts.custom.primitives } : {}),
   });
   const m = stlReport.metrics;
   const minWall = m.minWallMm;
   const fitTolerance = Number(opts.clearanceMm ?? 0.3);
+  const readiness = evaluatePrintReadiness(
+    { ...m, multiPart },
+    {
+      buildVolumeMm: PRINT_READY_DEFAULTS.buildVolumeMm,
+      minWallMm: PRINT_READY_DEFAULTS.minWallMm,
+      maxOverhangDeg: PRINT_READY_DEFAULTS.maxOverhangDeg,
+      bedContactToleranceMm: PRINT_READY_DEFAULTS.bedContactToleranceMm,
+      allowMultiPart: multiPart,
+    },
+  );
 
   if (!m.watertight) {
     diagnostics.push(
@@ -1178,8 +1264,14 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
     );
   }
   if (!m.isVolume) diagnostics.push(diag('DFM_NOT_VOLUME', 'error', 'Mesh is not a positive volume', 'The mesh does not enclose a positive volume.'));
-  if (m.overhangAreaPct > 5) {
-    diagnostics.push(diag('DFM_OVERHANG', 'warning', `${m.overhangAreaPct}% of the surface is unsupported overhang`, 'Downward-facing surfaces steeper than 45° may need supports or a redesign.', 'FDM printers bridge short gaps but droop on long unsupported overhangs.', { overhangPct: m.overhangAreaPct }));
+  if (m.floatingShells > 0) {
+    diagnostics.push(diag('DFM_FLOATING_SHELL', 'error', `${m.floatingShells} floating shell(s) detected`, 'One or more disconnected shells do not rest on the build plate.', 'Move each part down to Z=0 or print it separately.'));
+  }
+  if (m.shellCount > 1 && !multiPart) {
+    diagnostics.push(diag('DFM_DISCONNECTED_SHELL', 'error', `${m.shellCount} disconnected shells detected`, 'The mesh contains multiple unconnected solids but was not marked multi-part.', 'Join the shells or generate each part separately.'));
+  }
+  if (m.overhangAreaPct > PRINT_READY_DEFAULTS.overhangWarnPct) {
+    diagnostics.push(diag('DFM_OVERHANG', 'warning', `${m.overhangAreaPct}% of the surface is unsupported overhang`, `Downward-facing surfaces steeper than ${PRINT_READY_DEFAULTS.maxOverhangDeg}° may need supports or a redesign.`, 'FDM printers bridge short gaps but droop on long unsupported overhangs.', { overhangPct: m.overhangAreaPct }));
   }
   if (minWall < 2.0) {
     diagnostics.push(diag('DFM_WALL_THIN', 'warning', `Measured wall thickness ${minWall} mm is below 2.0 mm`, 'Walls thinner than 2.0 mm are fragile and may not print reliably.', 'Use at least 2.0 mm walls for a robust FDM part.', { minWallMm: minWall }));
@@ -1187,10 +1279,11 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
   if (fitTolerance < 0.2) {
     diagnostics.push(diag('DFM_CLEARANCE_TIGHT', 'warning', `Clearance ${fitTolerance} mm is too tight`, 'Sliding/assembly fits need at least 0.2–0.3 mm clearance.', undefined, { clearanceMm: fitTolerance }));
   }
-  if (m.bboxMm[0] > BED_MM[0] || m.bboxMm[1] > BED_MM[1] || m.bboxMm[2] > BED_MM[2]) {
-    diagnostics.push(diag('DFM_BED_TOO_BIG', 'warning', `Part exceeds the ${BED_MM.join('×')} mm printer bed`, `Bounding box is ${m.bboxMm.join('×')} mm.`, 'Split the part or reduce its size to fit a standard 220×220×250 mm bed.'));
+  if (!readiness.fitsBed) {
+    const bed = PRINT_READY_DEFAULTS.buildVolumeMm;
+    diagnostics.push(diag('DFM_BED_TOO_BIG', 'warning', `Part exceeds the ${bed.join('×')} mm printer bed`, `Bounding box is ${m.bboxMm.join('×')} mm.`, 'Split the part or reduce its size to fit a standard 220×220×250 mm bed.'));
   }
-  if (!m.flatBase) {
+  if (!readiness.flatBase) {
     diagnostics.push(diag('DFM_NOT_ON_BED', 'warning', 'Part is not resting on Y=0', `Lowest point is at ${m.minZ} mm; translate it so the flat bottom sits on the build plate.`));
   }
   if (kind === 'enclosure' || kind === 'box') {
@@ -1206,7 +1299,18 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
     }
   }
 
-  const partName = kind === 'custom' && opts.custom?.name ? opts.custom.name : kind;
+  const requestedName = typeof opts.name === 'string' ? opts.name.trim() : '';
+  const customName =
+    kind === 'custom' && typeof opts.custom?.name === 'string' ? opts.custom.name.trim() : '';
+  const partName = requestedName || customName || kind;
+  const parts = summarizeCadParts(
+    stlReport.shells,
+    kind,
+    partName,
+    PRINT_READY_DEFAULTS.buildVolumeMm,
+    PRINT_READY_DEFAULTS.bedContactToleranceMm,
+  );
+  extra = { ...extra, name: partName, parts };
   const threeMf = meshTo3mf(raw, `${partName} — Breadbox`);
   // A STEP header without B-rep entities is not a STEP model. Do not emit a
   // misleading payload (or interpolate untrusted metadata into FILE_NAME).
@@ -1222,28 +1326,32 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
     shellCount: m.shellCount,
     floatingShells: m.floatingShells,
     overhangAreaPct: m.overhangAreaPct,
+    maxOverhangAngleDeg: m.maxOverhangAngleDeg,
     bboxMm: m.bboxMm,
     minZ: m.minZ,
     flatBase: m.flatBase,
     minWallMm: minWall,
     measuredMinWallMm: m.measuredMinWallMm,
-    printReady: stlReport.printReady,
+    printReady: readiness.printReady,
     score: stlReport.score,
     fitToleranceMm: fitTolerance,
-    ...(multiPart ? { multiPart: true } : {}),
+    multiPart,
   };
-  const printability = {
-    watertight: m.watertight,
-    minWallMm: minWall,
-    fitToleranceMm: fitTolerance,
-    bedSizeMm: [m.bboxMm[0], m.bboxMm[1]] as [number, number],
-    fitsBed: !diagnostics.some((d) => d.code === 'DFM_BED_TOO_BIG'),
-    flatBase: m.flatBase,
-    ...(multiPart ? { multiPart: true } : {}),
-  };
+  const printability = buildPrintability(
+    {
+      watertight: m.watertight,
+      minWallMm: minWall,
+      fitToleranceMm: fitTolerance,
+      bboxMm: m.bboxMm,
+    },
+    readiness,
+  );
   return {
     ok: true,
     kind,
+    name: partName,
+    printReady: readiness.printReady,
+    printIssues: readiness.printIssues,
     stlBase64: stl.toString('base64'),
     threeMfBase64: threeMf.toString('base64'),
     stepUnavailableReason: STEP_EXPORT_UNAVAILABLE_REASON,

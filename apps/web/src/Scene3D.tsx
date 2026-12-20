@@ -1757,12 +1757,27 @@ export function Scene3D({
         }
         h.rigGroup.clear();
         const partIdByComponent: Record<string, string> = {};
+        const partBboxByComponent: Record<string, [number, number, number]> = {};
+        const partColorByComponent: Record<string, string> = {};
+        const partShapeByComponent: Record<string, 'box' | 'cylinder'> = {};
+        const partById = new Map(catalog.map((p) => [p.id, p]));
         for (const [cid, comp] of Object.entries(doc.components ?? {})) {
           partIdByComponent[cid] = comp.partId;
+          const part = partById.get(comp.partId);
+          if (!part) continue;
+          const bbox = part.mechanical.bbox;
+          if (Array.isArray(bbox) && bbox.length === 3 && bbox.every((n) => Number.isFinite(n) && n > 0)) {
+            partBboxByComponent[cid] = [bbox[0], bbox[1], bbox[2]];
+          }
+          if (part.shape?.color) partColorByComponent[cid] = part.shape.color;
+          if (part.shape?.kind) partShapeByComponent[cid] = part.shape.kind;
         }
         const rig = createProceduralRig(rigType, {
           componentIds: Object.keys(doc.components ?? {}),
           partIdByComponent,
+          partBboxByComponent,
+          partColorByComponent,
+          partShapeByComponent,
         });
         rig.root.position.set(0, rig.restHeightM, 0);
         rig.root.traverse((obj) => {

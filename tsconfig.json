@@ -56,6 +56,12 @@
       ],
       "@breadbox/agent-runtime": [
         "./backend/agent-runtime/src/index.ts"
+      ],
+      "@breadbox/physics/environment": [
+        "./packages/physics/src/environment.ts"
+      ],
+      "@breadbox/physics/sun": [
+        "./packages/physics/src/sun.ts"
       ]
     }
   },

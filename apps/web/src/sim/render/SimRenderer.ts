@@ -91,7 +91,19 @@ export class SimRenderer {
   private windSeeds: Float32Array;
   private rainParticles: THREE.LineSegments;
   private rainSeeds: Float32Array;
+  private sunDisc: THREE.Mesh;
   private fxTime = 0;
+  // Preallocated environment colours/vectors (no per-frame allocations).
+  private envSkyColor = new THREE.Color(0xf1f1ee);
+  private envSkyNight = new THREE.Color(0x0f172a);
+  private envSkyDusk = new THREE.Color(0xff9e6b);
+  private envSkyDay = new THREE.Color(0xbfe3ff);
+  private envSkyOvercast = new THREE.Color(0x8f9aa8);
+  private envSunWarm = new THREE.Color(0xffc07a);
+  private envSunWhite = new THREE.Color(0xfff6e5);
+  private envMoonCool = new THREE.Color(0x8aa4d6);
+  private envSunDir = new THREE.Vector3(0.55, 0.65, 0.52).normalize();
+  private envSunTarget = new THREE.Vector3(0, 0.15, 0);
 
   // interactions
   private drag: {
@@ -229,6 +241,22 @@ export class SimRenderer {
     this.rainParticles.visible = false;
     this.rainParticles.frustumCulled = false;
     this.scene.add(this.rainParticles);
+
+    // Visible virtual sun disc (positioned from env.sun altitude/azimuth).
+    this.sunDisc = new THREE.Mesh(
+      new THREE.SphereGeometry(0.11, 20, 16),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff1c1,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.sunDisc.visible = false;
+    this.sunDisc.frustumCulled = false;
+    this.sunDisc.renderOrder = 1;
+    this.scene.add(this.sunDisc);
   }
 
   async init(): Promise<void> {
@@ -597,33 +625,89 @@ export class SimRenderer {
     this.renderer.render(this.scene, this.camera);
   }
 
+  private applySkyColor(color: THREE.Color): void {
+    if (this.scene.background instanceof THREE.Color) this.scene.background.copy(color);
+    else this.scene.background = color.clone();
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(color);
+  }
+
   private updateEnvironmentEffects(dt: number, frame: SimFrame | null): void {
     this.fxTime += dt;
     const env = this.arena.environment;
-    // 1. Light (0 = night, 0.45 = dusk, 0.85+ = daylight)
-    const light = env?.light ?? 0.85;
+    const light = Math.max(0, Math.min(1, env?.light ?? 0.85));
+    const sun = env?.sun;
+    const altDeg = sun?.altitudeDeg;
+    const azDeg = sun?.azimuthDeg ?? 135;
+    const altRad = ((altDeg ?? (light > 0.5 ? 50 : 8)) * Math.PI) / 180;
+    const azRad = (azDeg * Math.PI) / 180;
+    const cosAlt = Math.cos(altRad);
+    const dirX = Math.sin(azRad) * Math.max(0.12, cosAlt);
+    const dirZ = Math.cos(azRad) * Math.max(0.12, cosAlt);
+    const dirY = altDeg !== undefined && altDeg > 0 ? Math.max(0.08, Math.sin(altRad)) : 0.55;
+    this.envSunDir.set(dirX, dirY, dirZ).normalize();
+
+    // 1. Sun direction/intensity + sky tint from solar altitude/azimuth.
     if (this.sunLight && this.hemiLight && this.rimLight) {
-      this.sunLight.intensity = 0.08 + light * 2.6;
-      this.hemiLight.intensity = 0.12 + light * 1.1;
-      this.rimLight.intensity = 0.08 + light * 0.5;
-      // Warm dusk tint around light=0.3..0.55, cool moonlight below 0.25
-      if (light < 0.25) {
-        this.sunLight.color.setHex(0x7c93c3);
-        const sky = new THREE.Color(0x0f172a).lerp(new THREE.Color(0x273549), light / 0.25);
-        this.scene.background = sky;
-        if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(sky);
+      const rootX = frame ? frame.pose.rootPos[0] : 0;
+      const rootZ = frame ? -frame.pose.rootPos[1] : 0;
+      this.envSunTarget.set(rootX, 0.12, rootZ);
+      this.sunLight.position.set(
+        rootX + this.envSunDir.x * 4.5,
+        0.12 + this.envSunDir.y * 4.5,
+        rootZ + this.envSunDir.z * 4.5,
+      );
+      this.sunLight.target.position.copy(this.envSunTarget);
+      this.sunLight.target.updateMatrixWorld();
+
+      const sunHeight = altDeg !== undefined ? Math.max(0, Math.sin(altRad)) : Math.max(0, (light - 0.1) / 0.9);
+      const sunFactor = Math.min(1, 0.25 + sunHeight * 0.95);
+      this.sunLight.intensity = 0.05 + light * 2.5 * sunFactor;
+      this.hemiLight.intensity = 0.10 + light * 1.15;
+      this.rimLight.intensity = 0.05 + light * 0.45;
+
+      if (altDeg !== undefined) {
+        if (altDeg < 0) this.sunLight.color.copy(this.envMoonCool);
+        else if (altDeg < 15) this.sunLight.color.copy(this.envSunWarm).lerp(this.envSunWhite, altDeg / 15);
+        else this.sunLight.color.copy(this.envSunWhite);
+      } else if (light < 0.25) {
+        this.sunLight.color.copy(this.envMoonCool);
       } else if (light < 0.6) {
-        const t = (light - 0.25) / 0.35;
-        this.sunLight.color.setHex(0xffc999).lerp(new THREE.Color(0xffffff), t);
-        const sky = new THREE.Color(0x273549).lerp(new THREE.Color(0xdfe2dd), t);
-        this.scene.background = sky;
-        if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(sky);
+        this.sunLight.color.copy(this.envSunWarm).lerp(this.envSunWhite, (light - 0.25) / 0.35);
       } else {
-        this.sunLight.color.setHex(0xffffff);
-        const t = (light - 0.6) / 0.4;
-        const sky = new THREE.Color(0xdfe2dd).lerp(new THREE.Color(0xf6f6f2), t);
-        this.scene.background = sky;
-        if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.copy(sky);
+        this.sunLight.color.copy(this.envSunWhite);
+      }
+
+      if (altDeg !== undefined) {
+        if (altDeg < -6) this.envSkyColor.copy(this.envSkyNight);
+        else if (altDeg < 2) this.envSkyColor.copy(this.envSkyNight).lerp(this.envSkyDusk, (altDeg + 6) / 8);
+        else if (altDeg < 18) this.envSkyColor.copy(this.envSkyDusk).lerp(this.envSkyDay, (altDeg - 2) / 16);
+        else this.envSkyColor.copy(this.envSkyDay);
+      } else if (light < 0.25) {
+        this.envSkyColor.copy(this.envSkyNight);
+      } else if (light < 0.6) {
+        this.envSkyColor.copy(this.envSkyDusk).lerp(this.envSkyDay, (light - 0.25) / 0.35);
+      } else {
+        this.envSkyColor.copy(this.envSkyDay);
+      }
+      const cloud = env?.solar?.cloudTransmission ?? 1;
+      if (cloud < 0.95) this.envSkyColor.lerp(this.envSkyOvercast, (1 - cloud) * 0.6);
+      this.applySkyColor(this.envSkyColor);
+      this.hemiLight.color.copy(this.envSkyColor).lerp(this.envSunWhite, 0.25);
+      this.hemiLight.groundColor.setHex(0x4a4f57).lerp(this.envSkyColor, 0.25 * light);
+
+      // Visible sun disc follows the same direction (hidden below the horizon).
+      const showSun = altDeg !== undefined ? altDeg > -3 : light > 0.18;
+      this.sunDisc.visible = showSun;
+      if (showSun) {
+        this.sunDisc.position.set(
+          rootX + this.envSunDir.x * 5.5,
+          0.2 + this.envSunDir.y * 5.5,
+          rootZ + this.envSunDir.z * 5.5,
+        );
+        const discMat = this.sunDisc.material as THREE.MeshBasicMaterial;
+        discMat.color.copy(this.sunLight.color);
+        discMat.opacity = Math.max(0.25, Math.min(0.95, 0.35 + light * 0.6));
+        this.sunDisc.scale.setScalar(0.75 + light * 0.5);
       }
     }
 
@@ -677,9 +761,12 @@ export class SimRenderer {
       const gust = 1 + wind.gustiness * (0.55 * Math.sin(this.fxTime * 2.1) + 0.35 * Math.sin(this.fxTime * 5.7 + 1.3));
       const wx = Math.cos(dirRad);
       const wz = -Math.sin(dirRad);
-      const root = frame ? toThree(frame.pose.rootPos) : new THREE.Vector3(0, 0.1, 0);
-      this.windArrow.position.set(root.x, root.y + 0.24, root.z);
-      this.windArrow.setDirection(new THREE.Vector3(wx, 0, wz));
+      const rootX = frame ? frame.pose.rootPos[0] : 0;
+      const rootY = frame ? frame.pose.rootPos[2] : 0.1;
+      const rootZ = frame ? -frame.pose.rootPos[1] : 0;
+      this.windArrow.position.set(rootX, rootY + 0.24, rootZ);
+      this.tmpV.set(wx, 0, wz);
+      this.windArrow.setDirection(this.tmpV);
       this.windArrow.setLength(Math.min(0.85, 0.18 + wSpeed * gust * 0.04), 0.06, 0.036);
 
       const attr = this.windParticles.geometry.getAttribute('position') as THREE.BufferAttribute;

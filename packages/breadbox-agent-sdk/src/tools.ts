@@ -7,7 +7,17 @@ import { Worker } from 'node:worker_threads';
 import { z } from 'zod';
 import { TOOL_MAP } from '@breadbox/tool-registry';
 import { runFmeaMatrix, buildFmeaJsonSummary, formatFmeaMarkdown, type FaultId } from '@breadbox/verifiers';
-import { analyzeStlDfm, generateCad, type CadDfmReport as CadEngineDfmReport, type CadPrimitive } from '@breadbox/cad';
+import {
+  analyzeStlDfm,
+  generateCad,
+  MAX_CUSTOM_PRIMITIVE_DIMENSION_MM,
+  MAX_CUSTOM_PRIMITIVE_POSITION_MM,
+  MAX_CUSTOM_PRIMITIVE_ROTATION_DEG,
+  MAX_CUSTOM_PRIMITIVE_SEGMENTS,
+  MIN_CUSTOM_PRIMITIVE_DIMENSION_MM,
+  type CadDfmReport as CadEngineDfmReport,
+  type CadPrimitive,
+} from '@breadbox/cad';
 import { compileFirmware } from '@breadbox/sim';
 import type { AgentTool, ToolContext } from './types.js';
 import { computeComponentWorldBounds, eulerDegToQuaternion, extractCadSolids, runVerifiers } from './verifiers.js';
@@ -1397,8 +1407,24 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'generate_chassis',
     description: 'Generate a watertight 3D-printable baseplate/chassis fitted under the placed electronics (manifold-3d).',
-    parameters: { type: 'object', properties: { thicknessMm: { type: 'number' }, marginMm: { type: 'number' }, filletMm: { type: 'number' }, slotCount: { type: 'number' } }, additionalProperties: false },
-    schema: z.object({ thicknessMm: z.number().optional(), marginMm: z.number().optional(), filletMm: z.number().optional(), slotCount: z.number().optional() }),
+    parameters: {
+      type: 'object',
+      properties: {
+        thicknessMm: { type: 'number', minimum: 0.2, maximum: 1000 },
+        marginMm: { type: 'number', minimum: 0, maximum: 1000 },
+        filletMm: { type: 'number', minimum: 0, maximum: 1000 },
+        slotCount: { type: 'number', minimum: 0, maximum: 32 },
+        holeDiameterMm: { type: 'number', minimum: 0.2, maximum: 1000, description: 'Corner mounting hole diameter in mm (default 3.2).' },
+      },
+      additionalProperties: false,
+    },
+    schema: z.object({
+      thicknessMm: z.number().optional(),
+      marginMm: z.number().optional(),
+      filletMm: z.number().optional(),
+      slotCount: z.number().optional(),
+      holeDiameterMm: z.number().optional(),
+    }),
     kind: 'cad',
     mutates: true,
     handler: (ctx, args) => {
@@ -1417,8 +1443,24 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'generate_enclosure',
     description: 'Generate a watertight 3D-printable enclosure box + separate lid around the placed electronics with screw bosses, vents and USB cutout.',
-    parameters: { type: 'object', properties: { wallMm: { type: 'number' }, marginMm: { type: 'number' }, clearanceMm: { type: 'number' }, ventCount: { type: 'number' } }, additionalProperties: false },
-    schema: z.object({ wallMm: z.number().optional(), marginMm: z.number().optional(), clearanceMm: z.number().optional(), ventCount: z.number().optional() }),
+    parameters: {
+      type: 'object',
+      properties: {
+        wallMm: { type: 'number', minimum: 0.2, maximum: 1000 },
+        marginMm: { type: 'number', minimum: 0, maximum: 1000 },
+        clearanceMm: { type: 'number', minimum: 0, maximum: 1000 },
+        ventCount: { type: 'number', minimum: 0, maximum: 32 },
+        filletMm: { type: 'number', minimum: 0, maximum: 1000, description: 'Outer corner fillet radius in mm (default 5).' },
+      },
+      additionalProperties: false,
+    },
+    schema: z.object({
+      wallMm: z.number().optional(),
+      marginMm: z.number().optional(),
+      clearanceMm: z.number().optional(),
+      ventCount: z.number().optional(),
+      filletMm: z.number().optional(),
+    }),
     kind: 'cad',
     mutates: true,
     handler: (ctx, args) => {
@@ -1476,21 +1518,26 @@ export const AGENT_TOOLS: AgentTool[] = [
               type: { type: 'string', enum: ['box', 'cylinder', 'sphere', 'cone', 'torus'] },
               size: {
                 type: 'array',
-                items: { type: 'number', exclusiveMinimum: 0 },
+                items: { type: 'number', minimum: MIN_CUSTOM_PRIMITIVE_DIMENSION_MM, maximum: MAX_CUSTOM_PRIMITIVE_DIMENSION_MM },
                 minItems: 1,
                 maxItems: 3,
                 description: 'Positive dimensions in mm: box=[w,d,h], cylinder/cone=[r,h], sphere=[r], torus=[R,r].',
               },
-              position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
+              position: {
+                type: 'array',
+                items: { type: 'number', minimum: -MAX_CUSTOM_PRIMITIVE_POSITION_MM, maximum: MAX_CUSTOM_PRIMITIVE_POSITION_MM },
+                minItems: 3,
+                maxItems: 3,
+              },
               rotationDeg: {
                 type: 'array',
-                items: { type: 'number' },
+                items: { type: 'number', minimum: -MAX_CUSTOM_PRIMITIVE_ROTATION_DEG, maximum: MAX_CUSTOM_PRIMITIVE_ROTATION_DEG },
                 minItems: 3,
                 maxItems: 3,
                 description: 'Optional [rx,ry,rz] degrees, extrinsic global XYZ order (R = Rz * Ry * Rx, matching manifold-3d).',
               },
               operation: { type: 'string', enum: ['add', 'subtract', 'intersect'] },
-              segments: { type: 'number' },
+              segments: { type: 'number', minimum: 6, maximum: MAX_CUSTOM_PRIMITIVE_SEGMENTS },
             },
             required: ['type', 'size'],
             additionalProperties: false,
@@ -1510,11 +1557,11 @@ export const AGENT_TOOLS: AgentTool[] = [
             .object({
               name: z.string().min(1).optional(),
               type: z.enum(['box', 'cylinder', 'sphere', 'cone', 'torus']),
-              size: z.array(z.number().positive()).min(1).max(3),
-              position: z.array(z.number()).length(3).optional(),
-              rotationDeg: z.array(z.number()).length(3).optional(),
+              size: z.array(z.number().min(MIN_CUSTOM_PRIMITIVE_DIMENSION_MM).max(MAX_CUSTOM_PRIMITIVE_DIMENSION_MM)).min(1).max(3),
+              position: z.array(z.number().min(-MAX_CUSTOM_PRIMITIVE_POSITION_MM).max(MAX_CUSTOM_PRIMITIVE_POSITION_MM)).length(3).optional(),
+              rotationDeg: z.array(z.number().min(-MAX_CUSTOM_PRIMITIVE_ROTATION_DEG).max(MAX_CUSTOM_PRIMITIVE_ROTATION_DEG)).length(3).optional(),
               operation: z.enum(['add', 'subtract', 'intersect']).optional(),
-              segments: z.number().int().min(6).max(256).optional(),
+              segments: z.number().int().min(6).max(MAX_CUSTOM_PRIMITIVE_SEGMENTS).optional(),
             })
             .superRefine((p, ctx) => {
               const expected = p.type === 'box' ? 3 : p.type === 'sphere' ? 1 : 2;
@@ -1837,7 +1884,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'add_cad_cutout',
-    description: 'Record a printable cutout (USB port, vent grille, cable pass-through) for the CAD enclosure/chassis plan.',
+    description: 'Record a printable cutout (USB port, vent grille, cable pass-through) for the CAD enclosure/chassis plan. Regenerate generate_chassis / generate_enclosure afterwards so the cutout is applied to the CAD solid.',
     parameters: { type: 'object', properties: { name: { type: 'string' }, widthMm: { type: 'number' }, heightMm: { type: 'number' }, depthMm: { type: 'number' } }, required: ['name'], additionalProperties: false },
     schema: z.object({ name: z.string().min(1), widthMm: z.number().optional(), heightMm: z.number().optional(), depthMm: z.number().optional() }),
     kind: 'cad',
@@ -2095,29 +2142,29 @@ export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'set_sim_environment',
     description:
-      'Set simulated physical environment readings AND 3D arena effects: per-sensor overrides (0..1 for light/LDR, soil moisture, gas, water, flame, sound), global light (0=night..1=sun), wind (speedMps, dirDeg, gustiness), water (enabled, levelM, rain, flowX, flowY), temperatureC, and 3D robot spawnPose (x,y,z,yaw,pitch,roll). Stages a client action so the SIMULATE sandbox applies it live with visual + physics effects.',
+      'Set simulated physical environment readings AND 3D arena effects: per-sensor overrides (0..1 for light/LDR, soil moisture, gas, water, flame, sound), global light (0=night..1=sun), wind (speedMps, dirDeg, gustiness), water (enabled, levelM, rain, flowX, flowY), temperatureC, and 3D robot spawnPose (x,y,z,yawDeg,pitchDeg,rollDeg). Stages a client action so the SIMULATE sandbox applies it live with visual + physics effects; reset clears prior sensor overrides so Auto world coupling resumes.',
     parameters: {
       type: 'object',
       properties: {
-        values: { type: 'object', additionalProperties: { type: 'number' }, description: 'Map of componentId → normalized 0..1 sensor reading' },
-        light: { type: 'number', description: 'Ambient/solar light level 0 (night) .. 1 (bright sun)' },
-        temperatureC: { type: 'number', description: 'Ambient temperature in °C (-40..85)' },
+        values: { type: 'object', additionalProperties: { type: 'number', minimum: 0, maximum: 1 }, description: 'Map of componentId → normalized 0..1 sensor reading' },
+        light: { type: 'number', minimum: 0, maximum: 1, description: 'Ambient/solar light level 0 (night) .. 1 (bright sun)' },
+        temperatureC: { type: 'number', minimum: -40, maximum: 85, description: 'Ambient temperature in °C (-40..85)' },
         wind: {
           type: 'object',
           properties: {
-            speedMps: { type: 'number' },
-            dirDeg: { type: 'number' },
-            gustiness: { type: 'number' },
+            speedMps: { type: 'number', minimum: 0, maximum: 40 },
+            dirDeg: { type: 'number', minimum: -360, maximum: 360, description: 'Wind heading in degrees (0 = +X, 90 = +Y).' },
+            gustiness: { type: 'number', minimum: 0, maximum: 1 },
           },
         },
         water: {
           type: 'object',
           properties: {
             enabled: { type: 'boolean' },
-            levelM: { type: 'number' },
-            rain: { type: 'number' },
-            flowX: { type: 'number' },
-            flowY: { type: 'number' },
+            levelM: { type: 'number', minimum: 0, maximum: 5 },
+            rain: { type: 'number', minimum: 0, maximum: 1 },
+            flowX: { type: 'number', minimum: -5, maximum: 5 },
+            flowY: { type: 'number', minimum: -5, maximum: 5 },
           },
         },
         spawnPose: {
@@ -2126,7 +2173,7 @@ export const AGENT_TOOLS: AgentTool[] = [
           properties: {
             x: { type: 'number' },
             y: { type: 'number' },
-            z: { type: 'number' },
+            z: { type: 'number', minimum: 0, maximum: 10 },
             yawDeg: { type: 'number' },
             pitchDeg: { type: 'number' },
             rollDeg: { type: 'number' },
@@ -2140,7 +2187,7 @@ export const AGENT_TOOLS: AgentTool[] = [
       values: z.record(z.string(), z.number().min(0).max(1)).optional(),
       light: z.number().min(0).max(1).optional(),
       temperatureC: z.number().min(-40).max(85).optional(),
-      wind: z.object({ speedMps: z.number().min(0).max(40), dirDeg: z.number().optional(), gustiness: z.number().min(0).max(1).optional() }).optional(),
+      wind: z.object({ speedMps: z.number().min(0).max(40), dirDeg: z.number().min(-360).max(360).optional(), gustiness: z.number().min(0).max(1).optional() }).optional(),
       water: z
         .object({
           enabled: z.boolean().optional(),
@@ -2180,17 +2227,20 @@ export const AGENT_TOOLS: AgentTool[] = [
       const arena = structuredClone((ctx.shadow.simConfig?.arena as any) ?? (ctx.shadow.doc as any).build?.arena ?? {});
       const arenaEnv: Record<string, any> = { ...(arena.environment ?? {}) };
       let arenaChanged = false;
+      let envChanged = false;
       if (args.light !== undefined) {
         arenaEnv.light = args.light;
-        arenaChanged = true;
+        envChanged = true;
       }
       if (args.temperatureC !== undefined) {
         arenaEnv.temperatureC = args.temperatureC;
-        arenaChanged = true;
+        envChanged = true;
       }
       if (args.wind) {
-        arenaEnv.wind = { speedMps: args.wind.speedMps, dirDeg: args.wind.dirDeg ?? 0, gustiness: args.wind.gustiness ?? 0.2 };
-        arenaChanged = true;
+        // Keep heading inside the arena schema's [-360, 360] range while preserving direction.
+        const dirDeg = ((((args.wind.dirDeg ?? 0) + 180) % 360) + 360) % 360 - 180;
+        arenaEnv.wind = { speedMps: args.wind.speedMps, dirDeg, gustiness: args.wind.gustiness ?? 0.2 };
+        envChanged = true;
       }
       if (args.water) {
         arenaEnv.water = {
@@ -2200,19 +2250,24 @@ export const AGENT_TOOLS: AgentTool[] = [
           flowX: args.water.flowX ?? 0,
           flowY: args.water.flowY ?? 0,
         };
+        envChanged = true;
+      }
+      if (envChanged) {
+        arena.environment = arenaEnv;
         arenaChanged = true;
       }
-      if (arenaChanged) arena.environment = arenaEnv;
 
       let spawnAction: Record<string, number> | undefined;
       if (args.spawnPose) {
+        // Wrap angles into [-180, 180) so radians stay within the arena schema's [-π, π] pitch/roll bounds.
+        const wrapDeg = (deg: number | undefined) => (((((deg ?? 0) + 180) % 360) + 360) % 360) - 180;
         const sp = {
           x: args.spawnPose.x ?? arena.spawn?.x ?? 0,
           y: args.spawnPose.y ?? arena.spawn?.y ?? 0,
           z: args.spawnPose.z ?? arena.spawn?.z ?? 0,
-          yaw: ((args.spawnPose.yawDeg ?? 0) * Math.PI) / 180,
-          pitch: ((args.spawnPose.pitchDeg ?? 0) * Math.PI) / 180,
-          roll: ((args.spawnPose.rollDeg ?? 0) * Math.PI) / 180,
+          yaw: args.spawnPose.yawDeg !== undefined ? (wrapDeg(args.spawnPose.yawDeg) * Math.PI) / 180 : arena.spawn?.yaw ?? 0,
+          pitch: args.spawnPose.pitchDeg !== undefined ? (wrapDeg(args.spawnPose.pitchDeg) * Math.PI) / 180 : arena.spawn?.pitch ?? 0,
+          roll: args.spawnPose.rollDeg !== undefined ? (wrapDeg(args.spawnPose.rollDeg) * Math.PI) / 180 : arena.spawn?.roll ?? 0,
         };
         arena.spawn = sp;
         spawnAction = sp;
@@ -2229,7 +2284,7 @@ export const AGENT_TOOLS: AgentTool[] = [
         params: {
           values: next,
           reset: !!args.reset,
-          ...(arenaChanged ? { arenaEnvironment: arenaEnv } : {}),
+          ...(envChanged ? { arenaEnvironment: arenaEnv } : {}),
           ...(spawnAction ? { spawnPose: spawnAction } : {}),
         },
       };
@@ -2254,7 +2309,7 @@ export const AGENT_TOOLS: AgentTool[] = [
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['play', 'pause', 'reset', 'step'], description: 'Transport action. step pauses first and advances steps frames.' },
-        steps: { type: 'number', minimum: 1, maximum: 1000, description: 'Steps for action=step (default 4).' },
+        steps: { type: 'number', minimum: 1, maximum: 240, description: 'Steps for action=step (default 4; max 240 per call).' },
         timeScale: { type: 'number', minimum: 0.25, maximum: 4 },
         initialSoc: { type: 'number', minimum: 0, maximum: 1 },
         randomization: { type: 'boolean' },
@@ -2305,7 +2360,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
     schema: z.object({
       action: z.enum(['play', 'pause', 'reset', 'step']).optional(),
-      steps: z.number().int().min(1).max(1000).optional(),
+      steps: z.number().int().min(1).max(240).optional(),
       timeScale: z.number().min(0.25).max(4).optional(),
       initialSoc: z.number().min(0).max(1).optional(),
       randomization: z.boolean().optional(),
@@ -2329,7 +2384,7 @@ export const AGENT_TOOLS: AgentTool[] = [
       if (blocked) return blocked;
       if (Object.keys(args).length === 0) return fail('Provide at least one simulation control to change.', 'ERR_INVALID_ARGS');
       if (args.steps !== undefined && args.action !== 'step') return fail('steps is only valid with action="step".', 'ERR_INVALID_ARGS');
-      if (args.action === 'reset' && args.clearManual) return fail('reset already clears manual controls; omit clearManual.', 'ERR_INVALID_ARGS');
+      // action="reset" already clears manual controls; tolerate a redundant clearManual instead of failing.
       const command = structuredClone(args);
       const previous = (ctx.shadow.simConfig?.controls as Record<string, unknown> | undefined) ?? {};
       ctx.shadow.simConfig = { ...(ctx.shadow.simConfig ?? {}), controls: { ...previous, ...command } };
@@ -2837,7 +2892,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'run_sim_rollout',
-    description: 'Run a headless simulation rollout (default 3000 ms). Optionally inject digital inputs and mechanical stalls; otherwise runs the fast AVR smoke test.',
+    description: 'Run a headless simulation rollout (default 3000 ms). Optionally inject digital inputs, mechanical stalls and sensor environment overrides; applies the staged arena environment (light, wind, water, temperature) and falls back to the fast AVR smoke test when no events are given.',
     parameters: {
       type: 'object',
       properties: {
@@ -2891,13 +2946,22 @@ export const AGENT_TOOLS: AgentTool[] = [
       const stagedEnv = (ctx.shadow.simConfig?.environment as Record<string, number> | undefined) ?? {};
       const environment = { ...stagedEnv, ...(args.environment ?? {}) };
       const hasEnv = Object.keys(environment).length > 0;
+      const arenaEnvironment =
+        (ctx.shadow.simConfig?.arena as any)?.environment ??
+        (ctx.shadow.doc as any)?.build?.arena?.environment;
       if (inputs.length > 0 || stalls.length > 0 || hasEnv) {
         const durationMs = Math.min(5000, Math.max(10, Number(args.durationMs ?? 3000)));
         const tool = TOOL_MAP['run_simulation'];
         if (!tool) return fail('Simulation tool run_simulation is unavailable in the registry.', 'ERR_UNKNOWN_TOOL');
         const r: any = await tool.handler(
           { doc: ctx.shadow.doc, catalog: ctx.catalog } as any,
-          { durationMs, ...(inputs.length ? { inputs } : {}), ...(stalls.length ? { stalls } : {}), ...(hasEnv ? { environment } : {}) },
+          {
+            durationMs,
+            ...(inputs.length ? { inputs } : {}),
+            ...(stalls.length ? { stalls } : {}),
+            ...(hasEnv ? { environment } : {}),
+            ...(arenaEnvironment && typeof arenaEnvironment === 'object' ? { arenaEnvironment } : {}),
+          },
         );
         if (!r.ok) {
           const diags = Array.isArray(r.data?.diagnostics) ? r.data.diagnostics : [];

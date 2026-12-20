@@ -225,6 +225,60 @@ export const ROBOT_DOG_SPEC: TemplateSpec = {
   build: {
     rigType: 'robot-dog',
     arena: OPEN_ARENA,
+    cad: [
+      {
+        kind: 'plate',
+        options: {
+          name: 'Chassis Deck Plate',
+          thicknessMm: 3,
+          marginMm: 6,
+          filletMm: 5,
+          slotCount: 2,
+          holeDiameterMm: 3.2,
+        },
+      },
+      {
+        kind: 'custom',
+        options: {
+          name: 'Torso Shell and Access Lid (2-part print)',
+          multiPart: true,
+          custom: {
+            name: 'Torso Shell and Access Lid',
+            primitives: [
+              { name: 'torso-shell', type: 'box', size: [150, 80, 40], position: [0, 0, 20] },
+              { name: 'torso-cavity', type: 'box', size: [144, 74, 37], position: [0, 0, 21.5], operation: 'subtract' },
+              { name: 'ultrasonic-window', type: 'box', size: [45, 6, 20], position: [0, -40, 22], operation: 'subtract' },
+              { name: 'access-lid', type: 'box', size: [150, 80, 3], position: [0, 88, 1.5] },
+            ],
+          },
+        },
+      },
+      {
+        kind: 'bracket-servo',
+        options: {
+          name: 'SG90 Leg Mount Bracket (print 8x)',
+          thicknessMm: 3,
+          holeDiameterMm: 2.2,
+        },
+      },
+      {
+        kind: 'bracket-ultrasonic',
+        options: {
+          name: 'HC-SR04 Eye Bracket',
+          thicknessMm: 3,
+          holeDiameterMm: 3.2,
+        },
+      },
+      {
+        kind: 'standoffs',
+        options: {
+          name: 'Uno Mounting Standoffs',
+          targetComponentId: 'uno',
+          pillarHeightMm: 8,
+          holeDiameterMm: 3.2,
+        },
+      },
+    ],
     quickTestHint: 'Click Simulate to watch the quadruped trot immediately. Lower the distance slider below 35 cm to trigger bark & turn.',
   },
 };
