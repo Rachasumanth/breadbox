@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { catalog } from '@breadbox/catalog';
+import type { Diagnostic } from '@breadbox/schema';
 import { verifyProject } from '@breadbox/verifiers';
 import { BENCH_CASES, type BenchCase } from './cases.js';
 
@@ -93,9 +94,9 @@ export function runBench(options: RunBenchOptions = {}): BenchReport {
   for (const c of selected) {
     try {
       const doc = c.build();
-      const report = verifyProject(doc, catalog);
-      const all = report.diagnostics.map((d) => d.code);
-      const actionable = report.diagnostics.filter((d) => d.severity !== 'info');
+      const diagnostics: Diagnostic[] = c.verify ? c.verify(doc) : verifyProject(doc, catalog).diagnostics;
+      const all = diagnostics.map((d) => d.code);
+      const actionable = diagnostics.filter((d) => d.severity !== 'info');
       if (c.faulty) {
         const expected = c.expect ?? [];
         const missing = expected.filter((code) => !all.includes(code));

@@ -17,16 +17,77 @@ function runCli(script: string, args: string[]) {
   });
 }
 
-describe('verifier bench v0', () => {
+const ORIGINAL_54_CASE_IDS = [
+  'control-line-follower',
+  'control-obstacle-rover',
+  'control-weather-station',
+  'control-plant-waterer',
+  'control-smart-dustbin',
+  'control-esp32-weather-station',
+  'control-pico-blink-button',
+  'control-esp32-blink-button',
+  'control-weather-no-buzzer',
+  'control-plant-no-button',
+  'control-dustbin-no-oled',
+  'control-linefollower-no-caster',
+  'erc-missing-ground-ir',
+  'erc-missing-ground-buzzer',
+  'erc-missing-ground-battery',
+  'erc-gpio-motor-direct',
+  'erc-gpio-sensor-power',
+  'erc-pwm-l298n-ena',
+  'erc-pwm-servo',
+  'erc-i2c-sda-wrong-pin',
+  'erc-i2c-scl-wrong-pin',
+  'erc-i2c-short',
+  'erc-i2c-address-collision',
+  'erc-analog-on-digital',
+  'erc-unconnected-power',
+  'erc-led-no-resistor',
+  'erc-output-conflict',
+  'erc-board-pin-short',
+  'erc-uart-conflict',
+  'erc-multiple-sources',
+  'erc-no-motor-driver',
+  'erc-no-pump-driver',
+  'erc-voltage-mismatch-5v-on-3v3',
+  'erc-vin-range-4aa',
+  'erc-unknown-part',
+  'erc-pin-in-two-nets',
+  'erc-wire-not-in-net',
+  'pwr-9v-pp3-rover',
+  'pwr-9v-pp3-obstacle',
+  'pwr-cap-recommended',
+  'pwr-motors-on-usb-rail',
+  'pwr-pump-on-usb-rail',
+  'pwr-9v-pp3-weather',
+  'erc-esp32-strapping-gpio12',
+  'erc-esp32-input-only',
+  'erc-esp32-flash-pin',
+  'erc-esp32-adc2-wifi-conflict',
+  'erc-5v-on-3v3-pin',
+  'pwr-esp32-3v3-overload',
+  'mech-collision-motor-driver',
+  'mech-collision-oled-uno',
+  'mech-collision-ultrasonic-uno',
+  'mech-collision-oled-servo',
+  'mech-collision-lcd-uno',
+];
+
+describe('verifier bench v1 (>= 120 cases)', () => {
   const r = runBench();
 
-  it('has deterministic case counts, unique ids, valid bases, and explicit fault expectations', () => {
+  it('has deterministic >= 120 case counts, unique ids, valid bases, and explicit fault expectations', () => {
     expect(() => validateBenchCases(BENCH_CASES)).not.toThrow();
     expect(r.total).toBe(BENCH_CASES.length);
     expect(r.faults + r.controls).toBe(r.total);
-    expect(r.total).toBeGreaterThanOrEqual(40);
-    expect(r.faults).toBeGreaterThanOrEqual(41);
-    expect(r.controls).toBe(TEMPLATES.length + 5);
+    expect(r.total).toBeGreaterThanOrEqual(120);
+    expect(r.faults).toBeGreaterThanOrEqual(100);
+    expect(r.controls).toBeGreaterThanOrEqual(TEMPLATES.length + 10);
+    const idSet = new Set(BENCH_CASES.map((c) => c.id));
+    for (const origId of ORIGINAL_54_CASE_IDS) {
+      expect(idSet.has(origId), `missing original case id ${origId}`).toBe(true);
+    }
     for (const c of BENCH_CASES) {
       expect(getTemplate(c.base), `missing template for ${c.id}`).toBeDefined();
     }
@@ -34,18 +95,49 @@ describe('verifier bench v0', () => {
     expect(r2).toEqual(r);
   });
 
-  it('catches >= 85% of planted faults', () => {
-    if (r.catchRate < 0.85) {
-      console.error(r.results.filter((x) => x.faulty && !x.passed));
+  it('covers wiring, power, AABB collision, and real @breadbox/cad DFM/packing domains', () => {
+    const cadCases = BENCH_CASES.filter((c) => c.suite === 'cad');
+    expect(cadCases.length).toBeGreaterThanOrEqual(10);
+    const allExpected = new Set(BENCH_CASES.flatMap((c) => c.expect ?? []));
+    for (const requiredCode of [
+      'ERC_POWER_GROUND_SHORT',
+      'ERC_RAIL_SHORT',
+      'ERC_STRAPPING_PIN',
+      'ERC_INPUT_ONLY_PIN',
+      'ERC_FLASH_PIN',
+      'ERC_ADC2_WIFI_CONFLICT',
+      'ERC_I2C_INCOMPLETE',
+      'ERC_I2C_ADDRESS_COLLISION',
+      'ERC_UART_CONFLICT',
+      'ERC_LED_NO_RESISTOR',
+      'ERC_VOLTAGE_MISMATCH',
+      'PWR_BROWNOUT_RISK',
+      'PWR_BATTERY_DISCHARGE_RATE',
+      'PWR_REGULATOR_OVERLOAD',
+      'MECH_COLLISION',
+      'DFM_FLOATING_SHELL',
+      'DFM_NOT_ON_BED',
+      'DFM_OVERHANG',
+      'DFM_BED_TOO_BIG',
+      'PACK_OUT_OF_BED',
+      'PACK_HEIGHT_EXCEEDED',
+    ]) {
+      expect(allExpected.has(requiredCode), `missing benchmark coverage for ${requiredCode}`).toBe(true);
     }
-    expect(r.catchRate).toBeGreaterThanOrEqual(0.85);
   });
 
-  it('flags <= 5% of clean controls', () => {
-    if (r.fpRate > 0.05) {
+  it('catches 100% of planted faults', () => {
+    if (r.catchRate < 1) {
+      console.error(r.results.filter((x) => x.faulty && !x.passed));
+    }
+    expect(r.catchRate).toBe(1);
+  });
+
+  it('flags 0% of clean controls', () => {
+    if (r.fpRate > 0) {
       console.error(r.results.filter((x) => !x.faulty && !x.passed));
     }
-    expect(r.fpRate).toBeLessThanOrEqual(0.05);
+    expect(r.fpRate).toBe(0);
   });
 
   it('rejects duplicate ids and vacuous fault cases', () => {

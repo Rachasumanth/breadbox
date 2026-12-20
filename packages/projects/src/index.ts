@@ -12,6 +12,9 @@ import {
 
 export * from './build.js';
 export * from './firmware.js';
+export * from './tradeoffs.js';
+export * from './blueprints.js';
+export * from './proposalRebase.js';
 
 export const TEMPLATE_SPECS: TemplateSpec[] = [
   {

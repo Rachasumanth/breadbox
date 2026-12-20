@@ -45,7 +45,7 @@ Exit codes:
 
 function stepFor(code: string): string {
   if (code.startsWith('PWR_')) return 'power';
-  if (code.startsWith('MECH_') || code.startsWith('DFM_')) return 'mechanical';
+  if (code.startsWith('MECH_') || code.startsWith('DFM_') || code.startsWith('PACK_')) return 'mechanical';
   return 'wiring';
 }
 
@@ -183,7 +183,7 @@ function main(): void {
   const exportedAt = getExportedAt(opts.deterministic);
   const summary = {
     ...(exportedAt ? { exportedAt } : {}),
-    system: 'breadbox-deterministic-verifiers-v0',
+    system: 'breadbox-deterministic-verifiers-v1',
     total: report.total,
     faults: report.faults,
     caught: report.caught,

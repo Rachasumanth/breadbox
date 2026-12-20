@@ -100,3 +100,4 @@ export function findBoard(
   }
   return undefined;
 }
+export * from './strictValidator.js';
