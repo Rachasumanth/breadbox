@@ -62,6 +62,8 @@ export interface InstrumentsPanelProps {
   defaultView?: InstrumentView;
   /** Initial selected protocol decoder. */
   defaultProtocol?: ProtocolKind;
+  /** Optional initial scope timebase window in seconds. */
+  defaultTimebaseSec?: number;
   /** Optional callback fired on CSV export before download fallback. */
   onExportCsv?: (filename: string, csv: string) => void;
   className?: string;
@@ -100,6 +102,12 @@ function formatFreq(hz: number | null): string {
 function formatNum(v: number | null, digits = 2, suffix = ''): string {
   if (v === null || !Number.isFinite(v)) return '—';
   return `${v.toFixed(digits)}${suffix}`;
+}
+
+function formatRiseTime(us: number | null): string {
+  if (us === null || !Number.isFinite(us)) return '—';
+  if (us >= 1000) return `${(us / 1000).toFixed(1)} ms`;
+  return `${us.toFixed(1)} µs`;
 }
 
 function formatTimeMs(tSec: number): string {
@@ -144,6 +152,7 @@ export function InstrumentsPanel({
   logic,
   defaultView = 'scope',
   defaultProtocol = 'uart',
+  defaultTimebaseSec,
   onExportCsv,
   className = '',
 }: InstrumentsPanelProps) {
@@ -152,7 +161,9 @@ export function InstrumentsPanel({
   const [simTick, setSimTick] = useState(0);
 
   // Scope controls state
-  const [timebaseSec, setTimebaseSec] = useState<number>(externalChannels ? 0.05 : 2);
+  const [timebaseSec, setTimebaseSec] = useState<number>(
+    defaultTimebaseSec ?? (externalChannels ? 0.05 : 2),
+  );
   const [triggerMode, setTriggerMode] = useState<TriggerMode>('auto');
   const [triggerEdge, setTriggerEdge] = useState<TriggerEdge>('rising');
   const [triggerLevelV, setTriggerLevelV] = useState<number>(2.5);
@@ -168,6 +179,8 @@ export function InstrumentsPanel({
     scopeRef.current = new OscilloscopeEngine({ capacity: 4096, timebaseSec });
   }
   const lastIngestedRef = useRef<number>(-Infinity);
+  const clearedAfterTimeRef = useRef<number>(-Infinity);
+  const lastExternalMaxTimeRef = useRef<number>(-Infinity);
 
   // Resolve available channel metadata
   const channelSpecs = useMemo(() => {
@@ -227,25 +240,45 @@ export function InstrumentsPanel({
       hysteresisV: triggerHystV,
     });
 
-    if (externalChannels) {
-      for (const ch of externalChannels) {
-        scope.clear(ch.id);
-        scope.pushBatch(ch.id, ch.samples);
-      }
-    } else if (engine) {
-      const tel = engine.telemetry;
-      if (tel.length > 0 && tel[tel.length - 1].t < lastIngestedRef.current) {
-        scope.clear();
-        lastIngestedRef.current = -Infinity;
-      }
-      for (let i = 0; i < tel.length; i += 1) {
-        const s = tel[i];
-        if (s.t <= lastIngestedRef.current) continue;
-        scope.push('railV', s.t, s.railV);
-        scope.push('railA', s.t, s.railA);
-        scope.push('batteryV', s.t, s.batteryV);
-        scope.push('motorA', s.t, s.motorA);
-        lastIngestedRef.current = s.t;
+    const isSingleLatched = triggerMode === 'single' && scope.isSingleLatched;
+
+    if (!isSingleLatched) {
+      if (externalChannels) {
+        let extMaxT = -Infinity;
+        for (const ch of externalChannels) {
+          if (ch.samples.length > 0) {
+            const lastT = ch.samples[ch.samples.length - 1].t;
+            if (lastT > extMaxT) extMaxT = lastT;
+          }
+        }
+        // Reset clear floor if simulation time jumped backwards (reset/load).
+        if (extMaxT < lastExternalMaxTimeRef.current) {
+          clearedAfterTimeRef.current = -Infinity;
+        }
+        lastExternalMaxTimeRef.current = extMaxT;
+
+        const floorT = clearedAfterTimeRef.current;
+        for (const ch of externalChannels) {
+          scope.clear(ch.id);
+          const filtered = Number.isFinite(floorT) ? ch.samples.filter((s) => s.t > floorT) : ch.samples;
+          scope.pushBatch(ch.id, filtered);
+        }
+      } else if (engine) {
+        const tel = engine.telemetry;
+        if (tel.length > 0 && tel[tel.length - 1].t < lastIngestedRef.current) {
+          scope.clear();
+          lastIngestedRef.current = -Infinity;
+          clearedAfterTimeRef.current = -Infinity;
+        }
+        for (let i = 0; i < tel.length; i += 1) {
+          const s = tel[i];
+          if (s.t <= lastIngestedRef.current || s.t <= clearedAfterTimeRef.current) continue;
+          scope.push('railV', s.t, s.railV);
+          scope.push('railA', s.t, s.railA);
+          scope.push('batteryV', s.t, s.batteryV);
+          scope.push('motorA', s.t, s.motorA);
+          lastIngestedRef.current = s.t;
+        }
       }
     }
 
@@ -362,8 +395,20 @@ export function InstrumentsPanel({
   };
 
   const handleClear = () => {
+    let newestT = -Infinity;
+    if (externalChannels) {
+      for (const ch of externalChannels) {
+        if (ch.samples.length > 0) {
+          const lastT = ch.samples[ch.samples.length - 1].t;
+          if (lastT > newestT) newestT = lastT;
+        }
+      }
+    } else if (engine && engine.telemetry.length > 0) {
+      newestT = engine.telemetry[engine.telemetry.length - 1].t;
+    }
     scopeRef.current?.clear();
-    lastIngestedRef.current = -Infinity;
+    clearedAfterTimeRef.current = newestT;
+    lastIngestedRef.current = newestT;
     setSingleArmSeq((n) => n + 1);
   };
 
@@ -787,7 +832,7 @@ export function InstrumentsPanel({
                     const hasData = m.count > 0;
                     return (
                       <tr key={entry.config.id} style={{ textAlign: 'right', borderTop: '1px solid rgba(255,255,255,0.08)' }}>
-                        <th scope="row" style={{ textAlign: 'left', padding: '3px 4px', color: entry.config.color, fontWeight: 600 }}>
+                        <th scope="row" style={{ textAlign: 'left', padding: '3px 4px', color: entry.config.color, fontWeight: 600, whiteSpace: 'nowrap' }}>
                           {entry.config.label}
                         </th>
                         <td style={{ padding: '3px 4px' }}>{hasData ? m.Vmin.toFixed(2) : '—'}</td>
@@ -797,7 +842,7 @@ export function InstrumentsPanel({
                         <td style={{ padding: '3px 4px' }}>{hasData ? m.Vrms.toFixed(2) : '—'}</td>
                         <td style={{ padding: '3px 4px' }}>{formatFreq(m.freqHz)}</td>
                         <td style={{ padding: '3px 4px' }}>{formatNum(m.dutyPct, 1, '%')}</td>
-                        <td style={{ padding: '3px 4px' }}>{formatNum(m.riseTimeUs, 1, ' µs')}</td>
+                        <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{formatRiseTime(m.riseTimeUs)}</td>
                       </tr>
                     );
                   })}
@@ -829,6 +874,7 @@ export function InstrumentsPanel({
 
             {protocol === 'uart' && logic?.uart && (
               <label className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                {logic.uart.label && <span className="sim-chip">{logic.uart.label}</span>}
                 <span>Baud</span>
                 <select
                   aria-label="UART baud rate"
@@ -849,6 +895,7 @@ export function InstrumentsPanel({
 
             {protocol === 'spi' && logic?.spi && (
               <label className="mono" style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                {logic.spi.label && <span className="sim-chip">{logic.spi.label}</span>}
                 <span>Mode</span>
                 <select
                   aria-label="SPI mode"
@@ -1000,7 +1047,8 @@ export function InstrumentsPanel({
               </div>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                <div className="mono" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', fontSize: '11px' }}>
+                <div className="mono" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', fontSize: '11px', alignItems: 'center' }}>
+                  {logic?.pwm?.label && <span className="sim-chip">{logic.pwm.label}</span>}
                   <span>Cycles: <b>{pwmSummary.cycleCount}</b></span>
                   <span>Freq: <b>{formatFreq(pwmSummary.avgFreqHz)}</b></span>
                   <span>Duty: <b>{formatNum(pwmSummary.avgDutyPct, 2, '%')}</b></span>

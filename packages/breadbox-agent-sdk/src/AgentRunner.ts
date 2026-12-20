@@ -339,7 +339,7 @@ export async function runBreadboxAgent(opts: AgentRunOptions): Promise<StagedPro
 
   const context = new ContextManager({
     safeWindowTokens: opts.safeContextWindow ?? 128_000,
-    compactThreshold: opts.autoCompactThreshold ?? 0.65,
+    compactThreshold: opts.autoCompactThreshold ?? 0.45,
     onCompacted: (summary) => emit({ type: 'compacted', summary }),
   });
   context.setSystem(buildSystemPrompt());
@@ -879,23 +879,35 @@ export async function runBreadboxAgent(opts: AgentRunOptions): Promise<StagedPro
         };
       }
     } else if (stopReason === 'aborted' || stopReason === 'error') {
-      // Aborted / errored runs are never verified: never report pass:true for unverified staged changes.
-      const preDiff = workspace.diff();
-      const hasStaged = preDiff.hasChanges || mutatedSinceVerifier;
-      const reason =
-        stopReason === 'aborted'
-          ? hasStaged
-            ? 'Run was cancelled before final verification — staged changes are not verified.'
-            : 'Run was cancelled before completing (no changes were staged).'
-          : hasStaged
-            ? `Agent error before final verification — staged changes are not verified: ${errorMessage ?? 'unknown'}`
-            : `Run stopped before completing (no changes were staged): ${errorMessage ?? 'unknown'}`;
-      verifiers = {
-        ...verifiers,
-        pass: false,
-        errors: [...verifiers.errors, reason],
-        summary: verifiers.summary ? `${verifiers.summary} · NOT VERIFIED` : 'NOT VERIFIED (run did not complete)',
-      };
+      // Aborted runs are never verified. Errored runs (e.g. a wrap-up summary call failing
+      // after `run_verifiers` already passed with no subsequent mutations) MUST preserve the
+      // verified pass result so users can accept a genuinely verified build.
+      const required = requiredVerifiersForSkills(ctx.skills);
+      const missing = missingRequiredVerifiers(verifiers, required, opts.skipVerifiers);
+      const alreadyVerified =
+        stopReason === 'error' &&
+        verifiers.results.length > 0 &&
+        verifiers.pass &&
+        !mutatedSinceVerifier &&
+        missing.length === 0;
+      if (!alreadyVerified) {
+        const preDiff = workspace.diff();
+        const hasStaged = preDiff.hasChanges || mutatedSinceVerifier;
+        const reason =
+          stopReason === 'aborted'
+            ? hasStaged
+              ? 'Run was cancelled before final verification — staged changes are not verified.'
+              : 'Run was cancelled before completing (no changes were staged).'
+            : hasStaged
+              ? `Agent error before final verification — staged changes are not verified: ${errorMessage ?? 'unknown'}`
+              : `Run stopped before completing (no changes were staged): ${errorMessage ?? 'unknown'}`;
+        verifiers = {
+          ...verifiers,
+          pass: false,
+          errors: [...verifiers.errors, reason],
+          summary: verifiers.summary ? `${verifiers.summary} · NOT VERIFIED` : 'NOT VERIFIED (run did not complete)',
+        };
+      }
     }
 
     const diff = workspace.diff();

@@ -7,8 +7,309 @@ import type { Part, ProjectDoc, Vec3 } from './types';
 import type { Collision } from './design/utils';
 import { quatToEulerDeg, eulerDegToQuat } from './design/utils';
 import { applySimulationAnimations, createAnimRegistry, registerAnimatedModel, type AnimRegistry, type SimSceneState, type SimSnapshot } from './modelAnim';
+import {
+  computeCutawayPlane,
+  computeExplodedView,
+  evaluateAssemblyPlayback,
+  generateAssemblySteps,
+  type AssemblyState,
+  type CadPartEntry,
+  type CutawayPlaneDescriptor,
+} from './design/explodedView';
 
-const S = 0.1; // 1 three.js unit = 10 mm
+export const SCENE_MM_SCALE = 0.1; // 1 three.js unit = 10 mm
+const S = SCENE_MM_SCALE;
+
+export function breadboxToThreeCoords(v: Vec3): Vec3 {
+  return [v[0] * S, v[2] * S, -v[1] * S];
+}
+
+/** Walks parent chain to determine whether an Object3D is effectively visible. */
+export function isEffectivelyVisible(
+  obj: { visible: boolean; parent?: { visible: boolean; parent?: unknown } | null } | null | undefined,
+): boolean {
+  if (!obj) return false;
+  let cur: { visible: boolean; parent?: { visible: boolean; parent?: unknown } | null } | null | undefined = obj;
+  while (cur) {
+    if (!cur.visible) return false;
+    cur = cur.parent as typeof cur;
+  }
+  return true;
+}
+
+/** Returns true when a world-space point lies on the clipped side of an active clipping plane. */
+export function isPointClippedByPlane(
+  point: THREE.Vector3,
+  plane: THREE.Plane | null | undefined,
+  clipEnabled: boolean,
+): boolean {
+  return Boolean(clipEnabled && plane && plane.distanceToPoint(point) < 0);
+}
+
+/**
+ * Computes snapped visual and unexploded document positions during a drag.
+ * Subtracts any active explode offset before snapping so snapped grid coords and HUD
+ * always reflect the true ProjectDoc position rather than the visual exploded position.
+ */
+export function computeExplodedDragPosition(opts: {
+  origPos: Vec3;
+  delta: Vec3;
+  offsetMm?: Vec3 | null;
+  axis: 'x' | 'y' | 'z' | 'xz';
+  snapOn: boolean;
+  snapStep?: number;
+}): { visualPos: Vec3; docPosMm: Vec3 } {
+  const step = opts.snapStep ?? 0.5;
+  const off = opts.offsetMm;
+  const ox = off ? off[0] * S : 0;
+  const oy = off ? off[2] * S : 0;
+  const oz = off ? -off[1] * S : 0;
+
+  let ux = opts.origPos[0] - ox;
+  let uy = opts.origPos[1] - oy;
+  let uz = opts.origPos[2] - oz;
+
+  if (opts.axis === 'x') {
+    ux += opts.delta[0];
+    if (opts.snapOn) ux = Math.round(ux / step) * step;
+  } else if (opts.axis === 'y') {
+    uy += opts.delta[1];
+    if (opts.snapOn) uy = Math.round(uy / step) * step;
+  } else if (opts.axis === 'z') {
+    uz += opts.delta[2];
+    if (opts.snapOn) uz = Math.round(uz / step) * step;
+  } else {
+    ux += opts.delta[0];
+    uz += opts.delta[2];
+    if (opts.snapOn) {
+      ux = Math.round(ux / step) * step;
+      uz = Math.round(uz / step) * step;
+    }
+  }
+
+  return {
+    visualPos: [ux + ox, uy + oy, uz + oz],
+    docPosMm: [ux / S, -uz / S, uy / S],
+  };
+}
+
+/** Convert a Breadbox mm CutawayPlaneDescriptor to a Three.js world-space Plane. */
+export function toThreeCutawayPlane(desc: CutawayPlaneDescriptor | null | undefined): THREE.Plane | null {
+  if (!desc || !desc.enabled) return null;
+  const [nx, ny, nz] = desc.normal;
+  if (!Number.isFinite(nx) || !Number.isFinite(ny) || !Number.isFinite(nz) || !Number.isFinite(desc.constant)) {
+    return null;
+  }
+  // Mapping p_mm = (x/S, -z/S, y/S) into n_mm · p_mm + c_mm >= 0 gives
+  // (n_mm.x, n_mm.z, -n_mm.y) · p_three + (c_mm * S) >= 0.
+  return new THREE.Plane(new THREE.Vector3(nx, nz, -ny), desc.constant * S);
+}
+
+export interface AssemblyVisualState {
+  active: boolean;
+  explodeActive: boolean;
+  cutawayActive: boolean;
+  stepFilterActive: boolean;
+  componentOffsetsMm: Record<string, Vec3>;
+  componentPositionsMm: Record<string, Vec3>;
+  itemVisibility: Record<string, { visible: boolean; opacity: number; active: boolean }>;
+  wireVisibility: Record<string, { visible: boolean; opacity: number; active: boolean }>;
+  clipPlane: CutawayPlaneDescriptor | null;
+  threeClipPlane: THREE.Plane | null;
+  boundsMm: { min: Vec3; max: Vec3; center: Vec3; size: Vec3 };
+}
+
+/**
+ * Pure non-destructive computation of visual component offsets, step visibility,
+ * and Three.js cutaway plane for Scene3D. Never mutates `doc`.
+ */
+export function computeAssemblyVisualOffsets(
+  doc: ProjectDoc,
+  catalog: Part[],
+  assemblyState: AssemblyState | null | undefined,
+  options?: { cadParts?: CadPartEntry[]; paddingMm?: number },
+): AssemblyVisualState {
+  const zeroOffsets: Record<string, Vec3> = {};
+  const basePositions: Record<string, Vec3> = {};
+  for (const [cid, comp] of Object.entries(doc.components ?? {})) {
+    zeroOffsets[cid] = [0, 0, 0];
+    const p = comp.transform?.position ?? [0, 0, 0];
+    basePositions[cid] = [p[0], p[1], p[2]];
+  }
+
+  if (!assemblyState) {
+    return {
+      active: false,
+      explodeActive: false,
+      cutawayActive: false,
+      stepFilterActive: false,
+      componentOffsetsMm: zeroOffsets,
+      componentPositionsMm: basePositions,
+      itemVisibility: {},
+      wireVisibility: {},
+      clipPlane: null,
+      threeClipPlane: null,
+      boundsMm: { min: [0, 0, 0], max: [0, 0, 0], center: [0, 0, 0], size: [0, 0, 0] },
+    };
+  }
+
+  const rawExplode = Number.isFinite(assemblyState.explodeFactor)
+    ? Math.min(1, Math.max(0, assemblyState.explodeFactor))
+    : 0;
+  const explodeActive = rawExplode > 1e-6;
+  const cutawayActive = Boolean(assemblyState.cutaway?.enabled);
+  const stepFilterActive =
+    Boolean(assemblyState.playing) ||
+    assemblyState.activeStepIndex > 0 ||
+    (Number.isFinite(assemblyState.stepProgress) && assemblyState.stepProgress < 1);
+
+  const active = explodeActive || cutawayActive || stepFilterActive;
+  const exploded = computeExplodedView(doc, catalog, rawExplode, {
+    mode: assemblyState.mode ?? 'layered',
+    cadParts: options?.cadParts,
+  });
+
+  const componentOffsetsMm: Record<string, Vec3> = { ...zeroOffsets };
+  const componentPositionsMm: Record<string, Vec3> = { ...basePositions };
+  for (const [cid, comp] of Object.entries(doc.components ?? {})) {
+    const item = exploded.items[cid];
+    if (explodeActive && item) {
+      componentOffsetsMm[cid] = [item.worldOffset[0], item.worldOffset[1], item.worldOffset[2]];
+      const p = comp.transform?.position ?? [0, 0, 0];
+      componentPositionsMm[cid] = [
+        p[0] + item.worldOffset[0],
+        p[1] + item.worldOffset[1],
+        p[2] + item.worldOffset[2],
+      ];
+    }
+  }
+
+  const itemVisibility: Record<string, { visible: boolean; opacity: number; active: boolean }> = {};
+  const wireVisibility: Record<string, { visible: boolean; opacity: number; active: boolean }> = {};
+  if (stepFilterActive) {
+    const steps = generateAssemblySteps(doc, catalog, options?.cadParts ?? []);
+    if (steps.length > 0) {
+      const frame = evaluateAssemblyPlayback(steps, assemblyState.activeStepIndex, assemblyState.stepProgress);
+      for (const [id, st] of Object.entries(frame.itemVisibility)) {
+        itemVisibility[id] = { visible: st.visible, opacity: st.opacity, active: st.active };
+      }
+      for (const [wid, st] of Object.entries(frame.wireVisibility)) {
+        wireVisibility[wid] = { visible: st.visible, opacity: st.opacity, active: st.active };
+      }
+    }
+  }
+
+  const clipPlane = cutawayActive
+    ? computeCutawayPlane(assemblyState.cutaway, exploded.bounds, options?.paddingMm ?? 0)
+    : null;
+  const threeClipPlane = toThreeCutawayPlane(clipPlane);
+
+  return {
+    active,
+    explodeActive,
+    cutawayActive: Boolean(threeClipPlane),
+    stepFilterActive,
+    componentOffsetsMm,
+    componentPositionsMm,
+    itemVisibility,
+    wireVisibility,
+    clipPlane,
+    threeClipPlane,
+    boundsMm: exploded.bounds,
+  };
+}
+
+function applyClippingToMaterial(mat: THREE.Material, plane: THREE.Plane | null, enabled: boolean) {
+  const m = mat as THREE.Material & {
+    clippingPlanes: THREE.Plane[] | null;
+    side: THREE.Side;
+    needsUpdate: boolean;
+  };
+  if (enabled && plane) {
+    if (m.userData.origSide === undefined) m.userData.origSide = m.side;
+    const hadPlanes = Array.isArray(m.clippingPlanes) && m.clippingPlanes.length > 0;
+    if (!hadPlanes) {
+      m.clippingPlanes = [plane];
+      m.side = THREE.DoubleSide;
+      m.needsUpdate = true;
+    } else if (m.clippingPlanes![0] !== plane) {
+      m.clippingPlanes = [plane];
+    }
+  } else {
+    const hadPlanes = Array.isArray(m.clippingPlanes) && m.clippingPlanes.length > 0;
+    if (hadPlanes) {
+      m.clippingPlanes = [];
+      if (m.userData.origSide !== undefined) {
+        m.side = m.userData.origSide as THREE.Side;
+        delete m.userData.origSide;
+      }
+      m.needsUpdate = true;
+    }
+  }
+}
+
+function applyClippingToObjectTree(root: THREE.Object3D, plane: THREE.Plane | null, enabled: boolean) {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh && !(obj as THREE.Line).isLine) return;
+    const matOrList = mesh.material;
+    if (!matOrList) return;
+    const mats = Array.isArray(matOrList) ? matOrList : [matOrList];
+    for (const mat of mats) {
+      if (mat) applyClippingToMaterial(mat, plane, enabled);
+    }
+  });
+}
+
+function buildCutawayHelper(
+  desc: CutawayPlaneDescriptor,
+  boundsMm: { min: Vec3; max: Vec3; center: Vec3; size: Vec3 },
+): THREE.Group {
+  const group = new THREE.Group();
+  const padMm = 18;
+  const sx = Math.max(40, boundsMm.size[0] + padMm * 2) * S;
+  const sy = Math.max(40, boundsMm.size[1] + padMm * 2) * S;
+  const sz = Math.max(30, boundsMm.size[2] + padMm * 2) * S;
+  const center = toThree(boundsMm.center[0], boundsMm.center[1], boundsMm.center[2]);
+
+  let w = sx;
+  let h = sz;
+  const quad = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({
+      color: 0xff5500,
+      transparent: true,
+      opacity: 0.08,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  const outline = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
+    new THREE.LineBasicMaterial({ color: 0xff5500, transparent: true, opacity: 0.65, depthWrite: false }),
+  );
+  if (desc.axis === 'x') {
+    w = sy;
+    h = sz;
+    quad.rotation.y = Math.PI / 2;
+    outline.rotation.y = Math.PI / 2;
+    group.position.set(desc.cutCoordMm * S, center.y, center.z);
+  } else if (desc.axis === 'y') {
+    w = sx;
+    h = sz;
+    group.position.set(center.x, center.y, -desc.cutCoordMm * S);
+  } else {
+    w = sx;
+    h = sy;
+    quad.rotation.x = -Math.PI / 2;
+    outline.rotation.x = -Math.PI / 2;
+    group.position.set(center.x, desc.cutCoordMm * S, center.z);
+  }
+  quad.scale.set(w, h, 1);
+  outline.scale.set(w, h, 1);
+  group.add(quad, outline);
+  return group;
+}
 
 const SIGNAL_PALETTE = [0x4cc9f0, 0xf9c74f, 0xb388ff, 0x52b788, 0xff8fab, 0x90be6d, 0xf9844a, 0x64dfdf];
 
@@ -340,6 +641,8 @@ interface Props {
   onTransform?: (id: string, patch: { position?: Vec3; rotation?: [number, number, number, number] }) => void;
   onRequestFrame?: () => void;
   remoteEditors?: Array<{ id: string; name: string; color: string; selection?: string | null }>;
+  /** Optional non-destructive assembly state (exploded view, cutaway plane, step playback). */
+  assemblyState?: AssemblyState | null;
 }
 
 interface SceneHandles {
@@ -348,15 +651,222 @@ interface SceneHandles {
   renderer: THREE.WebGLRenderer;
   controls: OrbitControls;
   dynamic: THREE.Group;
+  wiresGroup: THREE.Group;
   selection: THREE.Group;
   cadGroup: THREE.Group;
+  cutawayGroup: THREE.Group;
   gizmoGroup: THREE.Group;
   remoteGroup: THREE.Group;
   materials: Map<string, THREE.MeshStandardMaterial[]>;
   pinDots: Map<string, THREE.Mesh>;
   compGroups: Map<string, THREE.Group>;
   anim: AnimRegistry;
+  activeClipPlane: THREE.Plane;
+  clipEnabled: boolean;
+  componentOffsetsMm: Record<string, Vec3>;
   camAnim: { fromPos: THREE.Vector3; toPos: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; start: number; duration: number } | null;
+}
+
+function rebuildSceneWires(
+  h: SceneHandles,
+  doc: ProjectDoc,
+  partMap: Map<string, Part>,
+  ghost: boolean | undefined,
+  offsetsMm: Record<string, Vec3> | null,
+  wireVisibility: Record<string, { visible: boolean; opacity: number; active: boolean }> | null,
+): number {
+  disposeObject3D(h.wiresGroup);
+  h.wiresGroup.clear();
+
+  const pinWorldOffset = (componentId: string, pinId: string): THREE.Vector3 | null => {
+    const comp = doc.components[componentId];
+    if (!comp) return null;
+    const part = partMap.get(comp.partId);
+    const pin = part?.electrical.pins.find((p) => p.id === pinId);
+    if (!pin) return null;
+    const pos = pin.position;
+    const local = new THREE.Vector3(pos[0] * S, (pos[2] + 1) * S, -pos[1] * S);
+    const q = new THREE.Quaternion(comp.transform.rotation[0], comp.transform.rotation[1], comp.transform.rotation[2], comp.transform.rotation[3]);
+    local.applyQuaternion(q);
+    const out = local.add(toThree(comp.transform.position[0], comp.transform.position[1], comp.transform.position[2]));
+    const off = offsetsMm?.[componentId];
+    if (off) {
+      out.x += off[0] * S;
+      out.y += off[2] * S;
+      out.z -= off[1] * S;
+    }
+    return out;
+  };
+
+  let renderedWires = 0;
+  for (const wire of Object.values(doc.wires)) {
+    const wVis = wireVisibility?.[wire.id];
+    if (wVis && !wVis.visible) continue;
+    const p1 = pinWorldOffset(wire.from.componentId, wire.from.pinId);
+    const p2 = pinWorldOffset(wire.to.componentId, wire.to.pinId);
+    if (!p1 || !p2) continue;
+    const colorHex = wire.color ? parseInt(wire.color.replace('#', ''), 16) : netColor(doc, wire.netId);
+    const col = ghost ? 0xff8a4d : Number.isFinite(colorHex) ? colorHex : netColor(doc, wire.netId);
+    const mid = p1.clone().add(p2).multiplyScalar(0.5);
+    mid.y += 0.9 + p1.distanceTo(p2) * 0.12;
+    const ctrlA = p1.clone().add(new THREE.Vector3(0, 0.35, 0));
+    const ctrlB = p2.clone().add(new THREE.Vector3(0, 0.35, 0));
+    const curve = new THREE.CatmullRomCurve3([p1, ctrlA, mid, ctrlB, p2], false, 'centripetal', 0.5);
+    const baseOpacity = ghost ? 0.85 : 1;
+    const opacity = wVis ? baseOpacity * wVis.opacity : baseOpacity;
+    const transparent = Boolean(ghost) || opacity < 0.999;
+    const tubeMat = new THREE.MeshBasicMaterial({ color: col, transparent, opacity });
+    if (h.clipEnabled) applyClippingToMaterial(tubeMat, h.activeClipPlane, true);
+    const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.055, 6, false), tubeMat);
+    tube.userData.componentId = wire.from.componentId;
+    tube.userData.wireId = wire.id;
+    renderedWires++;
+    h.wiresGroup.add(tube);
+    for (const p of [p1, p2]) {
+      const bootMat = new THREE.MeshBasicMaterial({ color: col, transparent, opacity });
+      if (h.clipEnabled) applyClippingToMaterial(bootMat, h.activeClipPlane, true);
+      const boot = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.22, 8), bootMat);
+      boot.position.copy(p);
+      boot.userData.componentId = wire.from.componentId;
+      boot.userData.wireId = wire.id;
+      h.wiresGroup.add(boot);
+    }
+  }
+  return renderedWires;
+}
+
+function applyAssemblyToHandles(
+  h: SceneHandles,
+  doc: ProjectDoc,
+  catalog: Part[],
+  assemblyState: AssemblyState | null | undefined,
+  selectedId: string | null,
+  ghost: boolean | undefined,
+  lastWireKeyRef: { current: string },
+) {
+  const visual = computeAssemblyVisualOffsets(doc, catalog, assemblyState);
+  h.componentOffsetsMm = visual.explodeActive ? visual.componentOffsetsMm : {};
+
+  // 1. Apply non-destructive visual offsets + step visibility to component groups
+  for (const [cid, group] of h.compGroups.entries()) {
+    const base = (group.userData.basePosition as THREE.Vector3 | undefined) ?? (() => {
+      const comp = doc.components[cid];
+      return comp ? toThree(comp.transform.position[0], comp.transform.position[1], comp.transform.position[2]) : group.position.clone();
+    })();
+    const off = visual.explodeActive ? visual.componentOffsetsMm[cid] : undefined;
+    if (off) {
+      group.position.set(base.x + off[0] * S, base.y + off[2] * S, base.z - off[1] * S);
+    } else {
+      group.position.copy(base);
+    }
+
+    const vis = visual.stepFilterActive ? visual.itemVisibility[cid] : undefined;
+    group.visible = vis ? vis.visible : true;
+  }
+
+  // 2. Keep clickable pin dots aligned with exploded component groups and restore base visibility
+  for (const dot of h.pinDots.values()) {
+    const base = dot.userData.basePosition as THREE.Vector3 | undefined;
+    if (base) {
+      const cid = dot.userData.componentId as string | undefined;
+      const off = visual.explodeActive && cid ? visual.componentOffsetsMm[cid] : undefined;
+      if (off) {
+        dot.position.set(base.x + off[0] * S, base.y + off[2] * S, base.z - off[1] * S);
+      } else {
+        dot.position.copy(base);
+      }
+    }
+    const cid = dot.userData.componentId as string | undefined;
+    const baseVisible = (dot.userData.baseVisible as boolean | undefined) ?? false;
+    if (visual.stepFilterActive && cid) {
+      const compVis = visual.itemVisibility[cid];
+      dot.visible = (compVis ? compVis.visible : true) && baseVisible;
+    } else {
+      dot.visible = baseVisible;
+    }
+  }
+
+  // 3. Apply or cleanly remove Three.js local clipping plane
+  const enableClip = visual.cutawayActive && visual.threeClipPlane !== null;
+  if (enableClip && visual.threeClipPlane) {
+    h.activeClipPlane.copy(visual.threeClipPlane);
+    h.clipEnabled = true;
+    h.renderer.localClippingEnabled = true;
+    applyClippingToObjectTree(h.dynamic, h.activeClipPlane, true);
+    applyClippingToObjectTree(h.wiresGroup, h.activeClipPlane, true);
+    applyClippingToObjectTree(h.cadGroup, h.activeClipPlane, true);
+    disposeObject3D(h.cutawayGroup);
+    h.cutawayGroup.clear();
+    if (visual.clipPlane) {
+      h.cutawayGroup.add(buildCutawayHelper(visual.clipPlane, visual.boundsMm));
+    }
+  } else {
+    h.clipEnabled = false;
+    h.renderer.localClippingEnabled = false;
+    applyClippingToObjectTree(h.dynamic, null, false);
+    applyClippingToObjectTree(h.wiresGroup, null, false);
+    applyClippingToObjectTree(h.cadGroup, null, false);
+    if (h.cutawayGroup.children.length > 0) {
+      disposeObject3D(h.cutawayGroup);
+      h.cutawayGroup.clear();
+    }
+  }
+
+  // 3b. Hide pin-label sprites on the clipped side of the cutaway plane (and restore when off)
+  for (const group of h.compGroups.values()) {
+    if (enableClip && h.clipEnabled) {
+      group.updateMatrixWorld(true);
+    }
+    group.traverse((obj) => {
+      if (!obj.userData?.pinLabel) return;
+      if (enableClip && h.clipEnabled) {
+        const worldPos = new THREE.Vector3();
+        obj.getWorldPosition(worldPos);
+        obj.visible = !isPointClippedByPlane(worldPos, h.activeClipPlane, true);
+      } else {
+        obj.visible = true;
+      }
+    });
+  }
+
+  // 4. Rebuild wires only when explode offsets or step wire visibility changed
+  const wireKey = visual.explodeActive || visual.stepFilterActive
+    ? `${doc.meta?.rev ?? 0}|${ghost ? 1 : 0}|${Object.keys(doc.wires).length}|${Object.entries(visual.componentOffsetsMm)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}:${v[0].toFixed(2)},${v[1].toFixed(2)},${v[2].toFixed(2)}`)
+        .join(';')}|${Object.entries(visual.wireVisibility)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, v]) => `${k}:${v.visible ? 1 : 0}:${v.opacity.toFixed(2)}`)
+        .join(';')}`
+    : `${doc.meta?.rev ?? 0}|${ghost ? 1 : 0}|${Object.keys(doc.wires).length}|rest`;
+
+  if (wireKey !== lastWireKeyRef.current) {
+    const partMap = new Map(catalog.map((p) => [p.id, p]));
+    rebuildSceneWires(
+      h,
+      doc,
+      partMap,
+      ghost,
+      visual.explodeActive ? visual.componentOffsetsMm : null,
+      visual.stepFilterActive ? visual.wireVisibility : null,
+    );
+    lastWireKeyRef.current = wireKey;
+  }
+
+  // 5. Refresh selection box & active gizmo position so they track exploded offset
+  if (selectedId) {
+    const target = h.compGroups.get(selectedId);
+    if (target && target.visible) {
+      refreshSelectionBox(h, selectedId);
+      const gizmoBase = h.gizmoGroup.userData.baseGroupPos as THREE.Vector3 | undefined;
+      if (h.gizmoGroup.children.length > 0 && gizmoBase) {
+        h.gizmoGroup.position.copy(target.position).sub(gizmoBase);
+      }
+    } else {
+      disposeObject3D(h.selection);
+      h.selection.clear();
+    }
+  }
 }
 
 export function Scene3D({
@@ -382,9 +892,15 @@ export function Scene3D({
   onTransform,
   onRequestFrame,
   remoteEditors,
+  assemblyState = null,
 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
+  const assemblyStateRef = useRef<AssemblyState | null>(assemblyState ?? null);
+  assemblyStateRef.current = assemblyState ?? null;
+  const catalogRef = useRef<Part[]>(catalog);
+  catalogRef.current = catalog;
+  const lastWireKeyRef = useRef<string>('');
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
   const onPinClickRef = useRef(onPinClick);
@@ -498,14 +1014,18 @@ export function Scene3D({
     scene.add(rim);
 
     const dynamic = new THREE.Group();
+    const wiresGroup = new THREE.Group();
     const selection = new THREE.Group();
     const cadGroup = new THREE.Group();
+    const cutawayGroup = new THREE.Group();
     const gizmoGroup = new THREE.Group();
     const measureGroup = new THREE.Group();
     const remoteGroup = new THREE.Group();
     scene.add(dynamic);
+    scene.add(wiresGroup);
     scene.add(selection);
     scene.add(cadGroup);
+    scene.add(cutawayGroup);
     scene.add(gizmoGroup);
     scene.add(measureGroup);
     scene.add(remoteGroup);
@@ -516,14 +1036,19 @@ export function Scene3D({
       renderer,
       controls,
       dynamic,
+      wiresGroup,
       selection,
       cadGroup,
+      cutawayGroup,
       gizmoGroup,
       remoteGroup,
       materials: new Map(),
       pinDots: new Map(),
       compGroups: new Map(),
       anim: createAnimRegistry(),
+      activeClipPlane: new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0),
+      clipEnabled: false,
+      componentOffsetsMm: {},
       camAnim: null,
     };
     handlesRef.current = handles;
@@ -638,7 +1163,9 @@ export function Scene3D({
     };
 
     const pickSurfacePoint = (): THREE.Vector3 | null => {
-      const hits = raycaster.intersectObjects([...dynamic.children, ...cadGroup.children], true).filter((h) => h.object.visible && !(h.object as any).isSprite && !h.object.userData?.isPinDot);
+      const hits = raycaster
+        .intersectObjects([...dynamic.children, ...cadGroup.children], true)
+        .filter((h) => isEffectivelyVisible(h.object) && !(h.object as any).isSprite && !h.object.userData?.isPinDot);
       if (hits.length > 0) return hits[0].point.clone();
       const planeObj = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
       const pt = new THREE.Vector3();
@@ -702,7 +1229,7 @@ export function Scene3D({
       // 2. Otherwise hit-test placed components (click to select, drag to move/rotate).
       const hits = raycaster
         .intersectObjects(dynamic.children, true)
-        .filter((h) => h.object.visible && !(h.object as any).isSprite && !h.object.userData?.isPinDot && !h.object.userData?.wireId);
+        .filter((h) => isEffectivelyVisible(h.object) && !(h.object as any).isSprite && !h.object.userData?.isPinDot && !h.object.userData?.wireId);
       for (const hit of hits) {
         const group = findComponentGroup(hit.object);
         if (!group) continue;
@@ -744,29 +1271,14 @@ export function Scene3D({
       if (d.mode === 'move') {
         const pt = new THREE.Vector3();
         if (!raycaster.ray.intersectPlane(d.dragPlane, pt)) return;
-        let nx = d.origPos.x;
-        let ny = d.origPos.y;
-        let nz = d.origPos.z;
-        const dx = pt.x - d.startWorld.x;
-        const dy = pt.y - d.startWorld.y;
-        const dz = pt.z - d.startWorld.z;
-        if (d.axis === 'x') {
-          nx = d.origPos.x + dx;
-          if (snapOnRef.current) nx = Math.round(nx / 0.5) * 0.5;
-        } else if (d.axis === 'y') {
-          ny = d.origPos.y + dy;
-          if (snapOnRef.current) ny = Math.round(ny / 0.5) * 0.5;
-        } else if (d.axis === 'z') {
-          nz = d.origPos.z + dz;
-          if (snapOnRef.current) nz = Math.round(nz / 0.5) * 0.5;
-        } else {
-          nx = d.origPos.x + dx;
-          nz = d.origPos.z + dz;
-          if (snapOnRef.current) {
-            nx = Math.round(nx / 0.5) * 0.5;
-            nz = Math.round(nz / 0.5) * 0.5;
-          }
-        }
+        const { visualPos, docPosMm } = computeExplodedDragPosition({
+          origPos: [d.origPos.x, d.origPos.y, d.origPos.z],
+          delta: [pt.x - d.startWorld.x, pt.y - d.startWorld.y, pt.z - d.startWorld.z],
+          offsetMm: handles.componentOffsetsMm[d.id],
+          axis: d.axis,
+          snapOn: snapOnRef.current,
+        });
+        const [nx, ny, nz] = visualPos;
         group.position.set(nx, ny, nz);
         handles.gizmoGroup.position.set(
           d.origGizmoPos.x + (nx - d.origPos.x),
@@ -776,7 +1288,7 @@ export function Scene3D({
         refreshSelectionBox(handles, d.id);
         d.moved = true;
         const axisLabel = d.axis === 'xz' ? 'XZ' : d.axis === 'y' ? 'Z-Height' : d.axis === 'x' ? 'X' : 'Y';
-        showHud(`[${axisLabel}] X: ${(nx / S).toFixed(1)} mm · Y: ${(-nz / S).toFixed(1)} mm · Z: ${(ny / S).toFixed(1)} mm`, true);
+        showHud(`[${axisLabel}] X: ${docPosMm[0].toFixed(1)} mm · Y: ${docPosMm[1].toFixed(1)} mm · Z: ${docPosMm[2].toFixed(1)} mm`, true);
       } else {
         const dx = e.clientX - d.startX;
         const dy = e.clientY - d.startY;
@@ -810,8 +1322,12 @@ export function Scene3D({
         const group = handles.compGroups.get(d.id);
         if (d.moved && group && onTransformRef.current) {
           const q = group.quaternion;
+          const off = handles.componentOffsetsMm[d.id];
+          const ux = group.position.x - (off ? off[0] * S : 0);
+          const uy = group.position.y - (off ? off[2] * S : 0);
+          const uz = group.position.z + (off ? off[1] * S : 0);
           onTransformRef.current(d.id, {
-            position: [group.position.x / S, -group.position.z / S, group.position.y / S],
+            position: [ux / S, -uz / S, uy / S],
             rotation: [q.x, q.y, q.z, q.w],
           });
         } else {
@@ -829,7 +1345,7 @@ export function Scene3D({
         return;
       }
       // Pin dots take priority while wiring (3D wire tool in DESIGN or pending pin).
-      const pinHits = raycaster.intersectObjects([...handles.pinDots.values()], false).filter((h) => h.object.visible);
+      const pinHits = raycaster.intersectObjects([...handles.pinDots.values()], false).filter((h) => isEffectivelyVisible(h.object));
       if (pinHits.length > 0 && (pendingPinRef.current || activeToolRef.current === 'wire')) {
         const o = pinHits[0].object;
         if (o.userData.pinId && o.userData.componentId) {
@@ -839,7 +1355,7 @@ export function Scene3D({
       }
       const hits = raycaster
         .intersectObjects(dynamic.children, true)
-        .filter((h) => h.object.visible && !(h.object as any).isSprite && !h.object.userData?.wireId);
+        .filter((h) => isEffectivelyVisible(h.object) && !(h.object as any).isSprite && !h.object.userData?.wireId);
       for (const hit of hits) {
         const group = findComponentGroup(hit.object);
         if (group?.userData.componentId) {
@@ -953,6 +1469,9 @@ export function Scene3D({
       handles.materials.clear();
       handles.pinDots.clear();
       handles.compGroups.clear();
+      handles.componentOffsetsMm = {};
+      handles.clipEnabled = false;
+      renderer.localClippingEnabled = false;
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
@@ -1001,6 +1520,7 @@ export function Scene3D({
       group.quaternion.set(comp.transform.rotation[0], comp.transform.rotation[1], comp.transform.rotation[2], comp.transform.rotation[3]);
       group.userData.componentId = cid;
       group.userData.isComponentGroup = true;
+      group.userData.basePosition = group.position.clone();
       h.compGroups.set(cid, group);
 
       let geometry: THREE.BufferGeometry;
@@ -1113,12 +1633,18 @@ export function Scene3D({
             }
             if (ghost) applyGhostToMaterials(modelMats);
             else if (selectedId === cid) applySelectionToMaterials(modelMats);
+            if (h.clipEnabled) {
+              for (const mat of modelMats) applyClippingToMaterial(mat, h.activeClipPlane, true);
+            }
             mesh.visible = false;
             edges.visible = false;
             group.add(model);
             renderedGlb++;
             h.materials.set(cid, modelMats);
             registerAnimatedModel(h.anim, cid, group, model, part, !!ghost);
+            if (h.clipEnabled) {
+              applyClippingToObjectTree(group, h.activeClipPlane, true);
+            }
             if (selectedId === cid) refreshSelectionBox(h, cid);
           })
           .catch(() => {
@@ -1141,37 +1667,8 @@ export function Scene3D({
       return local.add(toThree(comp.transform.position[0], comp.transform.position[1], comp.transform.position[2]));
     };
 
-    for (const wire of Object.values(doc.wires)) {
-      const p1 = pinWorld(wire.from.componentId, wire.from.pinId);
-      const p2 = pinWorld(wire.to.componentId, wire.to.pinId);
-      if (!p1 || !p2) continue;
-      const colorHex = wire.color ? parseInt(wire.color.replace('#', ''), 16) : netColor(doc, wire.netId);
-      const col = ghost ? 0xff8a4d : Number.isFinite(colorHex) ? colorHex : netColor(doc, wire.netId);
-      const mid = p1.clone().add(p2).multiplyScalar(0.5);
-      mid.y += 0.9 + p1.distanceTo(p2) * 0.12;
-      // Lift the endpoints slightly off the PCB along an outward arc for a natural jumper look.
-      const ctrlA = p1.clone().add(new THREE.Vector3(0, 0.35, 0));
-      const ctrlB = p2.clone().add(new THREE.Vector3(0, 0.35, 0));
-      const curve = new THREE.CatmullRomCurve3([p1, ctrlA, mid, ctrlB, p2], false, 'centripetal', 0.5);
-      const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 28, 0.055, 6, false),
-        new THREE.MeshBasicMaterial({ color: col, transparent: ghost, opacity: ghost ? 0.85 : 1 }),
-      );
-      tube.userData.componentId = wire.from.componentId;
-      tube.userData.wireId = wire.id;
-      renderedWires++;
-      h.dynamic.add(tube);
-      // Connector boots at both pin sockets.
-      for (const p of [p1, p2]) {
-        const boot = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.09, 0.09, 0.22, 8),
-          new THREE.MeshBasicMaterial({ color: col, transparent: ghost, opacity: ghost ? 0.85 : 1 }),
-        );
-        boot.position.copy(p);
-        boot.userData.componentId = wire.from.componentId;
-        h.dynamic.add(boot);
-      }
-    }
+    renderedWires = rebuildSceneWires(h, doc, partMap, ghost, null, null);
+    lastWireKeyRef.current = `${doc.meta?.rev ?? 0}|${ghost ? 1 : 0}|${Object.keys(doc.wires).length}|rest`;
 
     // Pin markers for all components (clickable small spheres)
     for (const [cid, comp] of Object.entries(doc.components)) {
@@ -1185,6 +1682,7 @@ export function Scene3D({
           new THREE.MeshBasicMaterial({ color: pin.role === 'power' ? 0xe02424 : pin.role === 'ground' ? 0x4b4b46 : 0x2563eb }),
         );
         dot.position.copy(pos);
+        dot.userData.basePosition = pos.clone();
         dot.userData.componentId = cid;
         dot.userData.pinId = pin.id;
         dot.userData.isPinDot = true;
@@ -1215,11 +1713,25 @@ export function Scene3D({
         (dot.material as THREE.MeshBasicMaterial).color.setHex(0xff5500);
       }
     }
+    for (const dot of h.pinDots.values()) {
+      dot.userData.baseVisible = dot.visible;
+    }
     setSceneStats({ wires: renderedWires, components: Object.keys(doc.components).length, glb: renderedGlb });
+    // Re-apply active non-destructive assembly state (exploded offsets, cutaway plane, step visibility)
+    if (assemblyStateRef.current) {
+      applyAssemblyToHandles(h, doc, catalog, assemblyStateRef.current, selectedId, ghost, lastWireKeyRef);
+    }
     return () => {
       cancelled = true;
     };
   }, [doc, catalog, selectedId, pendingPin, ghost, activeTool, layers?.pinLabels, layers?.sensorCones, collisionsKey, contextRestoreNonce]);
+
+  // ── Non-destructive Exploded View, Cutaway Plane & Assembly Playback ──────
+  useEffect(() => {
+    const h = handlesRef.current;
+    if (!h) return;
+    applyAssemblyToHandles(h, doc, catalog, assemblyState, selectedId, ghost, lastWireKeyRef);
+  }, [assemblyState, doc, catalog, selectedId, ghost, contextRestoreNonce]);
 
   // ── Transform gizmos (Move arrows / Rotate rings) ─────────────────────────
   useEffect(() => {
@@ -1233,6 +1745,7 @@ export function Scene3D({
     if (!selectedId || ghost) return;
     const group = h.compGroups.get(selectedId);
     if (!group) return;
+    h.gizmoGroup.userData.baseGroupPos = group.position.clone();
     const bbox = new THREE.Box3().setFromObject(group);
     const size = bbox.getSize(new THREE.Vector3());
     const center = bbox.getCenter(new THREE.Vector3());
@@ -1455,6 +1968,7 @@ export function Scene3D({
         /* ignore malformed STL previews */
       }
     }
+    if (h.clipEnabled) applyClippingToObjectTree(h.cadGroup, h.activeClipPlane, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cadPreviewsKey, layers?.xray, contextRestoreNonce]);
 
@@ -1491,6 +2005,7 @@ export function Scene3D({
       mesh.scale.setScalar(S);
       mesh.userData.isCadPreview = true;
       mesh.userData.isSinglePreview = true;
+      if (h.clipEnabled) applyClippingToMaterial(material, h.activeClipPlane, true);
       h.cadGroup.add(mesh);
     } catch {
       /* ignore malformed STL previews */

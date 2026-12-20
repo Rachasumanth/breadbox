@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Part, ProjectDoc, Proposal, VerifyResponse } from '../types';
 import type { PinRef } from '../wiring';
 import { Scene3D } from '../Scene3D';
@@ -14,6 +14,7 @@ import type { SimEngineClient } from '../sim/SimEngineClient';
 import { SimArena } from '../sim/render/SimArena';
 import { useSimState, useSimTick } from '../sim/useSimEngine';
 import { TelemetryPanel } from './sim/TelemetryPanel';
+import type { AssemblyState, AssemblyStep } from '../design/explodedView';
 import { activeBoardInstance, mainFilePath } from '../ide/vfs';
 import type { FileMenuActions } from './TopBar';
 import {
@@ -26,6 +27,12 @@ import {
   resolvePinDefine,
   WIRE_COLORS,
 } from './helpers';
+
+const AssemblyPanel = lazy(() => import('./AssemblyPanel').then((m) => ({ default: m.AssemblyPanel })));
+const FmeaPanel = lazy(() => import('./sim/FmeaPanel').then((m) => ({ default: m.FmeaPanel })));
+const SurvivalCertificatePanel = lazy(() =>
+  import('./sim/SurvivalCertificatePanel').then((m) => ({ default: m.SurvivalCertificatePanel })),
+);
 
 export type MobileTab = 'workspace' | 'agent' | 'telemetry' | 'export';
 type MobileMode = 'design' | 'wire' | 'code' | 'simulate';
@@ -130,6 +137,13 @@ export interface MobileAppProps {
   wireOrthogonal?: boolean;
   wireAutoRoute?: boolean;
   onDocChange?: (fn: (d: ProjectDoc) => ProjectDoc) => void;
+  assemblyOpen?: boolean;
+  assemblyState?: AssemblyState | null;
+  assemblySteps?: AssemblyStep[];
+  onAssemblyToggle?: () => void;
+  onAssemblyChange?: (next: AssemblyState) => void;
+  onAssemblyClose?: () => void;
+  onAskAgentPrompt?: (prompt?: string) => void;
 }
 
 const MODES: Array<{ id: MobileMode; label: string; icon: IconName }> = [
@@ -144,6 +158,7 @@ export function MobileApp(p: MobileAppProps) {
   const [sheetTab, setSheetTab] = useState<'parts' | 'outliner'>('parts');
   const [wireSheetTab, setWireSheetTab] = useState<'netlist' | 'inspector'>('netlist');
   const [agentSheetTab, setAgentSheetTab] = useState<'ai' | 'inspector'>('ai');
+  const [simSheetTab, setSimSheetTab] = useState<'live' | 'fmea' | 'survival'>('live');
   const [mobilePin, setMobilePin] = useState<MobilePinInfo | null>(null);
   const isSim = p.mode === 'simulate';
   const isCode = p.mode === 'code';
@@ -301,6 +316,7 @@ export function MobileApp(p: MobileAppProps) {
                 if (!p.previewing && !p.readOnly) p.onPinClick(ref);
               }}
               ghost={p.previewing}
+              assemblyState={p.mode === 'design' && p.assemblyOpen ? p.assemblyState ?? null : null}
             />
           )}
           {p.previewing && <div className="m-stage-banner">Previewing AI proposal — staged changes shown in orange</div>}
@@ -340,7 +356,31 @@ export function MobileApp(p: MobileAppProps) {
                   <Icon name="sparkles" size={16} />
                   <span>AI Co-Pilot{p.errorCount + p.warningCount > 0 ? ` (${p.errorCount + p.warningCount})` : ''}</span>
                 </button>
+                {p.mode === 'design' && p.onAssemblyToggle && (
+                  <button
+                    type="button"
+                    className={`m-tool ${p.assemblyOpen ? 'is-active' : ''}`}
+                    onClick={p.onAssemblyToggle}
+                    aria-pressed={!!p.assemblyOpen}
+                    data-testid="mobile-assembly-toggle-btn"
+                  >
+                    <Icon name="layers" size={16} />
+                    <span>Assembly</span>
+                  </button>
+                )}
               </div>
+              {p.mode === 'design' && p.assemblyOpen && p.assemblyState && p.onAssemblyChange && (
+                <div className="assembly-overlay is-mobile">
+                  <Suspense fallback={<div className="assembly-panel"><div className="empty-note">Loading Assembly…</div></div>}>
+                    <AssemblyPanel
+                      state={p.assemblyState}
+                      onChange={p.onAssemblyChange}
+                      steps={p.assemblySteps}
+                      onClose={p.onAssemblyClose ?? p.onAssemblyToggle}
+                    />
+                  </Suspense>
+                </div>
+              )}
               <button type="button" className="m-cube-btn" onClick={() => p.onToast('Drag the 3D scene to orbit · pinch or scroll to zoom.')} aria-label="3D orientation">
                 <Icon name="cube" size={18} />
               </button>
@@ -497,7 +537,71 @@ export function MobileApp(p: MobileAppProps) {
           {p.mobileTab === 'workspace' && p.mode === 'simulate' && (
             <>
               <MobileSimControls engine={p.simEngine} />
-              <TelemetryPanel engine={p.simEngine} hilStatus={p.hilStatus} hilConnected={p.hilConnected} onHilConnect={p.onHilConnect} />
+              <div className="m-sheet-tabs" role="tablist" aria-label="Simulation mobile panels">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={simSheetTab === 'live'}
+                  className={simSheetTab === 'live' ? 'is-active' : ''}
+                  onClick={() => setSimSheetTab('live')}
+                  data-testid="mobile-sim-tab-live"
+                >
+                  Live
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={simSheetTab === 'fmea'}
+                  className={simSheetTab === 'fmea' ? 'is-active' : ''}
+                  onClick={() => setSimSheetTab('fmea')}
+                  data-testid="mobile-sim-tab-fmea"
+                >
+                  FMEA (7)
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={simSheetTab === 'survival'}
+                  className={simSheetTab === 'survival' ? 'is-active' : ''}
+                  onClick={() => setSimSheetTab('survival')}
+                  data-testid="mobile-sim-tab-survival"
+                >
+                  Survival
+                </button>
+              </div>
+              <div style={{ display: simSheetTab === 'live' ? 'block' : 'none' }}>
+                <TelemetryPanel
+                  engine={p.simEngine}
+                  hilStatus={p.hilStatus}
+                  hilConnected={p.hilConnected}
+                  onHilConnect={p.onHilConnect}
+                />
+              </div>
+              <div style={{ display: simSheetTab === 'fmea' ? 'block' : 'none', padding: '4px 0' }}>
+                <Suspense fallback={<div className="empty-note">Loading FMEA Matrix…</div>}>
+                  <FmeaPanel
+                    doc={p.doc}
+                    onToast={p.onToast}
+                    onAskAgentToFix={
+                      p.onAskAgentPrompt
+                        ? (row, report) => {
+                            const codes = row.triggeredCodes.length ? row.triggeredCodes.join(', ') : 'none';
+                            p.onAskAgentPrompt!(
+                              `Fix the highest-risk FMEA failure mode "${row.title}" (${row.faultId}, RPN ${row.rpn}: S=${row.severity} × O=${row.occurrence} × D=${row.detection}, triggered codes: ${codes}). Coverage is ${report.summary.detectionCoveragePct.toFixed(1)}%. Recommended mitigation: ${row.mitigation}`,
+                            );
+                          }
+                        : undefined
+                    }
+                  />
+                </Suspense>
+              </div>
+              <div style={{ display: simSheetTab === 'survival' ? 'block' : 'none', padding: '4px 0' }}>
+                <MobileSurvivalSlot
+                  engine={p.simEngine}
+                  onToast={p.onToast}
+                  onAskAgent={p.onAskAgentPrompt ? (prompt) => p.onAskAgentPrompt!(prompt) : undefined}
+                />
+              </div>
             </>
           )}
 
@@ -818,6 +922,27 @@ function MobileCodeSheet({
         </div>
       )}
     </div>
+  );
+}
+
+function MobileSurvivalSlot({
+  engine,
+  onToast,
+  onAskAgent,
+}: {
+  engine: SimEngineClient;
+  onToast?: (msg: string) => void;
+  onAskAgent?: (prompt: string) => void;
+}) {
+  const simState = useSimState(engine);
+  return (
+    <Suspense fallback={<div className="empty-note">Loading Survival Sweep…</div>}>
+      <SurvivalCertificatePanel
+        manifest={simState.manifest}
+        onToast={onToast}
+        onAskAgent={onAskAgent}
+      />
+    </Suspense>
   );
 }
 

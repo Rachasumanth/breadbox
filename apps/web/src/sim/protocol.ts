@@ -72,6 +72,16 @@ export interface TelemetrySample {
   collision: number; // 1 = touching obstacle
 }
 
+export interface PinEdge {
+  /** Timestamp in seconds (MCU cycle clock when available). */
+  t: number;
+  /** Digital logic level after transition. */
+  level: 0 | 1;
+}
+
+/** Maximum raw pin edge transitions retained per channel in a single SimFrame. */
+export const MAX_PIN_EDGES_PER_FRAME = 128;
+
 export interface SimFrame {
   type: 'frame';
   seq: number;
@@ -116,6 +126,8 @@ export interface SimFrame {
   };
   serial: string[];
   telemetry: TelemetrySample[];
+  /** Bounded per-channel digital pin transition edges emitted since the previous frame. */
+  pinEdges?: Record<string, PinEdge[]>;
   mcu?: {
     pins?: Record<string, number>;
     leds?: Record<string, number>;

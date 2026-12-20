@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BomItem, Part, ProjectDoc, VerifyResponse } from '../types';
-import type { CadResponse, CadKind } from '../api';
+import { buildHarness, generateDxf, type CadResponse, type CadKind, type HarnessResponse } from '../api';
 import { Scene3D } from '../Scene3D';
 import { sanitizeDownloadFilename } from '../zip';
+import { downloadText } from '../serial';
 import { Icon, type IconName } from './icons';
 import { Spinner } from './controls';
 import { TemplateArt } from './glyphs';
@@ -184,6 +185,9 @@ export function ExportKit({
   const [zoomed, setZoomed] = useState(false);
   const [xray, setXray] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  const [dxfBusy, setDxfBusy] = useState(false);
+  const [harnessBusy, setHarnessBusy] = useState(false);
+  const [harnessInfo, setHarnessInfo] = useState<HarnessResponse | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -214,6 +218,40 @@ export function ExportKit({
   };
 
   const slugName = slug(doc.meta.name);
+
+  const handleDownloadDxf = async () => {
+    if (dxfBusy) return;
+    setDxfBusy(true);
+    setExportError(null);
+    try {
+      const res = await generateDxf(doc);
+      const filename = sanitizeDownloadFilename(res.filename || `${slugName}_chassis_cutplan.dxf`, `${slugName}_chassis_cutplan.dxf`);
+      downloadText(filename, res.dxf, res.mime || 'application/dxf');
+      onToast(`Downloaded DXF R12 (${res.entityCount} entities · ${res.layerNames.join(', ')}).`);
+    } catch (e) {
+      reportDownloadError(`DXF export failed: ${(e as Error).message}`);
+    } finally {
+      setDxfBusy(false);
+    }
+  };
+
+  const handleDownloadHarness = async () => {
+    if (harnessBusy) return;
+    setHarnessBusy(true);
+    setExportError(null);
+    try {
+      const res = await buildHarness(doc);
+      setHarnessInfo(res);
+      const filename = sanitizeDownloadFilename(`${slugName}_harness_schedule.csv`, `${slugName}_harness_schedule.csv`);
+      downloadText(filename, res.csv, 'text/csv;charset=utf-8');
+      onToast(`Downloaded Wire Harness CSV (${res.sheet.summary.wireCount} wires · ${Math.round(res.sheet.summary.totalLengthMm)} mm total).`);
+    } catch (e) {
+      reportDownloadError(`Wire harness export failed: ${(e as Error).message}`);
+    } finally {
+      setHarnessBusy(false);
+    }
+  };
+
   const items = bom?.items ?? [];
   const isChecked = (partId: string) => checked[partId] ?? true;
   const selectedTotal = items.reduce((s, it) => s + (isChecked(it.partId) ? it.lineInr ?? 0 : 0), 0);
@@ -522,9 +560,21 @@ export function ExportKit({
           <h3>3D Print Files (STL)</h3>
           <p>3D Printable Parts (Generated &amp; Verified) · parametric enclosure + mounting plate from your layout</p>
         </div>
-        <button type="button" className="btn btn-outline btn-sm" onClick={onGenerateCad} disabled={cadBusy}>
-          <Icon name="refresh" size={13} /> {cadBusy ? 'Generating…' : 'Regenerate STLs'}
-        </button>
+        <div className="export-head-btns" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => void handleDownloadDxf()}
+            disabled={dxfBusy}
+            data-testid="export-dxf-btn"
+          >
+            {dxfBusy ? <Spinner small /> : <Icon name="download" size={13} />}
+            {dxfBusy ? 'Generating DXF…' : 'Download DXF R12 (Laser/CNC)'}
+          </button>
+          <button type="button" className="btn btn-outline btn-sm" onClick={onGenerateCad} disabled={cadBusy}>
+            <Icon name="refresh" size={13} /> {cadBusy ? 'Generating…' : 'Regenerate STLs'}
+          </button>
+        </div>
       </div>
       {cadError && <div className="stl-error">{cadError}</div>}
       <div className="stl-grid">
@@ -541,6 +591,39 @@ export function ExportKit({
       )}
     </div>
   );
+
+  const renderHarnessBenchNote = (testId = 'harness-bench-note') => {
+    const byAwgEntries = harnessInfo
+      ? Object.entries(harnessInfo.sheet.summary.byAwg ?? {}).map(([awg, val]) => {
+          if (val && typeof val === 'object' && 'count' in val) {
+            const len = typeof val.lengthMm === 'number' && Number.isFinite(val.lengthMm) ? ` · ${Math.round(val.lengthMm)}mm` : '';
+            return `${awg} (${val.count}${len})`;
+          }
+          return `${awg} (${String(val)})`;
+        })
+      : [];
+    return (
+      <div className="harness-bench-note mono" data-testid={testId}>
+        {harnessInfo ? (
+          <>
+            <span>
+              <b>Bench Harness:</b> {harnessInfo.sheet.summary.wireCount} wires · {Math.round(harnessInfo.sheet.summary.totalLengthMm)} mm total
+              {byAwgEntries.length > 0 ? ` · AWG: ${byAwgEntries.join(', ')}` : ''}
+            </span>
+            {harnessInfo.qrUri && (
+              <span className="harness-qr-uri" title={harnessInfo.qrUri}>
+                QR: {harnessInfo.qrUri}
+              </span>
+            )}
+          </>
+        ) : (
+          <span>
+            <b>AWG &amp; Bench QR:</b> Power nets auto-size up to 18–22 AWG; signal leads default to 26–28 AWG. Export CSV to generate checksum &amp; bench QR URI.
+          </span>
+        )}
+      </div>
+    );
+  };
 
   // ── Wiring panel ───────────────────────────────────────────────────────────
   const renderWiringDesktop = () => (
@@ -607,10 +690,21 @@ export function ExportKit({
           <button type="button" className="btn btn-outline" onClick={goNext}>
             {safeStepIdx >= steps.length - 1 ? 'Mark All Complete' : `Next Step: Step ${safeStepIdx + 2}`} <Icon name="arrowRight" size={14} />
           </button>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => void handleDownloadHarness()}
+            disabled={harnessBusy}
+            data-testid="export-harness-btn"
+          >
+            {harnessBusy ? <Spinner small /> : <Icon name="download" size={14} />}
+            {harnessBusy ? 'Building CSV…' : 'Download Wire Harness CSV'}
+          </button>
           <button type="button" className="btn btn-outline" onClick={() => window.print()}>
             <Icon name="printer" size={14} /> Print Wiring Sheet (PDF)
           </button>
         </div>
+        {renderHarnessBenchNote('harness-bench-note')}
         <div className="safety-banner">
           <Icon name="warning" size={15} />
           Ensure battery switch is OFF before connecting VCC lines.
@@ -738,6 +832,16 @@ export function ExportKit({
         <div className="safety-tip">
           <b>Safety Tip:</b> Make sure battery power is disconnected before connecting logic lines.
         </div>
+        <button
+          type="button"
+          className="btn btn-outline full-btn"
+          onClick={() => void handleDownloadHarness()}
+          disabled={harnessBusy}
+          data-testid="export-harness-btn-mobile"
+        >
+          <Icon name="download" size={14} /> {harnessBusy ? 'Building CSV…' : 'Download Wire Harness CSV'}
+        </button>
+        {renderHarnessBenchNote('harness-bench-note-mobile')}
         <button type="button" className="btn btn-outline full-btn" onClick={() => window.print()}>
           View Full Schematic (PDF)
         </button>

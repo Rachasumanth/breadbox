@@ -31,6 +31,7 @@ export const TOOL_MAPPING: readonly ToolMappingEntry[] = [
   { legacyName: 'get_component_spec', sdkName: 'inspect_part_specs', relation: 'alias' },
   { legacyName: 'run_erc', sdkName: 'get_diagnostics', relation: 'alias', notes: 'SDK also runs mechanical + CAD DFM checks.' },
   { legacyName: 'simulate_power_budget', sdkName: null, relation: 'legacy-only', notes: 'Direct DC rail solver across idle/start/stall/burst scenarios.' },
+  { legacyName: 'run_fmea', sdkName: 'run_fmea', relation: 'exact', notes: 'Read-only deterministic fault-injection FMEA matrix using ERC and power verifiers.' },
   { legacyName: 'read_firmware', sdkName: 'vfs_read', relation: 'alias', notes: 'Registry returns full firmware object; SDK reads line ranges.' },
   { legacyName: 'get_bom', sdkName: null, relation: 'legacy-only', notes: 'Used by POST /bom and MCP.' },
   {

@@ -19,7 +19,9 @@ import { Icon } from '../icons';
 import { RLStudio, type RlBackendBadge } from './RLStudio';
 import type { RlStudioController } from './useRlStudio';
 import { DeviceProbePanel } from './DeviceProbePanel';
+import { FmeaPanel } from './FmeaPanel';
 import { ScenariosPanel } from './ScenariosPanel';
+import { SurvivalCertificatePanel } from './SurvivalCertificatePanel';
 import { getSimCapabilities, type SimSubMode } from './simHelpers';
 
 const ALL_CAMERA_MODES: Array<{ id: CameraMode; label: string; mobileOnly?: boolean }> = [
@@ -608,16 +610,19 @@ export function SimulateLayer({
   onSelectComponent?: (id: string | null) => void;
   onSaveTestScript?: (path: string, content: string) => void;
   onOpenDesign?: () => void;
-  onAskAgent?: () => void;
+  onAskAgent?: (prompt?: string) => void;
   onLoadExample?: () => void;
 }) {
   const state = useSimState(engine);
   const [panelOpen, setPanelOpen] = useState(true);
   const [localSelectedId, setLocalSelectedId] = useState<string | null>(null);
   const [leftTab, setLeftTab] = useState<'devices' | 'arena'>('devices');
+  const [scenarioTab, setScenarioTab] = useState<'scenarios' | 'fmea' | 'survival'>('scenarios');
   const [arenaAccordionOpen, setArenaAccordionOpen] = useState(false);
   const [cloudSim, setCloudSim] = useState<{ status: 'idle' | 'busy' | 'ok' | 'err'; label: string }>({ status: 'idle', label: 'Cloud Sim offload' });
+  const [bottomClearancePx, setBottomClearancePx] = useState<number | null>(null);
   const docIdRef = useRef<string | undefined>(doc?.id);
+  const simLayerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (docIdRef.current !== doc?.id) {
@@ -640,6 +645,91 @@ export function SimulateLayer({
 
   // Fallback away from RL Studio if current project is stationary IoT.
   const effectiveSubMode: SimSubMode = subMode === 'rl' && !caps.hasRl ? 'sandbox' : subMode;
+  const isReliabilityTab = effectiveSubMode === 'scenarios' && (scenarioTab === 'fmea' || scenarioTab === 'survival');
+
+  useEffect(() => {
+    if (!isReliabilityTab || typeof window === 'undefined' || typeof document === 'undefined') {
+      setBottomClearancePx(null);
+      return;
+    }
+
+    let teleResizeObs: ResizeObserver | null = null;
+    let toolbarResizeObs: ResizeObserver | null = null;
+    let observedTele: Element | null = null;
+    let observedToolbar: Element | null = null;
+
+    const measure = () => {
+      const layerEl = simLayerRef.current;
+      if (!layerEl) return;
+      const layerRect = layerEl.getBoundingClientRect();
+      let highestObstacleTop = layerRect.bottom;
+
+      const teleEl = document.querySelector('.tele-drawer');
+      if (teleEl && teleEl !== observedTele) {
+        teleResizeObs?.disconnect();
+        observedTele = teleEl;
+        if (typeof ResizeObserver !== 'undefined') {
+          teleResizeObs = new ResizeObserver(measure);
+          teleResizeObs.observe(teleEl);
+        }
+      } else if (!teleEl && observedTele) {
+        teleResizeObs?.disconnect();
+        observedTele = null;
+      }
+
+      const toolbarEl = layerEl.querySelector('.sim-toolbar-wrap');
+      if (toolbarEl && toolbarEl !== observedToolbar) {
+        toolbarResizeObs?.disconnect();
+        observedToolbar = toolbarEl;
+        if (typeof ResizeObserver !== 'undefined') {
+          toolbarResizeObs = new ResizeObserver(measure);
+          toolbarResizeObs.observe(toolbarEl);
+        }
+      }
+
+      if (teleEl) {
+        const rect = teleEl.getBoundingClientRect();
+        if (rect.height > 0) highestObstacleTop = Math.min(highestObstacleTop, rect.top);
+      }
+      if (toolbarEl) {
+        const rect = toolbarEl.getBoundingClientRect();
+        if (rect.height > 0) highestObstacleTop = Math.min(highestObstacleTop, rect.top);
+      }
+
+      const raw = Math.round(layerRect.bottom - highestObstacleTop + 10);
+      const maxAllowed = Math.max(80, Math.round(layerRect.height - 170));
+      const clamped = Math.max(16, Math.min(raw, maxAllowed));
+      setBottomClearancePx((prev) => (prev === clamped ? prev : clamped));
+    };
+
+    let rafId: number | null = null;
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        measure();
+      });
+    };
+
+    measure();
+    scheduleMeasure();
+
+    const mutationObs =
+      typeof MutationObserver !== 'undefined' ? new MutationObserver(scheduleMeasure) : null;
+    mutationObs?.observe(document.body, {
+      childList: true,
+      subtree: true,
+    });
+    window.addEventListener('resize', scheduleMeasure);
+
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', scheduleMeasure);
+      mutationObs?.disconnect();
+      teleResizeObs?.disconnect();
+      toolbarResizeObs?.disconnect();
+    };
+  }, [isReliabilityTab, panelOpen]);
 
   const runCloudSim = async () => {
     if (!doc || cloudSim.status === 'busy') return;
@@ -697,7 +787,7 @@ export function SimulateLayer({
               </button>
             )}
             {onAskAgent && (
-              <button type="button" className="btn" onClick={onAskAgent}>
+              <button type="button" className="btn" onClick={() => onAskAgent()}>
                 Ask Agent to Build
               </button>
             )}
@@ -766,8 +856,30 @@ export function SimulateLayer({
     );
   }
 
+  const openReliabilityTab = (tab: 'fmea' | 'survival') => {
+    setScenarioTab(tab);
+    setPanelOpen(true);
+    onSubMode('scenarios');
+  };
+
+  const panelWrapInlineStyle = isReliabilityTab
+    ? {
+        bottom:
+          bottomClearancePx !== null
+            ? `${bottomClearancePx}px`
+            : 'calc(var(--tele-bottom, 246px) + 58px)',
+      }
+    : undefined;
+
+  const panelInlineStyle =
+    effectiveSubMode === 'scenarios' && scenarioTab === 'fmea'
+      ? { width: 'min(680px, calc(100vw - 36px))', maxHeight: '100%' }
+      : effectiveSubMode === 'scenarios' && scenarioTab === 'survival'
+        ? { width: 'min(460px, calc(100vw - 36px))', maxHeight: '100%' }
+        : undefined;
+
   return (
-    <div className="sim-layer">
+    <div className="sim-layer" ref={simLayerRef}>
       <SimSubBar
         engine={engine}
         subMode={effectiveSubMode}
@@ -793,10 +905,85 @@ export function SimulateLayer({
       ) : (
         <>
           {panelOpen ? (
-            <div className="arena-panel-wrap">
-              <aside className="arena-panel sim-left-panel" aria-label={effectiveSubMode === 'scenarios' ? 'Scenario runner' : 'Devices and environment'}>
+            <div className="arena-panel-wrap" style={panelWrapInlineStyle}>
+              <aside
+                className="arena-panel sim-left-panel"
+                style={panelInlineStyle}
+                aria-label={effectiveSubMode === 'scenarios' ? 'Scenarios and reliability checks' : 'Devices and environment'}
+              >
                 {effectiveSubMode === 'scenarios' ? (
-                  <ScenariosPanel doc={doc} engine={engine} onSaveTestScript={onSaveTestScript} onToast={onToast} />
+                  <>
+                    <div
+                      className="sim-left-tabs"
+                      role="tablist"
+                      aria-label="Scenario and reliability tools"
+                      style={{ gridTemplateColumns: '1fr 1fr 1fr' }}
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={scenarioTab === 'scenarios'}
+                        className={scenarioTab === 'scenarios' ? 'is-active' : ''}
+                        onClick={() => setScenarioTab('scenarios')}
+                        data-testid="sim-scenarios-tab-list"
+                      >
+                        Scenarios
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={scenarioTab === 'fmea'}
+                        className={scenarioTab === 'fmea' ? 'is-active' : ''}
+                        onClick={() => setScenarioTab('fmea')}
+                        data-testid="sim-scenarios-tab-fmea"
+                      >
+                        FMEA (7)
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={scenarioTab === 'survival'}
+                        className={scenarioTab === 'survival' ? 'is-active' : ''}
+                        onClick={() => setScenarioTab('survival')}
+                        data-testid="sim-scenarios-tab-survival"
+                      >
+                        Survival
+                      </button>
+                    </div>
+                    {scenarioTab === 'scenarios' && (
+                      <ScenariosPanel doc={doc} engine={engine} onSaveTestScript={onSaveTestScript} onToast={onToast} />
+                    )}
+                    <div hidden={scenarioTab !== 'fmea'} style={{ display: scenarioTab === 'fmea' ? 'block' : 'none' }}>
+                      <FmeaPanel
+                        doc={doc}
+                        active={effectiveSubMode === 'scenarios' && scenarioTab === 'fmea'}
+                        onToast={onToast}
+                        onAskAgentToFix={
+                          onAskAgent
+                            ? (row) => {
+                                onAskAgent(
+                                  `Fix the top FMEA risk in this project: ${row.title} (S${row.severity}×O${row.occurrence}×D${row.detection} = RPN ${row.rpn}). ` +
+                                    `Triggered codes: ${row.triggeredCodes.join(', ') || 'none'}. Recommended mitigation: ${row.mitigation}`,
+                                );
+                              }
+                            : undefined
+                        }
+                      />
+                    </div>
+                    <div hidden={scenarioTab !== 'survival'} style={{ display: scenarioTab === 'survival' ? 'block' : 'none' }}>
+                      <SurvivalCertificatePanel
+                        manifest={state.manifest}
+                        onToast={onToast}
+                        onAskAgent={
+                          onAskAgent
+                            ? (prompt) => {
+                                onAskAgent(prompt);
+                              }
+                            : undefined
+                        }
+                      />
+                    </div>
+                  </>
                 ) : caps.isMobile ? (
                   <>
                     <div className="sim-left-tabs" role="tablist">
@@ -808,13 +995,40 @@ export function SimulateLayer({
                       </button>
                     </div>
                     {leftTab === 'devices' ? (
-                      <DeviceProbePanel
-                        doc={doc}
-                        catalog={catalog}
-                        engine={engine}
-                        selectedComponentId={selId}
-                        onSelectComponent={setSelId}
-                      />
+                      <>
+                        <DeviceProbePanel
+                          doc={doc}
+                          catalog={catalog}
+                          engine={engine}
+                          selectedComponentId={selId}
+                          onSelectComponent={setSelId}
+                        />
+                        <div className="sim-accordion" style={{ gap: 5 }}>
+                          <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                            Reliability Checks
+                          </span>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              style={{ justifyContent: 'center' }}
+                              onClick={() => openReliabilityTab('fmea')}
+                              data-testid="sim-open-fmea-btn"
+                            >
+                              FMEA Matrix
+                            </button>
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              style={{ justifyContent: 'center' }}
+                              onClick={() => openReliabilityTab('survival')}
+                              data-testid="sim-open-survival-btn"
+                            >
+                              Survival Sweep
+                            </button>
+                          </div>
+                        </div>
+                      </>
                     ) : (
                       <ArenaPanel engine={engine} showPose={true} embedded={true} />
                     )}
@@ -828,6 +1042,31 @@ export function SimulateLayer({
                       selectedComponentId={selId}
                       onSelectComponent={setSelId}
                     />
+                    <div className="sim-accordion" style={{ gap: 5 }}>
+                      <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                        Reliability Checks
+                      </span>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 5 }}>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ justifyContent: 'center' }}
+                          onClick={() => openReliabilityTab('fmea')}
+                          data-testid="sim-open-fmea-btn"
+                        >
+                          FMEA Matrix
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-btn"
+                          style={{ justifyContent: 'center' }}
+                          onClick={() => openReliabilityTab('survival')}
+                          data-testid="sim-open-survival-btn"
+                        >
+                          Survival Sweep
+                        </button>
+                      </div>
+                    </div>
                     <div className="sim-accordion">
                       <button
                         type="button"

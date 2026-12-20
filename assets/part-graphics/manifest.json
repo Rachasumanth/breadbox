@@ -108,7 +108,12 @@
       "water-level-sensor",
       "wheel-65mm-rubber",
       "ws2812b-led-strip"
-    ]
+    ],
+    "wave3": {
+      "method": "local agy CLI (Nano Banana / gemini-nano-banana-3) 3-panel transparent sheet per part (display + top + bottom), 10 parallel workers, reference = 3D model iso QA render",
+      "sheets": 50,
+      "parts": 50
+    }
   },
   "parts": {
     "arduino-uno-r3": {
@@ -4072,6 +4077,1793 @@
           "bytes": 4140,
           "sourceWidth": 640,
           "sourceHeight": 640
+        }
+      }
+    },
+    "mq-3-gas": {
+      "name": "MQ-3 Alcohol Vapour Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 18360,
+          "sourceWidth": 363,
+          "sourceHeight": 291
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15912,
+          "sourceWidth": 364,
+          "sourceHeight": 291
+        }
+      }
+    },
+    "mq-4-gas": {
+      "name": "MQ-4 Methane / CNG Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 20500,
+          "sourceWidth": 390,
+          "sourceHeight": 260
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 16264,
+          "sourceWidth": 389,
+          "sourceHeight": 260
+        }
+      }
+    },
+    "mq-5-gas": {
+      "name": "MQ-5 LPG / Natural Gas Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 18698,
+          "sourceWidth": 377,
+          "sourceHeight": 276
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 16180,
+          "sourceWidth": 377,
+          "sourceHeight": 276
+        }
+      }
+    },
+    "mq-6-gas": {
+      "name": "MQ-6 LPG / Butane Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 20464,
+          "sourceWidth": 367,
+          "sourceHeight": 268
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 16284,
+          "sourceWidth": 367,
+          "sourceHeight": 268
+        }
+      }
+    },
+    "mq-7-gas": {
+      "name": "MQ-7 Carbon Monoxide Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19310,
+          "sourceWidth": 386,
+          "sourceHeight": 270
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19166,
+          "sourceWidth": 385,
+          "sourceHeight": 269
+        }
+      }
+    },
+    "mq-8-gas": {
+      "name": "MQ-8 Hydrogen Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 21530,
+          "sourceWidth": 381,
+          "sourceHeight": 256
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19390,
+          "sourceWidth": 383,
+          "sourceHeight": 256
+        }
+      }
+    },
+    "mq-9-gas": {
+      "name": "MQ-9 CO / Flammable Gas Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 18574,
+          "sourceWidth": 394,
+          "sourceHeight": 292
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 16592,
+          "sourceWidth": 394,
+          "sourceHeight": 292
+        }
+      }
+    },
+    "mq-131-gas": {
+      "name": "MQ-131 Ozone Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19664,
+          "sourceWidth": 386,
+          "sourceHeight": 267
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 16724,
+          "sourceWidth": 387,
+          "sourceHeight": 267
+        }
+      }
+    },
+    "mq-136-gas": {
+      "name": "MQ-136 Hydrogen Sulfide Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19390,
+          "sourceWidth": 386,
+          "sourceHeight": 273
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15396,
+          "sourceWidth": 386,
+          "sourceHeight": 273
+        }
+      }
+    },
+    "mq-137-gas": {
+      "name": "MQ-137 Ammonia Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19982,
+          "sourceWidth": 371,
+          "sourceHeight": 276
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 17444,
+          "sourceWidth": 372,
+          "sourceHeight": 276
+        }
+      }
+    },
+    "mq-138-gas": {
+      "name": "MQ-138 VOC / Formaldehyde Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 21860,
+          "sourceWidth": 388,
+          "sourceHeight": 268
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15808,
+          "sourceWidth": 388,
+          "sourceHeight": 268
+        }
+      }
+    },
+    "mics-5524": {
+      "name": "MiCS-5524 VOC / Hydrogen Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 17318,
+          "sourceWidth": 371,
+          "sourceHeight": 254
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 16178,
+          "sourceWidth": 371,
+          "sourceHeight": 254
+        }
+      }
+    },
+    "mics-6814": {
+      "name": "MiCS-6814 3-Channel Gas Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 102,
+        "h": 68
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "CO",
+          "NH3",
+          "NO2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 341,
+          "bytes": 17762,
+          "sourceWidth": 408,
+          "sourceHeight": 248
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 341,
+          "bytes": 18140,
+          "sourceWidth": 410,
+          "sourceHeight": 248
+        }
+      }
+    },
+    "ze08-ch2o": {
+      "name": "ZE08-CH2O Formaldehyde Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 21550,
+          "sourceWidth": 390,
+          "sourceHeight": 260
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 17166,
+          "sourceWidth": 390,
+          "sourceHeight": 260
+        }
+      }
+    },
+    "mh-z19b": {
+      "name": "MH-Z19B NDIR CO2 Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15592,
+          "sourceWidth": 391,
+          "sourceHeight": 252
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14346,
+          "sourceWidth": 391,
+          "sourceHeight": 252
+        }
+      }
+    },
+    "scd30": {
+      "name": "SCD30 CO2 / RH / Temp Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15302,
+          "sourceWidth": 389,
+          "sourceHeight": 252
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12644,
+          "sourceWidth": 389,
+          "sourceHeight": 252
+        }
+      }
+    },
+    "scd40": {
+      "name": "SCD40 CO2 Sensor Breakout",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 10418,
+          "sourceWidth": 351,
+          "sourceHeight": 408
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 10772,
+          "sourceWidth": 352,
+          "sourceHeight": 409
+        }
+      }
+    },
+    "scd41": {
+      "name": "SCD41 CO2 Sensor Breakout",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12334,
+          "sourceWidth": 355,
+          "sourceHeight": 376
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 10180,
+          "sourceWidth": 355,
+          "sourceHeight": 376
+        }
+      }
+    },
+    "senseair-s8": {
+      "name": "Senseair S8 CO2 Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13370,
+          "sourceWidth": 389,
+          "sourceHeight": 264
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 11874,
+          "sourceWidth": 389,
+          "sourceHeight": 264
+        }
+      }
+    },
+    "cm1106": {
+      "name": "CM1106 NDIR CO2 Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15480,
+          "sourceWidth": 387,
+          "sourceHeight": 282
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14080,
+          "sourceWidth": 386,
+          "sourceHeight": 281
+        }
+      }
+    },
+    "sgp30": {
+      "name": "SGP30 TVOC / eCO2 Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14274,
+          "sourceWidth": 363,
+          "sourceHeight": 400
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13762,
+          "sourceWidth": 362,
+          "sourceHeight": 400
+        }
+      }
+    },
+    "sgp40": {
+      "name": "SGP40 VOC Index Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 17406,
+          "sourceWidth": 372,
+          "sourceHeight": 309
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 18438,
+          "sourceWidth": 372,
+          "sourceHeight": 309
+        }
+      }
+    },
+    "sgp41": {
+      "name": "SGP41 VOC + NOx Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19238,
+          "sourceWidth": 386,
+          "sourceHeight": 266
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 19318,
+          "sourceWidth": 386,
+          "sourceHeight": 266
+        }
+      }
+    },
+    "ccs811": {
+      "name": "CCS811 eCO2 / TVOC Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13644,
+          "sourceWidth": 361,
+          "sourceHeight": 342
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12786,
+          "sourceWidth": 361,
+          "sourceHeight": 342
+        }
+      }
+    },
+    "bme680": {
+      "name": "BME680 4-in-1 Environmental Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 11678,
+          "sourceWidth": 384,
+          "sourceHeight": 288
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12370,
+          "sourceWidth": 384,
+          "sourceHeight": 288
+        }
+      }
+    },
+    "pms5003": {
+      "name": "PMS5003 Laser Dust Sensor (PM1/2.5/10)",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 7778,
+          "sourceWidth": 368,
+          "sourceHeight": 293
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 8422,
+          "sourceWidth": 367,
+          "sourceHeight": 293
+        }
+      }
+    },
+    "pms7003": {
+      "name": "PMS7003 Mini Laser Dust Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 7002,
+          "sourceWidth": 376,
+          "sourceHeight": 317
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 7976,
+          "sourceWidth": 376,
+          "sourceHeight": 317
+        }
+      }
+    },
+    "sds011": {
+      "name": "SDS011 PM2.5 Air Quality Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 145,
+        "h": 141
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "TX",
+          "RX"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 498,
+          "bytes": 10118,
+          "sourceWidth": 347,
+          "sourceHeight": 372
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 498,
+          "bytes": 10410,
+          "sourceWidth": 346,
+          "sourceHeight": 371
+        }
+      }
+    },
+    "gp2y1010au": {
+      "name": "GP2Y1010AU0F Optical Dust Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 6960,
+          "sourceWidth": 378,
+          "sourceHeight": 304
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 7692,
+          "sourceWidth": 376,
+          "sourceHeight": 304
+        }
+      }
+    },
+    "me2-o2": {
+      "name": "ME2-O2 Oxygen Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 16232,
+          "sourceWidth": 385,
+          "sourceHeight": 314
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15390,
+          "sourceWidth": 385,
+          "sourceHeight": 314
+        }
+      }
+    },
+    "rain-sensor-yl83": {
+      "name": "YL-83 Rain Drop Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 80
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "DO",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 330,
+          "bytes": 11682,
+          "sourceWidth": 385,
+          "sourceHeight": 270
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 330,
+          "bytes": 11474,
+          "sourceWidth": 385,
+          "sourceHeight": 270
+        }
+      }
+    },
+    "water-flow-yfs201": {
+      "name": "YF-S201 Hall Water Flow Meter",
+      "category": "sensor",
+      "footprint": {
+        "w": 128,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SIG"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 312,
+          "bytes": 10262,
+          "sourceWidth": 408,
+          "sourceHeight": 195
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 312,
+          "bytes": 10354,
+          "sourceWidth": 408,
+          "sourceHeight": 198
+        }
+      }
+    },
+    "tds-sensor": {
+      "name": "TDS Water Quality Meter (MeterKit V1.0)",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14038,
+          "sourceWidth": 397,
+          "sourceHeight": 309
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 17822,
+          "sourceWidth": 397,
+          "sourceHeight": 262
+        }
+      }
+    },
+    "ph-4502c": {
+      "name": "PH-4502C pH Meter Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "PO",
+          "DO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13530,
+          "sourceWidth": 402,
+          "sourceHeight": 220
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13210,
+          "sourceWidth": 402,
+          "sourceHeight": 220
+        }
+      }
+    },
+    "turbidity-sensor": {
+      "name": "Turbidity Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15344,
+          "sourceWidth": 396,
+          "sourceHeight": 285
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15468,
+          "sourceWidth": 396,
+          "sourceHeight": 285
+        }
+      }
+    },
+    "ec-conductivity-probe": {
+      "name": "EC / Conductivity Probe (K1.0)",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 18016,
+          "sourceWidth": 392,
+          "sourceHeight": 293
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 18222,
+          "sourceWidth": 392,
+          "sourceHeight": 249
+        }
+      }
+    },
+    "dissolved-oxygen-probe": {
+      "name": "Dissolved Oxygen Sensor Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14318,
+          "sourceWidth": 402,
+          "sourceHeight": 252
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 17180,
+          "sourceWidth": 403,
+          "sourceHeight": 252
+        }
+      }
+    },
+    "orp-probe": {
+      "name": "ORP Redox Probe Module",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14232,
+          "sourceWidth": 397,
+          "sourceHeight": 297
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15324,
+          "sourceWidth": 397,
+          "sourceHeight": 295
+        }
+      }
+    },
+    "capacitive-soil-v2": {
+      "name": "Capacitive Soil Moisture Sensor v1.2",
+      "category": "sensor",
+      "footprint": {
+        "w": 191,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "AO"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 209,
+          "bytes": 2774,
+          "sourceWidth": 186,
+          "sourceHeight": 674
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 209,
+          "bytes": 2700,
+          "sourceWidth": 186,
+          "sourceHeight": 675
+        }
+      }
+    },
+    "float-switch": {
+      "name": "Vertical Float Level Switch",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "SW1",
+          "SW2"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 8652,
+          "sourceWidth": 396,
+          "sourceHeight": 455
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 8774,
+          "sourceWidth": 396,
+          "sourceHeight": 454
+        }
+      }
+    },
+    "water-pressure-0-5mpa": {
+      "name": "Water Pressure Transducer 0.5 MPa",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "OUT"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12310,
+          "sourceWidth": 356,
+          "sourceHeight": 391
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14484,
+          "sourceWidth": 356,
+          "sourceHeight": 391
+        }
+      }
+    },
+    "mlx90614": {
+      "name": "MLX90614 IR Thermometer (GY-906)",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14478,
+          "sourceWidth": 355,
+          "sourceHeight": 388
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12652,
+          "sourceWidth": 355,
+          "sourceHeight": 388
+        }
+      }
+    },
+    "sht31": {
+      "name": "SHT31 Temp & Humidity Breakout",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 10280,
+          "sourceWidth": 390,
+          "sourceHeight": 368
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 9928,
+          "sourceWidth": 390,
+          "sourceHeight": 368
+        }
+      }
+    },
+    "sht40": {
+      "name": "SHT40 Temp & Humidity Breakout",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13468,
+          "sourceWidth": 383,
+          "sourceHeight": 407
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13524,
+          "sourceWidth": 383,
+          "sourceHeight": 407
+        }
+      }
+    },
+    "htu21d": {
+      "name": "HTU21D Temp & Humidity Breakout",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14294,
+          "sourceWidth": 388,
+          "sourceHeight": 362
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13328,
+          "sourceWidth": 387,
+          "sourceHeight": 362
+        }
+      }
+    },
+    "si7021": {
+      "name": "Si7021 Temp & Humidity Breakout",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12936,
+          "sourceWidth": 366,
+          "sourceHeight": 381
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13774,
+          "sourceWidth": 367,
+          "sourceHeight": 381
+        }
+      }
+    },
+    "aht20": {
+      "name": "AHT20 Temp & Humidity Breakout",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14130,
+          "sourceWidth": 376,
+          "sourceHeight": 347
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15532,
+          "sourceWidth": 376,
+          "sourceHeight": 347
+        }
+      }
+    },
+    "ntc-thermistor-ky013": {
+      "name": "NTC Thermistor Module (KY-013)",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "A"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 16344,
+          "sourceWidth": 404,
+          "sourceHeight": 220
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14284,
+          "sourceWidth": 405,
+          "sourceHeight": 220
+        }
+      }
+    },
+    "tsl2561": {
+      "name": "TSL2561 Digital Luminosity Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 12886,
+          "sourceWidth": 402,
+          "sourceHeight": 382
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 13758,
+          "sourceWidth": 402,
+          "sourceHeight": 382
+        }
+      }
+    },
+    "tsl2591": {
+      "name": "TSL2591 High-Dynamic-Range Lux Sensor",
+      "category": "sensor",
+      "footprint": {
+        "w": 124,
+        "h": 78
+      },
+      "ports": {
+        "bottom": [
+          "VCC",
+          "GND",
+          "SDA",
+          "SCL"
+        ]
+      },
+      "views": {
+        "top": {
+          "side": "top",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 14928,
+          "sourceWidth": 374,
+          "sourceHeight": 317
+        },
+        "bottom": {
+          "side": "bottom",
+          "source": "agy-nano-banana-3",
+          "width": 512,
+          "height": 322,
+          "bytes": 15548,
+          "sourceWidth": 375,
+          "sourceHeight": 317
         }
       }
     }

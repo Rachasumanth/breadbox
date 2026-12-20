@@ -3,16 +3,21 @@ import { createCatalog, PARTS } from './index.js';
 import type { ComponentPackage } from '@breadbox/schema';
 
 describe('catalog validation invariants', () => {
-  it('accepts the curated catalog (100 parts, 11 boards)', () => {
+  it('accepts the curated catalog (400 parts, 30 boards)', () => {
     const cat = createCatalog(PARTS);
     expect(cat.validate().ok).toBe(true);
-    expect(cat.all().length).toBe(100);
+    expect(cat.all().length).toBe(400);
     expect(cat.boards().map((b) => b.id).sort()).toEqual([
-      'arduino-mega-2560', 'arduino-nano-v3', 'arduino-uno-r3', 'arduino-uno-r4-wifi',
-      'esp32-cam', 'esp32-devkit-v1', 'esp32-s3-devkitc-1', 'esp8266-nodemcu-v3',
-      'raspberry-pi-4-model-b', 'raspberry-pi-5', 'raspberry-pi-pico',
+      'adafruit-feather-esp32', 'arduino-leonardo', 'arduino-mega-2560', 'arduino-nano-33-iot',
+      'arduino-nano-v3', 'arduino-pro-mini', 'arduino-uno-r3', 'arduino-uno-r4-wifi',
+      'digispark-attiny85', 'esp32-c3-supermini', 'esp32-c6-supermini', 'esp32-cam',
+      'esp32-devkit-v1', 'esp32-s3-devkitc-1', 'esp8266-nodemcu-v3', 'jetson-nano-devkit',
+      'm5stack-core2', 'microbit-v2', 'raspberry-pi-4-model-b', 'raspberry-pi-5',
+      'raspberry-pi-pico', 'raspberry-pi-pico-2', 'raspberry-pi-pico-w', 'raspberry-pi-zero-2-w',
+      'seeed-xiao-rp2040', 'stm32-black-pill', 'stm32-blue-pill', 'stm32-nucleo-f103rb',
+      'teensy-4-1', 'wemos-d1-mini',
     ].sort());
-    expect(new Set(cat.all().map((p) => p.id)).size).toBe(100);
+    expect(new Set(cat.all().map((p) => p.id)).size).toBe(400);
     expect(cat.all().every((p) => !!p.mechanical.model)).toBe(true);
   });
 

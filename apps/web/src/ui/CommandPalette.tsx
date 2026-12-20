@@ -242,7 +242,9 @@ export function filterCommands(
 
   scored.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
-    if (a.command.disabled !== b.command.disabled) return a.command.disabled ? 1 : -1;
+    const aDisabled = Boolean(a.command.disabled);
+    const bDisabled = Boolean(b.command.disabled);
+    if (aDisabled !== bDisabled) return aDisabled ? 1 : -1;
     const catCmp = a.command.category.localeCompare(b.command.category);
     if (catCmp !== 0) return catCmp;
     return a.command.label.localeCompare(b.command.label);

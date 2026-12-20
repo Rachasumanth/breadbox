@@ -335,6 +335,144 @@ describe('agent runtime security & session ownership', () => {
     }
   }, 20_000);
 
+  it('does not abort default runs on high cumulative cached token volume when cost and turns are within budget', async () => {
+    let calls = 0;
+    const scripted: ModelProvider = {
+      name: 'scripted',
+      async complete(): Promise<ModelResponse> {
+        calls++;
+        if (calls === 1) {
+          return {
+            model: 'scripted',
+            content: 'Inspecting project.',
+            finishReason: 'tool_calls',
+            toolCalls: [{ id: 'tok_high_1', type: 'function', function: { name: 'get_project_summary', arguments: '{}' } }],
+            usage: { promptTokens: 2_400_000, completionTokens: 100_000, totalTokens: 2_500_000, costUsd: 0.05 },
+          };
+        }
+        return {
+          model: 'scripted',
+          content: 'All done cleanly.',
+          finishReason: 'stop',
+          toolCalls: [],
+          usage: { promptTokens: 2_400_000, completionTokens: 100_000, totalTokens: 2_500_000, costUsd: 0.05 },
+        };
+      },
+    };
+    const app = makeApp(() => scripted);
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/agent/run',
+        headers: { 'x-user': 'guest1' },
+        payload: {
+          prompt: 'inspect and summarize',
+          mode: 'guide',
+          snapshot: { doc: weatherDoc() },
+          stream: false,
+          sessionId: 'sess_no_default_token_kill',
+        },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().proposal.stopReason).toBe('completed');
+      expect(res.json().proposal.usage.totalTokens).toBe(5_000_000);
+      expect(res.json().events.some((event: any) => event.type === 'guard' && /max total tokens/i.test(event.message))).toBe(false);
+    } finally {
+      await app.close();
+    }
+  }, 20_000);
+
+  it('preserves already-passed verifier results when an explicit token cap triggers on the final wrap-up turn', async () => {
+    let calls = 0;
+    const scripted: ModelProvider = {
+      name: 'scripted',
+      async complete(): Promise<ModelResponse> {
+        calls++;
+        if (calls === 1) {
+          return {
+            model: 'scripted',
+            content: 'Running verifiers.',
+            finishReason: 'tool_calls',
+            toolCalls: [
+              {
+                id: 'ver_1',
+                type: 'function',
+                function: { name: 'run_verifiers', arguments: JSON.stringify({ checks: ['mechanical', 'cad', 'erc', 'compile', 'sim'] }) },
+              },
+            ],
+            usage: { promptTokens: 100, completionTokens: 20, totalTokens: 120, costUsd: 0 },
+          };
+        }
+        return {
+          model: 'scripted',
+          content: 'Summary',
+          finishReason: 'stop',
+          toolCalls: [],
+          usage: { promptTokens: 10, completionTokens: 5, totalTokens: 15, costUsd: 0 },
+        };
+      },
+    };
+    const app = makeApp(() => scripted);
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/agent/run',
+        headers: { 'x-user': 'verified1' },
+        payload: {
+          prompt: 'check project',
+          mode: 'cobuild',
+          snapshot: { doc: weatherDoc() },
+          stream: false,
+          maxTotalTokens: 100,
+          sessionId: 'sess_preserve_verified_on_cap',
+        },
+      });
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      expect(body.proposal.stopReason).toBe('token_budget');
+      expect(calls).toBe(1);
+      expect(body.proposal.verifiers.results.length).toBeGreaterThan(0);
+      expect(body.proposal.verifiers.errors.some((e: string) => /Token budget reached before final verification/i.test(e))).toBe(false);
+    } finally {
+      await app.close();
+    }
+  }, 20_000);
+
+  it('preserves pass:true when a model wrap-up call fails right after all required verifiers passed', async () => {
+    const { runBreadboxAgent } = await import('@breadbox/agent-sdk');
+    const { catalog } = await import('@breadbox/catalog');
+    let calls = 0;
+    const provider: ModelProvider = {
+      name: 'scripted',
+      async complete(): Promise<ModelResponse> {
+        calls++;
+        if (calls === 1) {
+          return {
+            model: 'scripted',
+            content: 'Running required verifiers.',
+            finishReason: 'tool_calls',
+            toolCalls: [{ id: 'v_ok', type: 'function', function: { name: 'run_verifiers', arguments: JSON.stringify({ checks: ['mechanical', 'cad', 'erc'] }) } }],
+            usage: { promptTokens: 50, completionTokens: 20, totalTokens: 70, costUsd: 0 },
+          };
+        }
+        throw new Error('Agent token budget exhausted.');
+      },
+    };
+    const proposal = await runBreadboxAgent({
+      prompt: 'check mechanical and erc',
+      snapshot: { doc: weatherDoc() },
+      catalog,
+      mode: 'cobuild',
+      provider,
+      skipVerifiers: ['compile', 'sim'],
+    });
+    expect(proposal.stopReason).toBe('error');
+    expect(proposal.verifiers.pass).toBe(true);
+    expect(proposal.verifiers.errors).toEqual([]);
+  }, 20_000);
+
   it('applies a shared per-IP concurrency cap across churned guest identities', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

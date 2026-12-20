@@ -10,8 +10,9 @@ import {
   getSimCapabilities,
   type SimFrameExt,
 } from './simHelpers';
+import { InstrumentsPanel } from './InstrumentsPanel';
 
-type TeleTab = 'power' | 'pins' | 'motion' | 'serial';
+type TeleTab = 'power' | 'pins' | 'motion' | 'serial' | 'instruments';
 
 function linePath(points: number[], w: number, h: number, lo: number, hi: number): string {
   if (points.length === 0) return '';
@@ -92,6 +93,14 @@ export function TelemetryPanel({
 
   const tel = engine.telemetry;
   const tail = useMemo(() => tel.slice(-240), [tel.length, engine.tick]);
+  const instrumentChannels = useMemo(
+    () => (tab === 'instruments' ? engine.getInstrumentChannels() : []),
+    [tab, engine, tel.length, engine.tick],
+  );
+  const instrumentLogic = useMemo(
+    () => (tab === 'instruments' ? engine.getInstrumentLogic() : undefined),
+    [tab, engine, tel.length, engine.tick],
+  );
   const railPts = useMemo(() => tail.map((s) => s.railV), [tail]);
   const curPts = useMemo(() => tail.map((s) => Math.abs(caps.hasBattery ? s.batteryA : s.railA)), [tail, caps.hasBattery]);
   const last = tel.length ? tel[tel.length - 1] : null;
@@ -175,6 +184,9 @@ export function TelemetryPanel({
         )}
         <button type="button" role="tab" aria-selected={effectiveTab === 'serial'} className={effectiveTab === 'serial' ? 'is-active' : ''} onClick={() => setTab('serial')}>
           Serial / UART
+        </button>
+        <button type="button" role="tab" aria-selected={effectiveTab === 'instruments'} className={effectiveTab === 'instruments' ? 'is-active' : ''} onClick={() => setTab('instruments')} data-testid="sim-tab-instruments">
+          Scope &amp; Logic
         </button>
 
         <span className="sim-tele-spacer" />
@@ -425,6 +437,15 @@ export function TelemetryPanel({
             ))}
           </div>
         </section>
+      )}
+
+      {effectiveTab === 'instruments' && (
+        <InstrumentsPanel
+          engine={engine}
+          channels={instrumentChannels}
+          logic={instrumentLogic}
+          defaultTimebaseSec={2}
+        />
       )}
     </div>
   );

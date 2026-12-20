@@ -136,8 +136,43 @@ function makePivot(group: THREE.Group, nodes: THREE.Object3D[]): THREE.Group | n
   return pivot;
 }
 
+function resolveScreenMode(part: Part): ScreenAnim['mode'] | null {
+  const kind = part.behavioral?.kind;
+  const params = (part.behavioral?.params ?? {}) as Record<string, any>;
+  const id = (part.id ?? '').toLowerCase();
+
+  // Never cover NeoPixel rings/matrices or MCU/power board built-in artwork with a synthetic canvas.
+  if (kind === 'ws2812b' || kind === 'mcu_board' || kind === 'power_module') {
+    return null;
+  }
+
+  if (kind === 'lcd_16x2_i2c') return 'lcd';
+  if (kind === 'oled_ssd1306') return 'oled';
+
+  if (kind === 'display_generic') {
+    const t = String(params.displayType ?? '').toLowerCase();
+    if (t === 'oled') return 'oled';
+    if (t === 'lcd') return 'lcd';
+    if (t === 'matrix') return 'matrix';
+    if (t === 'tft') return 'tft';
+    if (t === 'sevenseg') return 'sevenseg';
+
+    // Explicit fallback matching for Wave-2/3 parts that omit params.displayType.
+    if (/^(tft-|nextion-|ssd1351-|ili9341-|ili9488-|st7789|st7735|gc9a01)/.test(id)) return 'tft';
+    if (/(max7219-matrix|hub75|led-matrix)/.test(id)) return 'matrix';
+    if (/(7seg|8seg|tm1637)/.test(id)) return 'sevenseg';
+    if (/(pcd8544|nokia|lcd-12864|st7920|lcd-)/.test(id)) return 'lcd';
+    if (/oled/.test(id)) return 'oled';
+    return null;
+  }
+
+  return null;
+}
+
 function setupScreen(group: THREE.Group, nodes: THREE.Object3D[], part: Part): ScreenAnim | null {
   if (nodes.length === 0) return null;
+  const mode = resolveScreenMode(part);
+  if (!mode) return null;
   group.updateMatrixWorld(true);
   const box = new THREE.Box3();
   for (const n of nodes) box.expandByObject(n);
@@ -146,14 +181,7 @@ function setupScreen(group: THREE.Group, nodes: THREE.Object3D[], part: Part): S
   const size = box.getSize(new THREE.Vector3());
   const localCenter = group.worldToLocal(centerWorld.clone());
   const localTop = group.worldToLocal(new THREE.Vector3(centerWorld.x, box.max.y, centerWorld.z));
-  const kind = part.behavioral?.kind;
   const params = (part.behavioral?.params ?? {}) as Record<string, any>;
-  let mode: ScreenAnim['mode'] = 'oled';
-  if (kind === 'lcd_16x2_i2c') mode = 'lcd';
-  else if (kind === 'display_generic') {
-    const t = String(params.displayType ?? 'sevenseg');
-    mode = t === 'matrix' ? 'matrix' : t === 'tft' ? 'tft' : 'sevenseg';
-  }
   const canvas = document.createElement('canvas');
   if (mode === 'oled') { canvas.width = 128; canvas.height = 64; }
   else if (mode === 'lcd') { canvas.width = 512; canvas.height = params.rows === 4 ? 256 : 160; }
@@ -163,6 +191,7 @@ function setupScreen(group: THREE.Group, nodes: THREE.Object3D[], part: Part): S
   const ctx = canvas.getContext('2d')!;
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.userData = { ...(texture.userData ?? {}), ownedByScene: true };
   const mat = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
   const geo = new THREE.PlaneGeometry(Math.max(0.1, size.x * 1.04), Math.max(0.1, size.z * 1.04));
   const overlay = new THREE.Mesh(geo, mat);

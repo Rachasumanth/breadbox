@@ -1,0 +1,5799 @@
+[
+ {
+  "id": "mq-3-gas",
+  "name": "MQ-3 Alcohol Vapour Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for alcohol / ethanol vapour with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-4-gas",
+  "name": "MQ-4 Methane / CNG Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for methane (CH4) and CNG with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-5-gas",
+  "name": "MQ-5 LPG / Natural Gas Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for LPG and natural gas with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-6-gas",
+  "name": "MQ-6 LPG / Butane Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for LPG and iso-butane with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-7-gas",
+  "name": "MQ-7 Carbon Monoxide Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for carbon monoxide (CO) with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-8-gas",
+  "name": "MQ-8 Hydrogen Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for hydrogen (H2) gas with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-9-gas",
+  "name": "MQ-9 CO / Flammable Gas Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for carbon monoxide and flammable gas with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-131-gas",
+  "name": "MQ-131 Ozone Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for ozone (O3) with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-136-gas",
+  "name": "MQ-136 Hydrogen Sulfide Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for hydrogen sulfide (H2S) with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-137-gas",
+  "name": "MQ-137 Ammonia Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for ammonia (NH3) with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mq-138-gas",
+  "name": "MQ-138 VOC / Formaldehyde Sensor",
+  "category": "sensor",
+  "summary": "Tin-dioxide gas sensor for benzene, alcohol and VOC vapours with analog AO and comparator DO outputs. Needs a 24-48 h burn-in before readings stabilise.",
+  "bbox": [
+   33,
+   21,
+   16.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mics-5524",
+  "name": "MiCS-5524 VOC / Hydrogen Sensor",
+  "category": "sensor",
+  "summary": "MiCS-5524 MEMS VOC sensor breakout detecting hydrogen, alcohol, CO and VOCs with an analog output.",
+  "bbox": [
+   30,
+   20,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mics-6814",
+  "name": "MiCS-6814 3-Channel Gas Sensor",
+  "category": "sensor",
+  "summary": "MiCS-6814 triple MEMS gas sensor (CO / NH3 / NO2) with three independent analog channels for air-quality research.",
+  "bbox": [
+   51,
+   26,
+   16.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "CO",
+   "NH3",
+   "NO2"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ze08-ch2o",
+  "name": "ZE08-CH2O Formaldehyde Module",
+  "category": "sensor",
+  "summary": "Electrochemical formaldehyde (CH2O) module with UART output and factory calibration, used in indoor air-quality research.",
+  "bbox": [
+   37,
+   22,
+   13.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mh-z19b",
+  "name": "MH-Z19B NDIR CO2 Sensor",
+  "category": "sensor",
+  "summary": "NDIR/photoacoustic CO2 sensor module (MH-Z19B) with UART or I2C interface and built-in temperature compensation for classrooms and research.",
+  "bbox": [
+   59,
+   36,
+   21.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "scd30",
+  "name": "SCD30 CO2 / RH / Temp Module",
+  "category": "sensor",
+  "summary": "NDIR/photoacoustic CO2 sensor module (SCD30) with UART or I2C interface and built-in temperature compensation for classrooms and research.",
+  "bbox": [
+   46,
+   26,
+   15.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "scd40",
+  "name": "SCD40 CO2 Sensor Breakout",
+  "category": "sensor",
+  "summary": "NDIR/photoacoustic CO2 sensor module (SCD40) with UART or I2C interface and built-in temperature compensation for classrooms and research.",
+  "bbox": [
+   26,
+   22,
+   9.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "scd41",
+  "name": "SCD41 CO2 Sensor Breakout",
+  "category": "sensor",
+  "summary": "NDIR/photoacoustic CO2 sensor module (SCD41) with UART or I2C interface and built-in temperature compensation for classrooms and research.",
+  "bbox": [
+   26,
+   22,
+   9.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "senseair-s8",
+  "name": "Senseair S8 CO2 Sensor",
+  "category": "sensor",
+  "summary": "NDIR/photoacoustic CO2 sensor module (SENSEAIR-S8) with UART or I2C interface and built-in temperature compensation for classrooms and research.",
+  "bbox": [
+   51,
+   33,
+   16.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "cm1106",
+  "name": "CM1106 NDIR CO2 Sensor",
+  "category": "sensor",
+  "summary": "NDIR/photoacoustic CO2 sensor module (CM1106) with UART or I2C interface and built-in temperature compensation for classrooms and research.",
+  "bbox": [
+   57,
+   32,
+   17.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sgp30",
+  "name": "SGP30 TVOC / eCO2 Sensor",
+  "category": "sensor",
+  "summary": "Sensirion SGP30 MOX VOC sensor giving calibrated TVOC and equivalent-CO2 readings over I2C — the standard maker air-quality upgrade.",
+  "bbox": [
+   18,
+   12,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sgp40",
+  "name": "SGP40 VOC Index Sensor",
+  "category": "sensor",
+  "summary": "Sensirion SGP40 VOC sensor outputting a dimensionless VOC index over I2C, designed for ventilation-control projects.",
+  "bbox": [
+   18,
+   12,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sgp41",
+  "name": "SGP41 VOC + NOx Sensor",
+  "category": "sensor",
+  "summary": "Sensirion SGP41 combined VOC and NOx index sensor over I2C for HVAC and air-quality research builds.",
+  "bbox": [
+   18,
+   12,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ccs811",
+  "name": "CCS811 eCO2 / TVOC Sensor",
+  "category": "sensor",
+  "summary": "AMS CCS811 digital gas sensor with equivalent-CO2 and TVOC outputs over I2C and interrupt support.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "bme680",
+  "name": "BME680 4-in-1 Environmental Sensor",
+  "category": "sensor",
+  "summary": "Bosch BME680 measuring temperature, humidity, pressure and gas (VOC) resistance — the go-to all-in-one environmental node sensor.",
+  "bbox": [
+   22,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pms5003",
+  "name": "PMS5003 Laser Dust Sensor (PM1/2.5/10)",
+  "category": "sensor",
+  "summary": "Laser scattering particulate-matter sensor (PMS5003) reporting PM1.0/2.5/10 over UART — the citizen-science air-quality standard.",
+  "bbox": [
+   51.5,
+   38.4,
+   21.2
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pms7003",
+  "name": "PMS7003 Mini Laser Dust Sensor",
+  "category": "sensor",
+  "summary": "Laser scattering particulate-matter sensor (PMS7003) reporting PM1.0/2.5/10 over UART — the citizen-science air-quality standard.",
+  "bbox": [
+   43.5,
+   32.4,
+   16.2
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sds011",
+  "name": "SDS011 PM2.5 Air Quality Sensor",
+  "category": "sensor",
+  "summary": "Laser scattering particulate-matter sensor (SDS011) reporting PM1.0/2.5/10 over UART — the citizen-science air-quality standard.",
+  "bbox": [
+   72.5,
+   70.4,
+   22.2
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "gp2y1010au",
+  "name": "GP2Y1010AU0F Optical Dust Sensor",
+  "category": "sensor",
+  "summary": "Sharp optical dust sensor with internal IR LED and phototransistor, giving an analog voltage proportional to dust concentration.",
+  "bbox": [
+   47.5,
+   30.4,
+   17.2
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "me2-o2",
+  "name": "ME2-O2 Oxygen Sensor Module",
+  "category": "sensor",
+  "summary": "Electrochemical galvanic oxygen sensor module (0-25% O2) with linear analog output for incubator/greenhouse/air-quality research.",
+  "bbox": [
+   33,
+   26,
+   17.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "rain-sensor-yl83",
+  "name": "YL-83 Rain Drop Sensor Module",
+  "category": "sensor",
+  "summary": "Rain-detection module with LM393 comparator and a separate resistive sense grid for rain gauges and window-closing projects.",
+  "bbox": [
+   54,
+   40,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "water-flow-yfs201",
+  "name": "YF-S201 Hall Water Flow Meter",
+  "category": "sensor",
+  "summary": "Inline turbine water-flow meter (1-30 L/min) with hall-effect pulse output — used in smart irrigation and water-monitoring research.",
+  "bbox": [
+   64.2,
+   33.3,
+   25.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SIG"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tds-sensor",
+  "name": "TDS Water Quality Meter (MeterKit V1.0)",
+  "category": "sensor",
+  "summary": "Total-dissolved-solids meter board with temperature compensation and analog output — standard for hydroponics and drinking-water research.",
+  "bbox": [
+   49.2,
+   32,
+   14.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ph-4502c",
+  "name": "PH-4502C pH Meter Module",
+  "category": "sensor",
+  "summary": "Classic pH-4502C interface board converting a glass pH probe to an analog voltage with calibration trimpots.",
+  "bbox": [
+   59.2,
+   32,
+   14.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "PO",
+   "DO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "turbidity-sensor",
+  "name": "Turbidity Sensor Module",
+  "category": "sensor",
+  "summary": "Optical turbidity module measuring suspended-particle cloudiness (NTU-proxy) for aquaculture and water-quality research.",
+  "bbox": [
+   47.2,
+   30,
+   16.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ec-conductivity-probe",
+  "name": "EC / Conductivity Probe (K1.0)",
+  "category": "sensor",
+  "summary": "Electrical-conductivity (EC/salinity) probe interface for nutrient-dosing and soil-salinity experiments.",
+  "bbox": [
+   47.2,
+   28,
+   14.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "dissolved-oxygen-probe",
+  "name": "Dissolved Oxygen Sensor Module",
+  "category": "sensor",
+  "summary": "Galvanic dissolved-oxygen probe interface reporting DO in mg/L — used in aquaculture, fermentation and environmental labs.",
+  "bbox": [
+   52.2,
+   32,
+   16.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "orp-probe",
+  "name": "ORP Redox Probe Module",
+  "category": "sensor",
+  "summary": "Oxidation-reduction-potential (ORP, mV) probe interface for water-treatment and hydroponics research.",
+  "bbox": [
+   47.2,
+   28,
+   14.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitive-soil-v2",
+  "name": "Capacitive Soil Moisture Sensor v1.2",
+  "category": "sensor",
+  "summary": "Corrosion-proof capacitive soil-moisture probe (the recommended replacement for resistive probes) with analog output.",
+  "bbox": [
+   95.5,
+   23,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "float-switch",
+  "name": "Vertical Float Level Switch",
+  "category": "sensor",
+  "summary": "Vertical magnetic float switch for tank-level detection — closes a reed contact when the liquid level rises past the float.",
+  "bbox": [
+   23,
+   23,
+   29.2
+  ],
+  "pins": [
+   "SW1",
+   "SW2"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "water-pressure-0-5mpa",
+  "name": "Water Pressure Transducer 0.5 MPa",
+  "category": "sensor",
+  "summary": "0-0.5 MPa piezoresistive pressure transducer (0.5-4.5 V output) for pipe/tank pressure logging in irrigation research.",
+  "bbox": [
+   29.2,
+   29.2,
+   23.2
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "OUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mlx90614",
+  "name": "MLX90614 IR Thermometer (GY-906)",
+  "category": "sensor",
+  "summary": "Non-contact IR thermometer (MLX90614, ±0.5 C) over I2C for object-surface and body-temperature projects.",
+  "bbox": [
+   24,
+   18,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sht31",
+  "name": "SHT31 Temp & Humidity Breakout",
+  "category": "sensor",
+  "summary": "Sensirion SHT31-D high-accuracy (±0.2 C / ±2% RH) sensor over I2C — the research-grade climate sensor.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sht40",
+  "name": "SHT40 Temp & Humidity Breakout",
+  "category": "sensor",
+  "summary": "Sensirion SHT40 next-generation I2C temperature/humidity sensor with ±0.1 C typical accuracy.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "htu21d",
+  "name": "HTU21D Temp & Humidity Breakout",
+  "category": "sensor",
+  "summary": "Measurement Specialties HTU21D I2C humidity sensor — the classic Adafruit/SparkFun climate breakout.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "si7021",
+  "name": "Si7021 Temp & Humidity Breakout",
+  "category": "sensor",
+  "summary": "Silicon Labs Si702I2C temperature/humidity sensor with factory-calibrated coefficients — popular in weather nodes.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "aht20",
+  "name": "AHT20 Temp & Humidity Breakout",
+  "category": "sensor",
+  "summary": "Aosong AHT20 I2C sensor — the budget precision replacement for DHT22 in soil/mushroom-farm builds.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "am2320",
+  "name": "AM2320 Temp & Humidity Sensor",
+  "category": "sensor",
+  "summary": "Aosong AM2320 capacitive humidity sensor in a protective capsule with I2C + one-wire interfaces.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ntc-thermistor-ky013",
+  "name": "NTC Thermistor Module (KY-013)",
+  "category": "sensor",
+  "summary": "10 kOhm NTC thermistor on a compact analog module — the temperature sensor from every 37-in-1 kit.",
+  "bbox": [
+   30,
+   16,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "A"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ds3231",
+  "name": "DS3231 RTC Module (ZN-02)",
+  "category": "sensor",
+  "summary": "Real-time-clock module (DS3231) with battery backup and I2C interface — required in every offline data-logger build.",
+  "bbox": [
+   38,
+   24,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ds1307",
+  "name": "DS1307 RTC Module (Tiny)",
+  "category": "sensor",
+  "summary": "Real-time-clock module (DS1307) with battery backup and I2C interface — required in every offline data-logger build.",
+  "bbox": [
+   38,
+   24,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pcf8563",
+  "name": "PCF8563 RTC Module (Tiny)",
+  "category": "sensor",
+  "summary": "Real-time-clock module (8563) with battery backup and I2C interface — required in every offline data-logger build.",
+  "bbox": [
+   38,
+   24,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tsl2561",
+  "name": "TSL2561 Digital Luminosity Sensor",
+  "category": "sensor",
+  "summary": "Broadband + IR photodiode lux sensor over I2C (16M:1 dynamic range) — the classic Adafruit light-logging breakout.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tsl2591",
+  "name": "TSL2591 High-Dynamic-Range Lux Sensor",
+  "category": "sensor",
+  "summary": "Very-wide-range (600M:1) digital light sensor with IR and full-spectrum channels over I2C.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "veml7700",
+  "name": "VEML7700 Precision Lux Sensor",
+  "category": "sensor",
+  "summary": "Vishay VEML7700 ambient-light sensor (0-120 klux, lux-accurate) over I2C with built-in compensation.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "veml6070",
+  "name": "VEML6070 UV-A Light Sensor",
+  "category": "sensor",
+  "summary": "UV-A (320-410 nm) digital sensor with I2C output for UV-index tracking projects.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "guva-s12sd",
+  "name": "GUVA-S12SD UV-B Sensor Module",
+  "category": "sensor",
+  "summary": "Analog UV-B sensor module converting 240-370 nm intensity into a proportional voltage.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tcs34725",
+  "name": "TCS34725 Color Sensor (RGB + Clear)",
+  "category": "sensor",
+  "summary": "RGB + clear-channel digital color sensor over I2C with IR-blocking filter — the standard color-detection breakout.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "apds9960",
+  "name": "APDS-9960 Proximity / Gesture / RGB",
+  "category": "sensor",
+  "summary": "Gesture, proximity, ambient-light and RGB sensor over I2C — the Pixel-style gesture breakout.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "as7262",
+  "name": "AS7262 6-Channel Visible Spectral Sensor",
+  "category": "sensor",
+  "summary": "6-band visible spectrometer (450-650 nm) over I2C with dual serial interfaces for colour-science projects.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "as7341",
+  "name": "AS7341 11-Channel Spectral Sensor",
+  "category": "sensor",
+  "summary": "11-channel visible+NIR spectral sensor over I2C — used in plant/food-quality research prototypes.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "vcnl4040",
+  "name": "VCNL4040 Proximity + Ambient Light Sensor",
+  "category": "sensor",
+  "summary": "Combo proximity (20 cm) and ambient-light sensor with I2C interface — popular for touchless interfaces.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tcs3200",
+  "name": "TCS3200 / TCS230 Color Sensor",
+  "category": "sensor",
+  "summary": "Frequency-output RGB color identification sensor with selectable photodiode filters and white onboard LEDs.",
+  "bbox": [
+   36,
+   32,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "S0",
+   "S1",
+   "S2",
+   "S3",
+   "OUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "bmp388",
+  "name": "BMP388 Precision Barometer",
+  "category": "sensor",
+  "summary": "Bosch BMP388 barometric pressure sensor with ±0.5 m altitude noise — drone altimeters and indoor localisation.",
+  "bbox": [
+   22,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "dps310",
+  "name": "DPS310 Precision Barometric Sensor",
+  "category": "sensor",
+  "summary": "Infineon DPS310 high-precision pressure sensor with internal compensation over I2C/SPI.",
+  "bbox": [
+   22,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ms5611",
+  "name": "MS5611 Barometric Pressure Sensor (GY-63)",
+  "category": "sensor",
+  "summary": "Measurement Specialties MS5611 10 cm-resolution barometer — the drone/vertical-tracking research favourite.",
+  "bbox": [
+   22,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mpx5010",
+  "name": "MPX5010 Differential Pressure Sensor",
+  "category": "sensor",
+  "summary": "±10 kPa differential pressure sensor with analog output — used in spirometry/breath research and filter-clog detection.",
+  "bbox": [
+   19.8,
+   18.2,
+   22.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mcp9808",
+  "name": "MCP9808 Precision Temp Sensor",
+  "category": "sensor",
+  "summary": "Microchip MCP9808 (±0.25 C typical) I2C temperature sensor with alert output — lab-grade ambient measurement.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "si1145",
+  "name": "Si1145 UV Index / Proximity Sensor",
+  "category": "sensor",
+  "summary": "Si1145 digital UV-index, IR and visible-light sensor over I2C — one-chip sunlight monitoring for wearables.",
+  "bbox": [
+   20,
+   16,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mpu9250",
+  "name": "MPU9250 9-Axis IMU (GY-9250)",
+  "category": "sensor",
+  "summary": "MPU6050 plus AK8963 magnetometer: accel + gyro + compass over I2C — the standard 9-DOF upgrade.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "bno055",
+  "name": "BNO055 9-DOF Fusion IMU (GY-BNO055)",
+  "category": "sensor",
+  "summary": "Bosch BNO055 with onboard sensor fusion: absolute orientation (quaternion + Euler) over I2C/UART — robotics-grade heading without filter code.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "adxl335",
+  "name": "ADXL335 Analog 3-Axis Accelerometer (GY-61)",
+  "category": "sensor",
+  "summary": "Analog ±3 g accelerometer breakout — the simplest tilt/vibration input, three ratiometric outputs.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "adxl345",
+  "name": "ADXL345 Digital 3-Axis Accelerometer (GY-291)",
+  "category": "sensor",
+  "summary": "Digital ±16 g accelerometer over I2C/SPI with activity/tap interrupts — tap detection standard.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "hmc5883l",
+  "name": "HMC5883L 3-Axis Magnetometer (GY-273)",
+  "category": "sensor",
+  "summary": "Classic 1-2 gauss Honeywell compass chip over I2C (superseded by QMC5883L on new boards).",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "qmc5883l",
+  "name": "QMC5883L 3-Axis Magnetometer (GY-271)",
+  "category": "sensor",
+  "summary": "The HMC5883L-compatible magnetometer actually shipped on current compass boards — different I2C address and register map.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "lis3dh",
+  "name": "LIS3DH 3-Axis Accelerometer",
+  "category": "sensor",
+  "summary": "ST ultra-low-power ±2-16 g accelerometer over I2C/SPI with FIFO — the wearable/coin-cell motion sensor.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "lsm6ds3",
+  "name": "LSM6DS3 6-Axis IMU (Nano 33 IoT style)",
+  "category": "sensor",
+  "summary": "Accel + gyro combo with embedded pedometer and FIFO over I2C — Arduino Nano 33 IoT's motion chip.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "icm-20948",
+  "name": "ICM-20948 9-Axis IMU (GY-9250 successor)",
+  "category": "sensor",
+  "summary": "InvenSense 9-axis IMU with DMP support over I2C — the modern MPU9250 replacement.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "l3g4200d",
+  "name": "L3G4200D 3-Axis Gyroscope (GY-50)",
+  "category": "sensor",
+  "summary": "Standalone ±250-2000 dps digital gyroscope over I2C — used in balancing experiments before IMU combos got cheap.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "bmi160",
+  "name": "BMI160 6-Axis Inertial Sensor",
+  "category": "sensor",
+  "summary": "Bosch BMI160 low-noise accel + gyro with interrupts over I2C/SPI — step counters and drone attitude.",
+  "bbox": [
+   24,
+   16,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tilt-sw520d",
+  "name": "Tilt Ball Switch Module (KY-020)",
+  "category": "sensor",
+  "summary": "Metal ball tilt switch with digital output — the simplest tilt/tip-over detector from the 37-in-1 kits.",
+  "bbox": [
+   30,
+   16,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "vibration-sw420",
+  "name": "Vibration Sensor Module (SW-420)",
+  "category": "sensor",
+  "summary": "SW-420 spring vibration switch with comparator digital output for knock/machine-health detection.",
+  "bbox": [
+   32,
+   16,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "vl53l1x",
+  "name": "VL53L1X Long-Range ToF Distance Sensor",
+  "category": "sensor",
+  "summary": "ST time-of-flight ranger good to ~4 m with multi-object detection over I2C — the upgrade from VL53L0X.",
+  "bbox": [
+   18,
+   14,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "vl6180x",
+  "name": "VL6180X ToF + Ambient Light Sensor",
+  "category": "sensor",
+  "summary": "ST ToF ranging (0-10 cm, mm-accurate) with built-in ambient light sensor over I2C — short-range precision.",
+  "bbox": [
+   18,
+   14,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "gp2y0a21yk",
+  "name": "Sharp GP2Y0A21YK IR Distance Sensor",
+  "category": "sensor",
+  "summary": "Sharp analog IR distance sensor (10-80 cm) with a voltage slope output — a rugged alternative to ToF in bright light.",
+  "bbox": [
+   28.4,
+   14.9,
+   12.7
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "VO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "jsn-sr04t",
+  "name": "JSN-SR04T Waterproof Ultrasonic Sensor",
+  "category": "sensor",
+  "summary": "Waterproof integrated-transducer ultrasonic ranger (20-600 cm) for tank-level and outdoor distance monitoring.",
+  "bbox": [
+   46,
+   30,
+   20.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TRIG",
+   "ECHO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "us-100",
+  "name": "US-100 Ultrasonic Distance Sensor",
+  "category": "sensor",
+  "summary": "HC-SR04-compatible ultrasonic ranger with a serial mode and built-in temperature compensation for better accuracy.",
+  "bbox": [
+   46,
+   20,
+   16.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TRIG",
+   "ECHO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "e18-d80nk",
+  "name": "E18-D80NK IR Photoelectric Sensor",
+  "category": "sensor",
+  "summary": "Adjustable 3-80 cm reflective IR industrial-style sensor with NPN digital output — robot docking and conveyor detection.",
+  "bbox": [
+   33.4,
+   27.8,
+   23.5
+  ],
+  "pins": [
+   "V+",
+   "GND",
+   "OUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "rcwl-0516",
+  "name": "RCWL-0516 Microwave Radar Sensor",
+  "category": "sensor",
+  "summary": "Doppler radar motion detector (5-7 m) that senses through plastic/wood — a popular PIR alternative that ignores ambient temperature.",
+  "bbox": [
+   31,
+   20,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "OUT",
+   "VIN"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "am312-pir",
+  "name": "AM312 Mini PIR Motion Sensor",
+  "category": "sensor",
+  "summary": "Tiny 3.3 V digital PIR motion sensor for battery projects — the low-current alternative to HC-SR501.",
+  "bbox": [
+   17.7,
+   19.3,
+   15.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ld2410-mmwave",
+  "name": "HLK-LD2410 24 GHz mmWave Presence Sensor",
+  "category": "sensor",
+  "summary": "24 GHz mmWave human-presence sensor (stationary-people detection via UART/Bluetooth) — the Home Assistant presence standard.",
+  "bbox": [
+   22,
+   22,
+   8
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX",
+   "OUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "hb100-radar",
+  "name": "HB100 10.5 GHz Doppler Radar Module",
+  "category": "sensor",
+  "summary": "X-band Doppler radar module with analog IF output for speed measurement (rain/vehicle labs and motion experiments).",
+  "bbox": [
+   40,
+   35,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "IF"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tfmini-plus",
+  "name": "TFmini Plus LiDAR Module",
+  "category": "sensor",
+  "summary": "Industrial ToF LiDAR (0.1-12 m, cm-accurate) over UART/I2C for robot obstacle sensing — much tougher than ToF breakouts.",
+  "bbox": [
+   42.4,
+   21.5,
+   12.6
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "rplidar-a1",
+  "name": "RPLidar A1 360° Laser Scanner",
+  "category": "sensor",
+  "summary": "Low-cost 360° laser scanner (12 m, 8 k samples/s) over UART — the research entry point for SLAM and mapping robots.",
+  "bbox": [
+   74,
+   72,
+   36.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "amg8833",
+  "name": "AMG8833 8x8 Thermal Camera (Grid-EYE)",
+  "category": "sensor",
+  "summary": "Panasonic Grid-EYE 8x8 IR thermal array (±2.5 C, 10 Hz) over I2C — human-detection heat maps for occupancy research.",
+  "bbox": [
+   18,
+   18,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mlx90640",
+  "name": "MLX90640 32x24 Thermal Camera",
+  "category": "sensor",
+  "summary": "Melexis MLX90640 far-IR 32x24 array with refresh up to 64 Hz — the standard research low-cost thermal imager.",
+  "bbox": [
+   26,
+   22,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max30102",
+  "name": "MAX30102 Pulse Oximeter & HR Sensor",
+  "category": "sensor",
+  "summary": "Red + IR optical pulse/SpO2 sensor with I2C — the standard biometric wearable front-end (heart rate and oxygen saturation).",
+  "bbox": [
+   30,
+   22,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ad8232",
+  "name": "AD8232 ECG Heart-Rate Module",
+  "category": "sensor",
+  "summary": "Single-lead ECG analog front-end with 3-electrode cable — heart-rate and ECG waveform capture for health research.",
+  "bbox": [
+   30,
+   22,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "gsr-sensor",
+  "name": "GSR Galvanic Skin Response Module",
+  "category": "sensor",
+  "summary": "Galvanic skin-response (electrodermal activity) module measuring sweat-linked conductance — stress/wearable research sensor.",
+  "bbox": [
+   28,
+   20,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max9814",
+  "name": "MAX9814 Electret Microphone AGC Module",
+  "category": "sensor",
+  "summary": "Auto-gain-control electret microphone amplifier with 40 dB fixed / 50/60 dB auto gain — clean audio capture for sound projects.",
+  "bbox": [
+   22,
+   18,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "WS",
+   "SD"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "inmp441",
+  "name": "INMP441 I2S MEMS Microphone Module",
+  "category": "sensor",
+  "summary": "Omni-directional I2S digital MEMS microphone with 24-bit data — ESP32 voice assistant and SPL metering favourite.",
+  "bbox": [
+   22,
+   18,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "WS",
+   "SD"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sph0645",
+  "name": "SPH0645 I2S MEMS Microphone",
+  "category": "sensor",
+  "summary": "Bottom-port I2S digital microphone — the Adafruit i2s mic for Raspberry Pi / ESP32 audio capture.",
+  "bbox": [
+   22,
+   18,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "WS",
+   "SD"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ina219",
+  "name": "INA219 DC Current & Voltage Sensor",
+  "category": "sensor",
+  "summary": "I2C high-side current/voltage/power monitor (±3.2 A, 0.8 mA resolution) — the standard power-profiling breakout.",
+  "bbox": [
+   26,
+   20,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ina226",
+  "name": "INA226 Precision Current Monitor",
+  "category": "sensor",
+  "summary": "High-precision I2C current/voltage monitor (36 V, 20-bit) with alert pin — battery and motor research instrumentation.",
+  "bbox": [
+   26,
+   20,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ina3221",
+  "name": "INA3221 3-Channel Current Monitor",
+  "category": "sensor",
+  "summary": "Triple-channel I2C current/voltage monitor — Raspberry Pi robotics power-budget boards.",
+  "bbox": [
+   26,
+   20,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "zmpt101b",
+  "name": "ZMPT101B AC Voltage Sensor Module",
+  "category": "sensor",
+  "summary": "Precision voltage transformer module for 0-250 V AC mains measurement — smart-energy projects (isolation included).",
+  "bbox": [
+   55,
+   28,
+   26.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sct-013-030",
+  "name": "SCT-013-030 Non-Invasive Current Clamp",
+  "category": "sensor",
+  "summary": "30 A split-core current transformer with 1 V output — clip-on AC current sensing without breaking the wire.",
+  "bbox": [
+   48.7,
+   45.6,
+   10.3
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pzem-004t",
+  "name": "PZEM-004T 100A Energy Meter Module",
+  "category": "sensor",
+  "summary": "UART energy monitor measuring V, A, W, kWh with an external current transformer — whole-home power logging.",
+  "bbox": [
+   55.7,
+   28,
+   26.6
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max17043",
+  "name": "MAX17043 LiPo Fuel Gauge",
+  "category": "sensor",
+  "summary": "I2C lithium battery state-of-charge gauge using ModelGauge — accurate % readings without Coulomb counting.",
+  "bbox": [
+   26,
+   20,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "reed-switch-module",
+  "name": "Reed Switch Module (KY-025)",
+  "category": "sensor",
+  "summary": "Magnetic reed switch with digital + analog outputs — door/window open detection and magnet speed sensors.",
+  "bbox": [
+   30.7,
+   16,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "lj12a3-inductive",
+  "name": "LJ12A3-4-Z/BX Inductive Proximity Switch",
+  "category": "sensor",
+  "summary": "NPN-NO inductive metal-detection switch (4 mm) — 3D-printer bed leveling and metal-part counting.",
+  "bbox": [
+   17.4,
+   16.3,
+   15.7
+  ],
+  "pins": [
+   "V+",
+   "GND",
+   "OUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "anemometer-3cup",
+  "name": "Three-Cup Anemometer",
+  "category": "sensor",
+  "summary": "Cup-type wind-speed sensor with pulse output for weather-station and wind-energy research deployments.",
+  "bbox": [
+   39.3,
+   43.6,
+   69.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SIG"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "rain-gauge-tipping",
+  "name": "Tipping-Bucket Rain Gauge",
+  "category": "sensor",
+  "summary": "Tipping-bucket rain gauge (0.2-0.5 mm per tip) with reed-switch pulses — station-grade rainfall measurement.",
+  "bbox": [
+   160,
+   160,
+   103.5
+  ],
+  "pins": [
+   "SW1",
+   "SW2"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max6675-thermocouple",
+  "name": "MAX6675 K-Type Thermocouple Module",
+  "category": "sensor",
+  "summary": "K-type thermocouple interface with built-in cold-junction compensation (0-1024 C) over SPI — kilns, extruders, flames.",
+  "bbox": [
+   32,
+   26,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "CS",
+   "SO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max31865-rtd",
+  "name": "MAX31865 PT100 RTD Module",
+  "category": "sensor",
+  "summary": "PT100/PT1000 platinum RTD interface (±0.5 C, -200-850 C) over SPI — precision process-temperature research.",
+  "bbox": [
+   37,
+   26,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "CS",
+   "SO",
+   "SI"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pn532-nfc",
+  "name": "PN532 NFC/RFID Module (V3)",
+  "category": "sensor",
+  "summary": "13.56 MHz NFC controller supporting I2C/SPI/HSU plus card emulation and P2P — the research NFC workhorse.",
+  "bbox": [
+   43,
+   41,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL",
+   "IRQ",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "rdm6300-rfid",
+  "name": "RDM6300 125 kHz RFID Reader",
+  "category": "sensor",
+  "summary": "125 kHz EM4100 tag reader over UART — animal-ID, access-control and vintage-school attendance projects.",
+  "bbox": [
+   40,
+   32,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "slide-pot-10k",
+  "name": "Slide Potentiometer 10kOhm Module",
+  "category": "sensor",
+  "summary": "60 mm travel slide potentiometer with linear 10 k track — mixing-desk and robot-teaching interfaces.",
+  "bbox": [
+   70.1,
+   23.3,
+   9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SIG"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "fsr-402",
+  "name": "FSR-402 Force Sensitive Resistor",
+  "category": "sensor",
+  "summary": "Interlink FSR-402: resistance drops with applied force (0.1-10 kg) — grip pressure and seating-occupancy research.",
+  "bbox": [
+   37.8,
+   10.1,
+   3.2
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "flex-sensor-22",
+  "name": "2.2-Inch Flex/Bend Sensor",
+  "category": "sensor",
+  "summary": "Spectra-symbol-style bend sensor whose resistance increases with flex angle — glove posture and hinge-angle research.",
+  "bbox": [
+   51.6,
+   3.2,
+   3.2
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "load-cell-5kg",
+  "name": "5 kg Load Cell (Half-Bridge)",
+  "category": "sensor",
+  "summary": "Aluminium half-bridge strain-gauge load cell (0-5 kg) — pairs with an HX711 for gram-accurate weighing.",
+  "bbox": [
+   60,
+   24.4,
+   5.3
+  ],
+  "pins": [
+   "E+",
+   "E-",
+   "A+",
+   "A-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ttp229-16ch-touch",
+  "name": "TTP229 16-Channel Capacitive Touch Module",
+  "category": "sensor",
+  "summary": "16-key capacitive touch panel with parallel or serial interface — touch keypads without mechanical switches.",
+  "bbox": [
+   70,
+   30,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TP0",
+   "TP1",
+   "TP2",
+   "TP3"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "keypad-4x4",
+  "name": "4x4 Matrix Keypad",
+  "category": "sensor",
+  "summary": "16-key membrane matrix keypad (8-wire row/column) — pin codes, calculators and menu input on student control panels.",
+  "bbox": [
+   70,
+   69.5,
+   5.2
+  ],
+  "pins": [
+   "R1",
+   "R2",
+   "R3",
+   "R4",
+   "C1",
+   "C2",
+   "C3",
+   "C4"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "raspberry-pi-camera-v2",
+  "name": "Raspberry Pi Camera Module v2 (IMX219)",
+  "category": "sensor",
+  "summary": "8 MP Sony IMX219 CSI camera — the standard Raspberry Pi vision sensor for research image pipelines.",
+  "bbox": [
+   25,
+   24,
+   7.1
+  ],
+  "pins": [
+   "CSI",
+   "GND"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sps30-dust",
+  "name": "Sensirion SPS30 PM Sensor",
+  "category": "sensor",
+  "summary": "Sensirion laser PM1/2.5/4/10 sensor over I2C/UART with 10-year lifetime — compact station-grade air-quality nodes.",
+  "bbox": [
+   46.1,
+   45.1,
+   22.7
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mg90s-micro-servo",
+  "name": "MG90S Micro Metal Gear Servo 2kg",
+  "category": "actuator",
+  "summary": "Metal-geared 9 g micro servo (2 kg-cm) — the rugged version of the SG90 for camera gimbals and small grippers.",
+  "bbox": [
+   21.4,
+   23.6,
+   28.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SIG"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ds3218-servo",
+  "name": "DS3218 20kg Digital Servo",
+  "category": "actuator",
+  "summary": "Waterproof 20 kg-cm digital servo for robot arms and combat robots — big torque at hobby prices.",
+  "bbox": [
+   38,
+   30,
+   34.7
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SIG"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "fs90r-continuous",
+  "name": "FS90R Micro Continuous Rotation Servo",
+  "category": "actuator",
+  "summary": "Continuous-rotation micro servo with speed + direction control — wheel drive for tiny rovers.",
+  "bbox": [
+   21.4,
+   23.6,
+   28.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SIG"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "linear-actuator-100mm",
+  "name": "12 V Linear Actuator 100mm 900N",
+  "category": "actuator",
+  "summary": "12 V feedback-free linear actuator (100 mm stroke, 900 N) — automation, greenhouse vents and lab rigs.",
+  "bbox": [
+   258.9,
+   47.6,
+   36.1
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "nema23-stepper",
+  "name": "NEMA 23 Stepper Motor (57HS)",
+  "category": "actuator",
+  "summary": "NEMA 23 (57 mm) high-torque stepper for CNC gantries and large 3D-printer axes.",
+  "bbox": [
+   54.8,
+   61.3,
+   69.4
+  ],
+  "pins": [
+   "A+",
+   "A-",
+   "B+",
+   "B-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "n20-micro-metal",
+  "name": "N20 Micro Metal Gearmotor 6V 200rpm",
+  "category": "actuator",
+  "summary": "Tiny metal-geared micro gearmotor with optional magnetic encoder — precision micro-robot drives.",
+  "bbox": [
+   18,
+   9.3,
+   9.8
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "37d-gearmotor-encoder",
+  "name": "37D mm Gearmotor + Encoder 12V 150rpm",
+  "category": "actuator",
+  "summary": "Premium 37 mm gearmotor with 64 CPR quadrature encoder — odometry-grade rover wheels.",
+  "bbox": [
+   59.8,
+   33,
+   35.3
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "775-dc-motor",
+  "name": "775 DC Motor 12V 12000rpm",
+  "category": "actuator",
+  "summary": "High-speed 775 brushed motor for drills, blowers and high-power bench builds.",
+  "bbox": [
+   54.6,
+   39.2,
+   41.7
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "130-dc-motor",
+  "name": "130 DC Motor 3-6V",
+  "category": "actuator",
+  "summary": "The classic 130-size hobby DC motor — fans, cars and intro-robotics kits.",
+  "bbox": [
+   22.1,
+   17.3,
+   17.3
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "bldc-a2212",
+  "name": "A2212 Brushless Motor 1000KV",
+  "category": "actuator",
+  "summary": "1000 KV brushless outrunner (A2212) with 3-phase ESC control — drone and hovercraft propulsion.",
+  "bbox": [
+   34.4,
+   38.6,
+   32.6
+  ],
+  "pins": [
+   "U",
+   "V",
+   "W"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "esc-30a",
+  "name": "30A Brushless ESC (BLHeli)",
+  "category": "actuator",
+  "summary": "30 A brushless electronic speed controller with BEC and PWM signal — pairs with A2212-class motors.",
+  "bbox": [
+   65.9,
+   27,
+   13
+  ],
+  "pins": [
+   "SIG",
+   "5V",
+   "GND",
+   "BAT+",
+   "BAT-",
+   "PH_A",
+   "PH_B",
+   "PH_C"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "coin-vibration-motor",
+  "name": "Coin Vibration Motor 3V",
+  "category": "actuator",
+  "summary": "3 V eccentric coin vibration motor — haptic feedback for wearables and alerts.",
+  "bbox": [
+   17.4,
+   23.4,
+   4.7
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "solenoid-valve-12v",
+  "name": "12 V Solenoid Water Valve 1/2\"",
+  "category": "actuator",
+  "summary": "12 V normally-closed solenoid valve — automatic plant-watering and fluid-dosing control.",
+  "bbox": [
+   60,
+   55.5,
+   47.2
+  ],
+  "pins": [
+   "V+",
+   "V-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "peristaltic-pump-12v",
+  "name": "12 V Peristaltic Dosing Pump",
+  "category": "actuator",
+  "summary": "Peristaltic dosing pump (fluid only touches the tube) — nutrient dosing, titration and lab automation.",
+  "bbox": [
+   60.5,
+   28.9,
+   27.8
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "submersible-pump-12v",
+  "name": "12 V Submersible Water Pump 500L/h",
+  "category": "actuator",
+  "summary": "12 V mini submersible pump for fountains, water features and tank transfers.",
+  "bbox": [
+   61.5,
+   44,
+   44.5
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "air-pump-12v",
+  "name": "12 V Diaphragm Air Pump",
+  "category": "actuator",
+  "summary": "12 V diaphragm air pump — aquarium aeration, pneumatic cushions and air-quality sampling rigs.",
+  "bbox": [
+   77.9,
+   46.6,
+   42
+  ],
+  "pins": [
+   "M+",
+   "M-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pc-fan-40mm",
+  "name": "40 mm 5 V Cooling Fan",
+  "category": "actuator",
+  "summary": "40 mm 5 V axial cooling fan with optional tachometer output — electronics enclosure cooling.",
+  "bbox": [
+   48,
+   40,
+   11.7
+  ],
+  "pins": [
+   "V+",
+   "V-",
+   "TACH"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "peltier-tec1-12706",
+  "name": "Peltier Module TEC1-12706",
+  "category": "actuator",
+  "summary": "12706 thermoelectric cooler/heater (12 V, 6 A) — dew-point chambers, mini fridges and thermal-cycling rigs.",
+  "bbox": [
+   54.6,
+   54.8,
+   4.9
+  ],
+  "pins": [
+   "V+",
+   "V-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "laser-ky008",
+  "name": "Laser Diode Module 650nm (KY-008)",
+  "category": "actuator",
+  "summary": "650 nm 5 mW laser emitter module — tripwire, tomography and optics teaching demos.",
+  "bbox": [
+   21.4,
+   13.5,
+   10.3
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "relay-2ch-5v",
+  "name": "2-Channel 5 V Relay Module",
+  "category": "actuator",
+  "summary": "2-channel 10 A/250 VAC relay board with optocoupler isolation — mains switching for smart-plug and automation builds.",
+  "bbox": [
+   82.2,
+   55,
+   19.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "IN1",
+   "IN2"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "relay-4ch-5v",
+  "name": "4-Channel 5 V Relay Module",
+  "category": "actuator",
+  "summary": "4-channel 10 A/250 VAC relay board with optocoupler isolation — mains switching for smart-plug and automation builds.",
+  "bbox": [
+   142.2,
+   55,
+   19.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "IN1",
+   "IN2",
+   "IN3",
+   "IN4"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "relay-8ch-5v",
+  "name": "8-Channel 5 V Relay Module",
+  "category": "actuator",
+  "summary": "8-channel 10 A/250 VAC relay board with optocoupler isolation — mains switching for smart-plug and automation builds.",
+  "bbox": [
+   142.2,
+   100,
+   19.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "IN1",
+   "IN2",
+   "IN3",
+   "IN4",
+   "IN5",
+   "IN6",
+   "IN7",
+   "IN8"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ssr-25da",
+  "name": "SSR-25DA Solid State Relay 25A",
+  "category": "actuator",
+  "summary": "25 A solid-state relay (3-32 VDC input, 24-380 VAC output) — silent heater and lamp dimming control.",
+  "bbox": [
+   57,
+   44,
+   28.3
+  ],
+  "pins": [
+   "DC+",
+   "DC-",
+   "AC1",
+   "AC2"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "drv8825-stepper-driver",
+  "name": "DRV8825 Stepper Driver Module",
+  "category": "driver",
+  "summary": "Pololu-format stepper driver (1.5 A, 45 V, 1/32 microsteps) with decay/vref pot — 3D-printer standard.",
+  "bbox": [
+   20,
+   15,
+   12.4
+  ],
+  "pins": [
+   "VM",
+   "GND",
+   "IN1",
+   "IN2",
+   "OUTA",
+   "OUTB"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tmc2209-stepper-driver",
+  "name": "TMC2209 Silent Stepper Driver",
+  "category": "driver",
+  "summary": "Trinamic UART-configurable silent stepper driver (2 A RMS, 1/256 steps, StealthChop) — the quiet CNC upgrade.",
+  "bbox": [
+   20,
+   15,
+   12.4
+  ],
+  "pins": [
+   "VM",
+   "GND",
+   "IN1",
+   "IN2",
+   "OUTA",
+   "OUTB"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mx1508-dual-driver",
+  "name": "MX1508 Dual DC Motor Driver",
+  "category": "driver",
+  "summary": "Tiny 1.5 A-per-channel dual H-bridge — drop-in DRV8833-class driver for micro gearmotors.",
+  "bbox": [
+   24,
+   21,
+   12.4
+  ],
+  "pins": [
+   "VM",
+   "GND",
+   "IN1",
+   "IN2",
+   "OUTA",
+   "OUTB"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "bts7960-driver",
+  "name": "BTS7960 43A H-Bridge Driver",
+  "category": "driver",
+  "summary": "43 A half-bridge pair module for big DC motors and winches — 24 V capable with PWM + enable pins.",
+  "bbox": [
+   92.5,
+   55,
+   25.4
+  ],
+  "pins": [
+   "VM",
+   "GND",
+   "IN1",
+   "IN2",
+   "OUTA",
+   "OUTB"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "drv8871-driver",
+  "name": "DRV8871 Brushed Motor Driver",
+  "category": "driver",
+  "summary": "Single H-bridge (3.6 A peak, PWM on two inputs, current limiting) — clean mid-size DC motor control.",
+  "bbox": [
+   25,
+   20,
+   12.4
+  ],
+  "pins": [
+   "VM",
+   "GND",
+   "IN1",
+   "IN2",
+   "OUTA",
+   "OUTB"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "l293d-driver-module",
+  "name": "L293D Motor Driver Module",
+  "category": "driver",
+  "summary": "Classic L293D quad half-h carrier (600 mA/ch) — the textbook lab motor driver.",
+  "bbox": [
+   55,
+   45,
+   18.4
+  ],
+  "pins": [
+   "VM",
+   "GND",
+   "IN1",
+   "IN2",
+   "OUTA",
+   "OUTB"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "vnh2sp30-driver",
+  "name": "VNH2SP30 Monster Moto Shield",
+  "category": "driver",
+  "summary": "30 A continuous 16 V H-bridge pair (St's VNH2SP30) — combat-robot and EV-kart drives.",
+  "bbox": [
+   70,
+   55,
+   18.4
+  ],
+  "pins": [
+   "VM",
+   "GND",
+   "IN1",
+   "IN2",
+   "OUTA",
+   "OUTB"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ads1115-adc",
+  "name": "ADS1115 16-Bit 4-Ch ADC Module",
+  "category": "driver",
+  "summary": "16-bit 4-channel I2C ADC with PGA — high-resolution sensor readings for Pi/ESP32 boards without good analog inputs.",
+  "bbox": [
+   26,
+   20,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mcp3008-adc",
+  "name": "MCP3008 8-Ch 10-Bit ADC (SPI)",
+  "category": "driver",
+  "summary": "8-channel 10-bit SPI ADC — the classic Raspberry Pi analog-input expander.",
+  "bbox": [
+   26,
+   20,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pcf8591-adc-dac",
+  "name": "PCF8591 8-Bit ADC + DAC Module",
+  "category": "driver",
+  "summary": "4-ch 8-bit ADC + 1-ch DAC with I2C — analog in and out on one cheap module (light sensor + thermistor included).",
+  "bbox": [
+   26,
+   20,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pcf8574-io-expander",
+  "name": "PCF8574 I2C GPIO Expander",
+  "category": "driver",
+  "summary": "8-bit quasi-bidirectional I2C port expander — LCD backpacks and pin-starved projects.",
+  "bbox": [
+   26,
+   20,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tca9548a-mux",
+  "name": "TCA9548A I2C 8-Channel Multiplexer",
+  "category": "driver",
+  "summary": "8-channel bidirectional I2C switch for address-conflict sensor farms — one bus, eight sub-buses.",
+  "bbox": [
+   26,
+   20,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mcp4725-dac",
+  "name": "MCP4725 12-Bit DAC Breakout",
+  "category": "driver",
+  "summary": "12-bit I2C DAC with internal EEPROM — bias voltages, waveform generation and control loops.",
+  "bbox": [
+   26,
+   20,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pam8403-amp",
+  "name": "PAM8403 3W Class-D Audio Amplifier",
+  "category": "actuator",
+  "summary": "3 W stereo class-D amplifier board — tiny speaker projects with 5 V supply.",
+  "bbox": [
+   26,
+   22,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "L",
+   "R"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max98357a-amp",
+  "name": "MAX98357A I2S Class-D Amplifier",
+  "category": "actuator",
+  "summary": "I2S digital-input 3 W class-D amp with built-in DAC — ESP32/Pi voice and music output.",
+  "bbox": [
+   22,
+   18,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "L",
+   "R"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "speaker-8ohm",
+  "name": "8 Ohm 0.5W Mini Speaker",
+  "category": "actuator",
+  "summary": "Small round 8 ohm mylar speaker — pairs with PAM8403/MAX98357 for audible output.",
+  "bbox": [
+   38.6,
+   38.8,
+   13.6
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "oled-13-sh1106",
+  "name": "OLED 1.3\" 128x64 (SH1106) I2C",
+  "category": "display",
+  "summary": "1.3-inch white OLED with SH1106 controller (2 px column offset vs SSD1306) — readable in daylight.",
+  "bbox": [
+   37,
+   33,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "oled-091-128x32",
+  "name": "OLED 0.91\" 128x32 I2C",
+  "category": "display",
+  "summary": "Slim 0.91-inch 128x32 OLED strip for compact sensor badges and wearables.",
+  "bbox": [
+   38,
+   12.2,
+   7.8
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "oled-242-ssd1309",
+  "name": "OLED 2.42\" 128x64 (SSD1309)",
+  "category": "display",
+  "summary": "2.42-inch SSD1309 OLED with SPI/I2C modes — bigger readable text for bench instruments.",
+  "bbox": [
+   75,
+   28,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tft-114-st7789",
+  "name": "IPS TFT 1.14\" 240x135 (ST7789)",
+  "category": "display",
+  "summary": "Vivid 1.14-inch IPS LCD with ST7789 SPI driver — watch-face and mini-dashboard projects.",
+  "bbox": [
+   40,
+   38,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tft-18-st7735",
+  "name": "TFT 1.8\" 160x128 (ST7735) SPI",
+  "category": "display",
+  "summary": "Classic 1.8-inch color TFT with ST7735 controller + microSD slot for image display projects.",
+  "bbox": [
+   55,
+   35,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tft-20-st7789",
+  "name": "IPS TFT 2.0\" 320x240 (ST7789)",
+  "category": "display",
+  "summary": "2-inch IPS 320x240 SPI display with wide viewing angles — compact color dashboards.",
+  "bbox": [
+   62,
+   42,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tft-35-ili9488",
+  "name": "TFT 3.5\" 480x320 (ILI9488)",
+  "category": "display",
+  "summary": "3.5-inch 480x320 SPI touchscreen-capable TFT for control panels and HMIs.",
+  "bbox": [
+   92,
+   56,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "tft-round-gc9a01",
+  "name": "Round TFT 1.28\" 240x240 (GC9A01)",
+  "category": "display",
+  "summary": "1.28-inch round IPS display for smart-watch and gauge-cluster builds.",
+  "bbox": [
+   37,
+   38.5,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "epaper-154",
+  "name": "E-Paper 1.54\" 200x200 Module",
+  "category": "display",
+  "summary": "1.54-inch tri-color-capable e-paper module — zero-power persistent displays for badges.",
+  "bbox": [
+   48,
+   31,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "epaper-213",
+  "name": "E-Paper 2.13\" 122x250 Module",
+  "category": "display",
+  "summary": "2.13-inch e-ink display module (DESPI-C02 driver) — shelf labels and low-power sensors.",
+  "bbox": [
+   66,
+   32,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "epaper-29",
+  "name": "E-Paper 2.9\" 296x128 Module",
+  "category": "display",
+  "summary": "2.9-inch e-paper module for weather stations — updates every 30 min on solar power.",
+  "bbox": [
+   90,
+   50,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "epaper-42",
+  "name": "E-Paper 4.2\" 400x300 Module",
+  "category": "display",
+  "summary": "4.2-inch e-ink module — dashboard and agenda displays that run for months on a battery.",
+  "bbox": [
+   120,
+   90,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pcd8544-nokia5110",
+  "name": "Nokia 5110 LCD 84x48 (PCD8544)",
+  "category": "display",
+  "summary": "The Nokia 3310 LCD breakout (PCD8544) — ultra-cheap monochrome display with retro charm.",
+  "bbox": [
+   45,
+   43,
+   11.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "lcd-12864-st7920",
+  "name": "Graphic LCD 128x64 (ST7920)",
+  "category": "display",
+  "summary": "128x64 monochrome graphic LCD with ST7920 controller (serial mode) — classic 3D-printer panel.",
+  "bbox": [
+   80,
+   50,
+   14.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max7219-8seg",
+  "name": "MAX7219 8-Digit 7-Segment Module",
+  "category": "display",
+  "summary": "Eight-digit 0.36-inch 7-segment module driven by MAX7219 over SPI — clocks and counters.",
+  "bbox": [
+   80,
+   32,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max7219-matrix-4in1",
+  "name": "MAX7219 4-in-1 LED Matrix 32x8",
+  "category": "display",
+  "summary": "Four chained 8x8 MAX7219 matrices forming a 32x8 red LED marquee — scrolling text standard.",
+  "bbox": [
+   320,
+   82.1,
+   11.7
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ht16k33-14seg",
+  "name": "Adafruit 14-Segment Alphanumeric (HT16K33)",
+  "category": "display",
+  "summary": "Four-character 14-segment alphanumeric LED display with HT16K33 I2C backpack.",
+  "bbox": [
+   60,
+   28,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ws2812-ring-16",
+  "name": "WS2812B RGB Ring 16 LED",
+  "category": "display",
+  "summary": "16-LED addressable RGB ring (NeoPixel) — clocks, gauges and halo lighting.",
+  "bbox": [
+   39,
+   39,
+   4.1
+  ],
+  "pins": [
+   "5V",
+   "GND",
+   "DIN"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ws2812-matrix-8x8",
+  "name": "WS2812B RGB Matrix 8x8 Panel",
+  "category": "display",
+  "summary": "64-pixel addressable RGB matrix panel — pixel art, spectrum analysers and games.",
+  "bbox": [
+   64,
+   65,
+   11.5
+  ],
+  "pins": [
+   "5V",
+   "GND",
+   "DIN"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-bar-graph-10",
+  "name": "10-Segment LED Bar Graph Module",
+  "category": "display",
+  "summary": "Ten-segment red/green LED bar with driver resistors — VU meters and level indicators.",
+  "bbox": [
+   52,
+   15,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "hub75-64x32",
+  "name": "HUB75 RGB LED Matrix Panel 64x32",
+  "category": "display",
+  "summary": "3 mm-pitch 64x32 HUB75 matrix panel — Raspberry Pi scoreboards and video walls.",
+  "bbox": [
+   200,
+   104.8,
+   11.6
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "nextion-28",
+  "name": "Nextion 2.8\" HMI Touch Display",
+  "category": "display",
+  "summary": "2.8-inch resistive-touch HMI display with drag-and-drop GUI editor over UART.",
+  "bbox": [
+   75,
+   55,
+   14.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ssd1351-15-color-oled",
+  "name": "Color OLED 1.5\" 128x128 (SSD1351)",
+  "category": "display",
+  "summary": "1.5-inch 16-bit color OLED (SSD1351) SPI — saturated colors for instrument UIs.",
+  "bbox": [
+   40,
+   38,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DIN",
+   "CLK",
+   "CS",
+   "DC",
+   "RST"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ws2811-strip-12v",
+  "name": "WS2811 Addressable Strip 12V (1m)",
+  "category": "display",
+  "summary": "12 V-addressable RGB strip (WS2811, 30 px/m) — room lighting with lower current per pixel.",
+  "bbox": [
+   300,
+   16,
+   6.2
+  ],
+  "pins": [
+   "5V",
+   "GND",
+   "DIN"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "hc-06-bluetooth",
+  "name": "HC-06 Bluetooth Slave Module",
+  "category": "connectivity",
+  "summary": "Bluetooth 2.0 SPP slave module over UART — phone-to-Arduino serial links.",
+  "bbox": [
+   37,
+   16,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "hm-10-ble",
+  "name": "HM-10 BLE 4.0 Module",
+  "category": "connectivity",
+  "summary": "CC2541 Bluetooth-Low-Energy module with AT commands and iBeacon support — BLE sensor tags.",
+  "bbox": [
+   37,
+   16,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "rfm95w-lora",
+  "name": "RFM95W LoRa 868/915 MHz Module",
+  "category": "connectivity",
+  "summary": "Semtech SX1276-based LoRa transceiver (SPI) — long-range sub-GHz links for sensor networks.",
+  "bbox": [
+   37,
+   26,
+   13.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "rfm69hcw",
+  "name": "RFM69HCW 433/915 MHz Module",
+  "category": "connectivity",
+  "summary": "High-power (+20 dBm) FSK/OOK transceiver over SPI — research WSN links before LoRa took over.",
+  "bbox": [
+   37,
+   26,
+   13.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "lora-e5-module",
+  "name": "Seeed LoRa-E5 (STM32WLE5JC) Module",
+  "category": "connectivity",
+  "summary": "LoRa+BLE combo module with built-in STM32WL core — AT-command LoRaWAN nodes in 1 cm².",
+  "bbox": [
+   28,
+   24,
+   13.1
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sim7600-4g",
+  "name": "SIM7600 4G LTE Module (H-shell)",
+  "category": "connectivity",
+  "summary": "Multi-band 4G LTE Cat-4 module with GPS over UART/USB — remote telemetry and vehicle tracking.",
+  "bbox": [
+   85,
+   60,
+   17.8
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "a7670-4g",
+  "name": "A7670E 4G LTE Module",
+  "category": "connectivity",
+  "summary": "Budget LTE Cat-1 module with GNSS — the current SIM800L upgrade for cellular IoT.",
+  "bbox": [
+   60,
+   40,
+   17.8
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "sim7080-catm1",
+  "name": "SIM7080G Cat-M / NB2 Module",
+  "category": "connectivity",
+  "summary": "LTE-M / NB-IoT module for low-power wide-area research — 10-year battery sensor designs.",
+  "bbox": [
+   35,
+   35,
+   17.8
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "w5500-ethernet",
+  "name": "W5500 Ethernet Module (HR911105A)",
+  "category": "connectivity",
+  "summary": "Hardwired TCP/IP Ethernet controller module with RJ45 magjack — reliable wired IoT nodes.",
+  "bbox": [
+   55,
+   40,
+   14.8
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DATA"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "enc28j60-ethernet",
+  "name": "ENC28J60 Ethernet Module",
+  "category": "connectivity",
+  "summary": "Classic 10 Mbps Ethernet controller module with RJ45 — Arduino web servers.",
+  "bbox": [
+   60,
+   35,
+   14.8
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DATA"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "cc2530-zigbee",
+  "name": "CC2530 Zigbee Module with IPEX",
+  "category": "connectivity",
+  "summary": "802.15.4 Zigbee coordinator/router board with antenna — home-automation mesh networks.",
+  "bbox": [
+   45,
+   30,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "xbee-s2c",
+  "name": "XBee S2C Zigbee Module",
+  "category": "connectivity",
+  "summary": "Digi XBee S2C 2.4 GHz mesh module — university WSN courses' standard radio.",
+  "bbox": [
+   33,
+   25,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "rf-433mhz-pair",
+  "name": "433 MHz RF Transmitter + Receiver Pair",
+  "category": "connectivity",
+  "summary": "Superheterodyne 433 MHz RX + TX pair for remote switches and radio experiments.",
+  "bbox": [
+   33.5,
+   19,
+   13.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DATA"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max485-rs485",
+  "name": "MAX485 RS-485 Module",
+  "category": "connectivity",
+  "summary": "RS-485 half-duplex transceiver module — Modbus and industrial sensor buses.",
+  "bbox": [
+   44,
+   15,
+   12.6
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DATA"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "max3232-rs232",
+  "name": "MAX3232 RS-232 Module",
+  "category": "connectivity",
+  "summary": "RS-232 to TTL converter with DB9 port — legacy instrument and GPS interfacing.",
+  "bbox": [
+   34,
+   16,
+   9.8
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mcp2515-can",
+  "name": "MCP2515 CAN Bus Module (TJA1050)",
+  "category": "connectivity",
+  "summary": "SPI CAN 2.0 controller + transceiver board — automotive and robotics CAN buses.",
+  "bbox": [
+   66,
+   35,
+   13.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "neo-m8n-gps",
+  "name": "NEO-M8N GNSS Module with Antenna",
+  "category": "connectivity",
+  "summary": "u-blox concurrent GNSS (GPS/GLONASS/BeiDou) module with ceramic patch antenna — 2.5 m accuracy.",
+  "bbox": [
+   35,
+   35,
+   15.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "atgm336h-gps",
+  "name": "ATGM336H BDS/GPS Module",
+  "category": "connectivity",
+  "summary": "Tiny BeiDou+GPS receiver with ceramic antenna — micro-tracker builds.",
+  "bbox": [
+   23.2,
+   22.7,
+   9.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "TX",
+   "RX"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ir-receiver-hx1838",
+  "name": "IR Receiver Module (HX1838 + Remote)",
+  "category": "connectivity",
+  "summary": "38 kHz IR receiver module with NEC remote — TV-remote control of student projects.",
+  "bbox": [
+   55,
+   22,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DO"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ir-emitter-ky005",
+  "name": "IR Emitter Module (KY-005)",
+  "category": "connectivity",
+  "summary": "940 nm infrared LED emitter module — the TX half of IR remote links.",
+  "bbox": [
+   30,
+   16,
+   8.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SIG"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "nrf24l01-pa-lna",
+  "name": "nRF24L01+ PA+LNA Module (SMA)",
+  "category": "connectivity",
+  "summary": "2.4 GHz transceiver with power amplifier + external antenna — 1 km-class radio links.",
+  "bbox": [
+   42,
+   17,
+   15.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "esp-12f-module",
+  "name": "ESP-12F Wi-Fi Module (ESP8266EX)",
+  "category": "connectivity",
+  "summary": "Bare ESP8266 Wi-Fi module with PCB antenna — custom IoT board building block.",
+  "bbox": [
+   26,
+   17.1,
+   4.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "stm32-blue-pill",
+  "name": "STM32 Blue Pill (STM32F103C8T6)",
+  "category": "board",
+  "summary": "The classic STM32F103 'Blue Pill' board: 72 MHz Cortex-M3, 12-bit ADC, USB. The gateway drug into ARM development.",
+  "bbox": [
+   56.8,
+   22,
+   11.6
+  ],
+  "pins": [
+   "PA8",
+   "PA9",
+   "PA10",
+   "PA11",
+   "PA12",
+   "PA13",
+   "PA14",
+   "PA15",
+   "PB2",
+   "PB3",
+   "PB4",
+   "PB5",
+   "PB6",
+   "PB7",
+   "PB8",
+   "PB9",
+   "PB10",
+   "PB11",
+   "PB12",
+   "PB13",
+   "PB14",
+   "PB15",
+   "PC13",
+   "PC14",
+   "PC15",
+   "PA0",
+   "PA1",
+   "PA2",
+   "PA3",
+   "PA4",
+   "PA5",
+   "PA6",
+   "PA7",
+   "PB0",
+   "PB1",
+   "3V3",
+   "5V",
+   "VIN",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "stm32-black-pill",
+  "name": "STM32 Black Pill (STM32F411CE)",
+  "category": "board",
+  "summary": "STM32F411CE 'Black Pill': 100 MHz Cortex-M4F, 512 KB flash, USB-C — the modern Blue Pill.",
+  "bbox": [
+   56.8,
+   22,
+   11.6
+  ],
+  "pins": [
+   "PA2",
+   "PA3",
+   "PA8",
+   "PA9",
+   "PA10",
+   "PA11",
+   "PA12",
+   "PA15",
+   "PB2",
+   "PB3",
+   "PB4",
+   "PB5",
+   "PB6",
+   "PB7",
+   "PB8",
+   "PB9",
+   "PB10",
+   "PB12",
+   "PB13",
+   "PB14",
+   "PB15",
+   "PC13",
+   "PC14",
+   "PC15",
+   "PA0",
+   "PA1",
+   "PA4",
+   "PA5",
+   "PA6",
+   "PA7",
+   "PB0",
+   "PB1",
+   "3V3",
+   "5V",
+   "VIN",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "arduino-pro-mini",
+  "name": "Arduino Pro Mini (ATmega328P)",
+  "category": "board",
+  "summary": "Bare ATmega328P board with no USB port — flash via external FTDI. The smallest classic-Arduino footprint.",
+  "bbox": [
+   36.1,
+   18,
+   9.3
+  ],
+  "pins": [
+   "D0",
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "D9",
+   "D10",
+   "D11",
+   "D12",
+   "D13",
+   "A0",
+   "A1",
+   "A2",
+   "A3",
+   "A4",
+   "A5",
+   "A6",
+   "A7",
+   "RAW",
+   "VCC",
+   "5V",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "arduino-leonardo",
+  "name": "Arduino Leonardo (ATmega32U4)",
+  "category": "board",
+  "summary": "ATmega32U4 board with native USB (HID keyboard/mouse possible) — Uno footprint without the USB-serial chip.",
+  "bbox": [
+   79.7,
+   53,
+   15.8
+  ],
+  "pins": [
+   "D0",
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "D9",
+   "D10",
+   "D11",
+   "D12",
+   "D13",
+   "A0",
+   "A1",
+   "A2",
+   "A3",
+   "A4",
+   "A5",
+   "3V3",
+   "5V",
+   "VIN",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "arduino-nano-33-iot",
+  "name": "Arduino Nano 33 IoT (SAMD21 + NINA)",
+  "category": "board",
+  "summary": "SAMD21 Cortex-M0+ with u-blox NINA-W102 Wi-Fi/BLE — cloud-connected Nano with IMU, 3.3 V only.",
+  "bbox": [
+   47.4,
+   18,
+   10.8
+  ],
+  "pins": [
+   "D0",
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "D9",
+   "D10",
+   "D11",
+   "D12",
+   "D13",
+   "A0",
+   "A1",
+   "A2",
+   "A3",
+   "A4",
+   "A5",
+   "A6",
+   "A7",
+   "3V3",
+   "VUSB",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "microbit-v2",
+  "name": "BBC micro:bit V2 (nRF52833)",
+  "category": "board",
+  "summary": "The education-standard pocket board: nRF52833 (radio + Bluetooth), 5x5 LED matrix, two buttons, edge connector.",
+  "bbox": [
+   52,
+   43,
+   5.6
+  ],
+  "pins": [
+   "P5",
+   "P6",
+   "P7",
+   "P8",
+   "P9",
+   "P11",
+   "P12",
+   "P13",
+   "P14",
+   "P15",
+   "P16",
+   "P17",
+   "P18",
+   "P19",
+   "P20",
+   "P0",
+   "P1",
+   "P2",
+   "P3",
+   "P4",
+   "P10",
+   "3V",
+   "BATT",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "teensy-4-1",
+  "name": "Teensy 4.1 (600 MHz Cortex-M7)",
+  "category": "board",
+  "summary": "The performance microcontroller: 600 MHz i.MX RT1062, 41 I/O pins, USB host — audio and motion-control research favourite.",
+  "bbox": [
+   62,
+   21,
+   9.6
+  ],
+  "pins": [
+   "D0",
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "D9",
+   "D10",
+   "D11",
+   "D12",
+   "D13",
+   "D14",
+   "D15",
+   "D16",
+   "D17",
+   "D18",
+   "D19",
+   "D20",
+   "D21",
+   "D22",
+   "D23",
+   "D24",
+   "D25",
+   "D26",
+   "D27",
+   "D28",
+   "D29",
+   "D30",
+   "D31",
+   "D32",
+   "D33",
+   "D34",
+   "D35",
+   "D36",
+   "D37",
+   "D38",
+   "D39",
+   "D40",
+   "A0",
+   "A1",
+   "A2",
+   "A3",
+   "A4",
+   "A5",
+   "A6",
+   "A7",
+   "A8",
+   "A9",
+   "3V3",
+   "5V",
+   "VIN",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "wemos-d1-mini",
+  "name": "Wemos D1 Mini (ESP8266)",
+  "category": "board",
+  "summary": "Compact ESP8266 board with stackable shields and micro-USB — the cheap Wi-Fi workhorse in countless student builds.",
+  "bbox": [
+   36.5,
+   26,
+   10.2
+  ],
+  "pins": [
+   "D0",
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "TX",
+   "RX",
+   "A0",
+   "3V3",
+   "5V",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "esp32-c3-supermini",
+  "name": "ESP32-C3 Super Mini",
+  "category": "board",
+  "summary": "Thumb-sized RISC-V ESP32-C3 with Wi-Fi + BLE and USB-C — the new budget standard for tiny nodes.",
+  "bbox": [
+   36.5,
+   23.2,
+   7.8
+  ],
+  "pins": [
+   "GPIO6",
+   "GPIO7",
+   "GPIO8",
+   "GPIO9",
+   "GPIO10",
+   "GPIO18",
+   "GPIO19",
+   "GPIO20",
+   "GPIO21",
+   "GPIO0",
+   "GPIO1",
+   "GPIO2",
+   "GPIO3",
+   "GPIO4",
+   "GPIO5",
+   "3V3",
+   "5V",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "esp32-c6-supermini",
+  "name": "ESP32-C6 Super Mini (Wi-Fi 6)",
+  "category": "board",
+  "summary": "RISC-V ESP32-C6 with Wi-Fi 6 + BLE 5 + Zigbee/Thread — the modern Matter-era mini board.",
+  "bbox": [
+   37.7,
+   23.2,
+   7.8
+  ],
+  "pins": [
+   "GPIO6",
+   "GPIO7",
+   "GPIO14",
+   "GPIO15",
+   "GPIO16",
+   "GPIO17",
+   "GPIO18",
+   "GPIO19",
+   "GPIO20",
+   "GPIO21",
+   "GPIO22",
+   "GPIO23",
+   "GPIO0",
+   "GPIO1",
+   "GPIO2",
+   "GPIO3",
+   "GPIO4",
+   "GPIO5",
+   "3V3",
+   "5V",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "seeed-xiao-rp2040",
+  "name": "Seeed XIAO RP2040",
+  "category": "board",
+  "summary": "Smallest full RP2040 board (thumb-nail sized) with battery pads and USB-C — wearables and micro-robots.",
+  "bbox": [
+   21,
+   18.1,
+   6.8
+  ],
+  "pins": [
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "D9",
+   "D10",
+   "D0",
+   "D1",
+   "D2",
+   "D3",
+   "3V3",
+   "5V",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "raspberry-pi-pico-w",
+  "name": "Raspberry Pi Pico W",
+  "category": "board",
+  "summary": "RP2040 with 2.4 GHz Wi-Fi — the wireless Pico: 30 GPIOs, PIO blocks and a C/C++ or MicroPython SDK.",
+  "bbox": [
+   55,
+   21,
+   7.9
+  ],
+  "pins": [
+   "GP0",
+   "GP1",
+   "GP2",
+   "GP3",
+   "GP4",
+   "GP5",
+   "GP6",
+   "GP7",
+   "GP8",
+   "GP9",
+   "GP10",
+   "GP11",
+   "GP12",
+   "GP13",
+   "GP14",
+   "GP15",
+   "GP16",
+   "GP17",
+   "GP18",
+   "GP19",
+   "GP20",
+   "GP21",
+   "GP22",
+   "GP23",
+   "GP24",
+   "GP25",
+   "GP26",
+   "GP27",
+   "GP28",
+   "GP29",
+   "3V3",
+   "VSYS",
+   "VBUS",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "raspberry-pi-pico-2",
+  "name": "Raspberry Pi Pico 2 (RP2350)",
+  "category": "board",
+  "summary": "RP2350 Pico: dual Cortex-M33 (or RISC-V) cores, security features and same beloved 21x51 mm footprint.",
+  "bbox": [
+   56,
+   21,
+   7.9
+  ],
+  "pins": [
+   "GP0",
+   "GP1",
+   "GP2",
+   "GP3",
+   "GP4",
+   "GP5",
+   "GP6",
+   "GP7",
+   "GP8",
+   "GP9",
+   "GP10",
+   "GP11",
+   "GP12",
+   "GP13",
+   "GP14",
+   "GP15",
+   "GP16",
+   "GP17",
+   "GP18",
+   "GP19",
+   "GP20",
+   "GP21",
+   "GP22",
+   "GP23",
+   "GP24",
+   "GP25",
+   "GP26",
+   "GP27",
+   "GP28",
+   "GP29",
+   "3V3",
+   "VSYS",
+   "VBUS",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "raspberry-pi-zero-2-w",
+  "name": "Raspberry Pi Zero 2 W",
+  "category": "board",
+  "summary": "Quad-core Cortex-A53 Linux board the size of a stick of gum with Wi-Fi/BLE — tiny gateways and camera nodes.",
+  "bbox": [
+   65.9,
+   31,
+   5.1
+  ],
+  "pins": [
+   "GPIO2",
+   "GPIO3",
+   "GPIO4",
+   "GPIO5",
+   "GPIO6",
+   "GPIO7",
+   "GPIO8",
+   "GPIO9",
+   "GPIO10",
+   "GPIO11",
+   "GPIO12",
+   "GPIO13",
+   "GPIO14",
+   "GPIO15",
+   "GPIO16",
+   "GPIO17",
+   "GPIO18",
+   "GPIO19",
+   "GPIO20",
+   "GPIO21",
+   "GPIO22",
+   "GPIO23",
+   "GPIO24",
+   "GPIO25",
+   "GPIO26",
+   "GPIO27",
+   "3V3",
+   "5V",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "jetson-nano-devkit",
+  "name": "NVIDIA Jetson Nano Developer Kit",
+  "category": "board",
+  "summary": "Quad-core A57 Linux AI computer with 128-core Maxwell GPU — CUDA at the edge for vision and ML research.",
+  "bbox": [
+   100,
+   83.3,
+   27.1
+  ],
+  "pins": [
+   "GPIO2",
+   "GPIO3",
+   "GPIO4",
+   "GPIO5",
+   "GPIO6",
+   "GPIO7",
+   "GPIO8",
+   "GPIO9",
+   "GPIO10",
+   "GPIO11",
+   "GPIO12",
+   "GPIO13",
+   "GPIO14",
+   "GPIO15",
+   "GPIO16",
+   "GPIO17",
+   "GPIO18",
+   "GPIO19",
+   "GPIO20",
+   "GPIO21",
+   "GPIO22",
+   "GPIO23",
+   "GPIO24",
+   "GPIO25",
+   "GPIO26",
+   "GPIO27",
+   "GPIO29",
+   "GPIO30",
+   "GPIO31",
+   "GPIO32",
+   "GPIO33",
+   "GPIO37",
+   "GPIO38",
+   "GPIO40",
+   "GPIO41",
+   "GPIO43",
+   "GPIO44",
+   "GPIO45",
+   "GPIO46",
+   "GPIO47",
+   "GPIO48",
+   "GPIO49",
+   "3V3",
+   "5V",
+   "VIN",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "adafruit-feather-esp32",
+  "name": "Adafruit Feather ESP32",
+  "category": "board",
+  "summary": "Feather-form ESP32 with LiPo charging + connector ecosystem — the wearable/fieldkit standard platform.",
+  "bbox": [
+   51.7,
+   23,
+   10.4
+  ],
+  "pins": [
+   "GPIO0",
+   "GPIO1",
+   "GPIO2",
+   "GPIO3",
+   "GPIO4",
+   "GPIO5",
+   "GPIO6",
+   "GPIO7",
+   "GPIO8",
+   "GPIO9",
+   "GPIO10",
+   "GPIO11",
+   "GPIO12",
+   "GPIO13",
+   "GPIO14",
+   "GPIO15",
+   "GPIO16",
+   "GPIO17",
+   "GPIO18",
+   "GPIO19",
+   "GPIO20",
+   "GPIO21",
+   "GPIO22",
+   "GPIO23",
+   "GPIO24",
+   "GPIO28",
+   "GPIO29",
+   "GPIO30",
+   "GPIO31",
+   "TX",
+   "RX",
+   "GPIO25",
+   "GPIO26",
+   "GPIO27",
+   "GPIO32",
+   "GPIO33",
+   "GPIO34",
+   "GPIO35",
+   "GPIO36",
+   "GPIO39",
+   "3V3",
+   "USB",
+   "BAT",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "m5stack-core2",
+  "name": "M5Stack Core2 ESP32 IoT Kit",
+  "category": "board",
+  "summary": "Enclosed ESP32 development kit with 2-inch touchscreen, IMU, RTC, speaker, battery and Grove ports — rapid IoT demos.",
+  "bbox": [
+   58.4,
+   58.4,
+   20.9
+  ],
+  "pins": [
+   "GPIO0",
+   "GPIO1",
+   "GPIO2",
+   "GPIO3",
+   "GPIO4",
+   "GPIO5",
+   "GPIO6",
+   "GPIO7",
+   "GPIO8",
+   "GPIO9",
+   "GPIO10",
+   "GPIO11",
+   "GPIO12",
+   "GPIO13",
+   "GPIO14",
+   "GPIO15",
+   "GPIO16",
+   "GPIO17",
+   "GPIO18",
+   "GPIO19",
+   "GPIO20",
+   "GPIO21",
+   "GPIO22",
+   "GPIO23",
+   "GPIO24",
+   "GPIO28",
+   "GPIO29",
+   "GPIO30",
+   "GPIO31",
+   "GPIO25",
+   "GPIO26",
+   "GPIO27",
+   "GPIO32",
+   "GPIO33",
+   "GPIO34",
+   "GPIO35",
+   "GPIO36",
+   "GPIO39",
+   "3V3",
+   "5V",
+   "BAT",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "digispark-attiny85",
+  "name": "Digispark ATtiny85 Board",
+  "category": "board",
+  "summary": "Minimal ATtiny85 board with direct USB bootloading — 6 I/O for the simplest USB gadgets.",
+  "bbox": [
+   27.2,
+   19,
+   5.8
+  ],
+  "pins": [
+   "P0",
+   "P1",
+   "P2",
+   "P3",
+   "P4",
+   "P5",
+   "5V",
+   "VIN",
+   "GND"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "stm32-nucleo-f103rb",
+  "name": "STM32 Nucleo-64 (F103RB)",
+  "category": "board",
+  "summary": "ST's official Nucleo education board: F103RB Cortex-M3 with Arduino headers, morpho pins and onboard ST-LINK debugger.",
+  "bbox": [
+   70.1,
+   60,
+   18.8
+  ],
+  "pins": [
+   "D0",
+   "D1",
+   "D2",
+   "D3",
+   "D4",
+   "D5",
+   "D6",
+   "D7",
+   "D8",
+   "D9",
+   "D10",
+   "D11",
+   "D12",
+   "D13",
+   "D14",
+   "D15",
+   "A0",
+   "A1",
+   "A2",
+   "A3",
+   "A4",
+   "A5",
+   "3V3",
+   "5V",
+   "E5V",
+   "VIN"
+  ],
+  "isBoard": true
+ },
+ {
+  "id": "18650-cell",
+  "name": "18650 Li-ion Cell 2600mAh (unprotected)",
+  "category": "power",
+  "summary": "Bare 18650 cylindrical lithium cell (3.6/4.2 V) — the robotics power staple (add a BMS or protected cell for safety).",
+  "bbox": [
+   66.1,
+   17,
+   17.1
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "18650-holder-1s",
+  "name": "18650 Single Cell Holder",
+  "category": "passive",
+  "summary": "Single 18650 spring-contact holder with 2-pin output — battery packs and field nodes.",
+  "bbox": [
+   86.5,
+   22.4,
+   18.1
+  ],
+  "pins": [
+   "V+",
+   "V-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "18650-holder-2s",
+  "name": "18650 2-Cell Holder (2x1)",
+  "category": "passive",
+  "summary": "Two-cell 18650 holder for 7.4 V nominal packs — motor rails on rover builds.",
+  "bbox": [
+   166.5,
+   22.4,
+   18.1
+  ],
+  "pins": [
+   "V+",
+   "V-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "cr2032-holder",
+  "name": "CR2032 Coin Cell Holder + Cell",
+  "category": "power",
+  "summary": "20 mm coin cell holder with tab terminals — RTC and wearable power.",
+  "bbox": [
+   24.4,
+   26.2,
+   8.7
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ip5306-powerbank-module",
+  "name": "IP5306 Power Bank Module 2A",
+  "category": "power",
+  "summary": "Integrated 2 A charge/boost power-bank module with USB-A out and micro USB in — UPS for Pi Zero builds.",
+  "bbox": [
+   66.8,
+   28,
+   8.6
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "bms-2s-protect",
+  "name": "2S 3A Li-ion BMS Protection Board",
+  "category": "power",
+  "summary": "2-cell battery management board (over-charge/discharge/short protection) — required with unprotected cells.",
+  "bbox": [
+   52,
+   38,
+   6.2
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "bms-3s-protect",
+  "name": "3S 10A Li-ion BMS Protection Board",
+  "category": "power",
+  "summary": "3-cell 10 A BMS for 11.1 V packs — rover and drone battery builds.",
+  "bbox": [
+   60,
+   50,
+   6.2
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "xl4015-buck",
+  "name": "XL4015 5A Buck Converter Module",
+  "category": "power",
+  "summary": "5 A step-down module with trimpots and voltage display pads — 12 V to 5 V motor rails.",
+  "bbox": [
+   55.6,
+   30,
+   11.1
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mp1584-buck",
+  "name": "MP1584 Mini Buck Converter 3A",
+  "category": "power",
+  "summary": "Tiny 1.5 A (3 A peak) mini buck module — squeezing 12 V down to 5 V in tight enclosures.",
+  "bbox": [
+   23,
+   17,
+   4.5
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "xl6009-boost",
+  "name": "XL6009 Boost Converter 4A",
+  "category": "power",
+  "summary": "Step-up module (3-32 V to 5-35 V) — 12 V accessories from single LiPo cells.",
+  "bbox": [
+   43,
+   21,
+   5
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "solar-panel-6v-2w",
+  "name": "Solar Panel 6V 2W (110x80)",
+  "category": "power",
+  "summary": "6 V 2 W polycrystalline panel with 2 m lead — off-grid sensor nodes with a 6 V charge controller.",
+  "bbox": [
+   110,
+   80,
+   4
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "cn3065-solar-charger",
+  "name": "CN3065 Solar LiPo Charger Module",
+  "category": "power",
+  "summary": "MPPT-ish single-cell solar charge module (4.5-6 V panel in, LiPo out) — energy-harvesting research.",
+  "bbox": [
+   45,
+   26,
+   7.2
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "lipo-battery-2500mah",
+  "name": "LiPo Battery 3.7V 2500mAh (flat)",
+  "category": "power",
+  "summary": "Flat 3.7 V 2500 mAh lithium-polymer pack with JST-PH connector — Raspberry Pi Zero and ESP32 runtime.",
+  "bbox": [
+   93.8,
+   56.4,
+   11.9
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "dc-adapter-12v-2a",
+  "name": "12V 2A DC Wall Adapter (5.5x2.1)",
+  "category": "power",
+  "summary": "12 V 2 A mains wall-wart with 5.5x2.1 mm barrel plug — powering motor rails on the bench.",
+  "bbox": [
+   90,
+   70.7,
+   30.1
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "ams1117-module",
+  "name": "AMS1117 Regulator Module 3.3V/5V",
+  "category": "power",
+  "summary": "SOT-package linear regulator breakout for clean 3.3/5 V rails off 5-12 V inputs.",
+  "bbox": [
+   26,
+   20,
+   8.7
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "dps5005-bench-module",
+  "name": "DPS5005 Programmable Buck Module",
+  "category": "power",
+  "summary": "Constant-voltage/current programmable mini bench supply (UART + display) — precision lab power for experiments.",
+  "bbox": [
+   59.2,
+   36,
+   10.6
+  ],
+  "pins": [
+   "VIN",
+   "GND",
+   "VOUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "resistor-100",
+  "name": "Resistor 100Ω (1/4W)",
+  "category": "passive",
+  "summary": "Resistor 100Ω carbon-film resistor — the breadboard workhorse for pull-ups, dividers and LED current limiting.",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "resistor-330",
+  "name": "Resistor 330Ω (1/4W)",
+  "category": "passive",
+  "summary": "Resistor 330Ω carbon-film resistor — the breadboard workhorse for pull-ups, dividers and LED current limiting.",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "resistor-470",
+  "name": "Resistor 470Ω (1/4W)",
+  "category": "passive",
+  "summary": "Resistor 470Ω carbon-film resistor — the breadboard workhorse for pull-ups, dividers and LED current limiting.",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "resistor-4k7",
+  "name": "Resistor 4.7kΩ (1/4W)",
+  "category": "passive",
+  "summary": "Resistor 4.7kΩ carbon-film resistor — the breadboard workhorse for pull-ups, dividers and LED current limiting.",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "resistor-15k",
+  "name": "Resistor 15kΩ (1/4W)",
+  "category": "passive",
+  "summary": "Resistor 15kΩ carbon-film resistor — the breadboard workhorse for pull-ups, dividers and LED current limiting.",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "resistor-47k",
+  "name": "Resistor 47kΩ (1/4W)",
+  "category": "passive",
+  "summary": "Resistor 47kΩ carbon-film resistor — the breadboard workhorse for pull-ups, dividers and LED current limiting.",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "resistor-100k",
+  "name": "Resistor 100kΩ (1/4W)",
+  "category": "passive",
+  "summary": "Resistor 100kΩ carbon-film resistor — the breadboard workhorse for pull-ups, dividers and LED current limiting.",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "resistor-1m",
+  "name": "Resistor 1MΩ (1/4W)",
+  "category": "passive",
+  "summary": "Resistor 1MΩ carbon-film resistor — the breadboard workhorse for pull-ups, dividers and LED current limiting.",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-10uf",
+  "name": "Electrolytic Capacitor 10µF 25V",
+  "category": "passive",
+  "summary": "10 µF aluminium electrolytic — supply decoupling and smoothing for motor drivers and regulators.",
+  "bbox": [
+   9.3,
+   9.4,
+   10.6
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-47uf",
+  "name": "Electrolytic Capacitor 47µF 25V",
+  "category": "passive",
+  "summary": "47 µF aluminium electrolytic — supply decoupling and smoothing for motor drivers and regulators.",
+  "bbox": [
+   11.9,
+   12,
+   14
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-100uf",
+  "name": "Electrolytic Capacitor 100µF 25V",
+  "category": "passive",
+  "summary": "100 µF aluminium electrolytic — supply decoupling and smoothing for motor drivers and regulators.",
+  "bbox": [
+   14.1,
+   14.2,
+   16.6
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-220uf",
+  "name": "Electrolytic Capacitor 220µF 25V",
+  "category": "passive",
+  "summary": "220 µF aluminium electrolytic — supply decoupling and smoothing for motor drivers and regulators.",
+  "bbox": [
+   17.5,
+   17.6,
+   20.7
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-1000uf",
+  "name": "Electrolytic Capacitor 1000µF 16V",
+  "category": "passive",
+  "summary": "1000 µF aluminium electrolytic — supply decoupling and smoothing for motor drivers and regulators.",
+  "bbox": [
+   29.3,
+   29.4,
+   35.3
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-2200uf",
+  "name": "Electrolytic Capacitor 2200µF 16V",
+  "category": "passive",
+  "summary": "2200 µF aluminium electrolytic — supply decoupling and smoothing for motor drivers and regulators.",
+  "bbox": [
+   40.1,
+   40.2,
+   48.6
+  ],
+  "pins": [
+   "+",
+   "-"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-22pf",
+  "name": "Ceramic Capacitor 22pF (crystal load)",
+  "category": "passive",
+  "summary": "22 pF/nF ceramic capacitor — crystal load caps, bypass and signal coupling.",
+  "bbox": [
+   3.7,
+   1.5,
+   5.4
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-10nf",
+  "name": "Ceramic Capacitor 10nF (104 style disc)",
+  "category": "passive",
+  "summary": "10 pF/nF ceramic capacitor — crystal load caps, bypass and signal coupling.",
+  "bbox": [
+   3.7,
+   1.5,
+   5.4
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "capacitor-1uf",
+  "name": "Ceramic Capacitor 1µF",
+  "category": "passive",
+  "summary": "1 pF/nF ceramic capacitor — crystal load caps, bypass and signal coupling.",
+  "bbox": [
+   3.7,
+   1.5,
+   5.4
+  ],
+  "pins": [
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "diode-1n4148",
+  "name": "Switching Diode 1N4148",
+  "category": "passive",
+  "summary": "Fast small-signal switching diode — logic clamps and small flyback.",
+  "bbox": [
+   7.8,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "diode-zener-5v1",
+  "name": "Zener Diode 5.1V 1W",
+  "category": "passive",
+  "summary": "5.1 V zener for reference and input clamp circuits.",
+  "bbox": [
+   7.8,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "diode-1n5819",
+  "name": "Schottky Diode 1N5819 1A",
+  "category": "passive",
+  "summary": "Low-drop 1 A schottky — reverse-polarity guards and ORing supplies.",
+  "bbox": [
+   7.8,
+   2.6,
+   2.6
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "transistor-2n2222",
+  "name": "NPN Transistor 2N2222 (TO-92)",
+  "category": "passive",
+  "summary": "800 mA general-purpose NPN — first transistor everyone uses for switching loads.",
+  "bbox": [
+   3.8,
+   2.1,
+   7.7
+  ],
+  "pins": [
+   "B",
+   "C",
+   "E"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "transistor-s8550",
+  "name": "PNP Transistor S8550 (TO-92)",
+  "category": "passive",
+  "summary": "Complementary PNP switch transistor — high-side switching with S8050 NPN.",
+  "bbox": [
+   3.8,
+   2.1,
+   7.7
+  ],
+  "pins": [
+   "B",
+   "C",
+   "E"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "transistor-tip120",
+  "name": "Darlington Transistor TIP120",
+  "category": "passive",
+  "summary": "5 A NPN darlington — driving heaters, strips and motors from logic pins (with heatsink).",
+  "bbox": [
+   8.2,
+   4.2,
+   13
+  ],
+  "pins": [
+   "B",
+   "C",
+   "E"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "mosfet-irlz44n",
+  "name": "Logic-Level MOSFET IRLZ44N (TO-220)",
+  "category": "passive",
+  "summary": "47 A logic-level N-channel MOSFET — 5 V gate drive for high-current PWM loads.",
+  "bbox": [
+   8.2,
+   4.2,
+   13
+  ],
+  "pins": [
+   "B",
+   "C",
+   "E"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-3mm-red",
+  "name": "LED 3mm (Red)",
+  "category": "display",
+  "summary": "3 mm diffused LED — indicator lights with matching 3 mm panel holes.",
+  "bbox": [
+   3.1,
+   2.6,
+   5.2
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-3mm-green",
+  "name": "LED 3mm (Green)",
+  "category": "display",
+  "summary": "3 mm diffused LED — indicator lights with matching 3 mm panel holes.",
+  "bbox": [
+   3.1,
+   2.6,
+   5.2
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-3mm-blue",
+  "name": "LED 3mm (Blue)",
+  "category": "display",
+  "summary": "3 mm diffused LED — indicator lights with matching 3 mm panel holes.",
+  "bbox": [
+   3.1,
+   2.6,
+   5.2
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-3mm-yellow",
+  "name": "LED 3mm (Yellow)",
+  "category": "display",
+  "summary": "3 mm diffused LED — indicator lights with matching 3 mm panel holes.",
+  "bbox": [
+   3.1,
+   2.6,
+   5.2
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-5mm-green",
+  "name": "LED 5mm (Green)",
+  "category": "display",
+  "summary": "5 mm diffused LED — indicator lights with matching 5 mm panel holes.",
+  "bbox": [
+   4.2,
+   4.2,
+   7.3
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-5mm-blue",
+  "name": "LED 5mm (Blue)",
+  "category": "display",
+  "summary": "5 mm diffused LED — indicator lights with matching 5 mm panel holes.",
+  "bbox": [
+   4.2,
+   4.2,
+   7.3
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-5mm-yellow",
+  "name": "LED 5mm (Yellow)",
+  "category": "display",
+  "summary": "5 mm diffused LED — indicator lights with matching 5 mm panel holes.",
+  "bbox": [
+   4.2,
+   4.2,
+   7.3
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-5mm-white",
+  "name": "LED 5mm (White)",
+  "category": "display",
+  "summary": "5 mm diffused LED — indicator lights with matching 5 mm panel holes.",
+  "bbox": [
+   4.2,
+   4.2,
+   7.3
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-10mm-red",
+  "name": "LED 10mm (Red)",
+  "category": "display",
+  "summary": "10 mm diffused LED — indicator lights with matching 10 mm panel holes.",
+  "bbox": [
+   8.5,
+   8.5,
+   12.6
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "led-10mm-blue",
+  "name": "LED 10mm (Blue)",
+  "category": "display",
+  "summary": "10 mm diffused LED — indicator lights with matching 10 mm panel holes.",
+  "bbox": [
+   8.5,
+   8.5,
+   12.6
+  ],
+  "pins": [
+   "A",
+   "K"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "regulator-lm7805",
+  "name": "LM7805 5V Regulator (TO-220)",
+  "category": "passive",
+  "summary": "Classic 1 A 5 V linear regulator — simple rail conversion with heatsink tab.",
+  "bbox": [
+   9.2,
+   4.3,
+   14
+  ],
+  "pins": [
+   "IN",
+   "GND",
+   "OUT"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "shift-register-74hc595-module",
+  "name": "74HC595 Shift Register Module",
+  "category": "passive",
+  "summary": "8-bit serial-in parallel-out shift register carrier — expanding outputs to 8 LEDs/drivers with 3 wires.",
+  "bbox": [
+   22,
+   21,
+   10.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "DS",
+   "SHCP",
+   "STCP"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pan-tilt-sg90-kit",
+  "name": "Pan-Tilt Camera Bracket Kit (2x SG90)",
+  "category": "mechanical",
+  "summary": "Two-axis servo pan-tilt bracket with mounting plates — camera gimbals and laser pointer rigs.",
+  "bbox": [
+   58,
+   66,
+   84.6
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "mecanum-wheel-60",
+  "name": "Mecanum Wheel 60mm",
+  "category": "mechanical",
+  "summary": "60 mm mecanum wheel with angled rollers — omnidirectional robot platforms for research demos.",
+  "bbox": [
+   54.4,
+   54.4,
+   34.8
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "omni-wheel-48",
+  "name": "Omni Wheel 48mm (double)",
+  "category": "mechanical",
+  "summary": "48 mm double omniwheel with rubber rollers — holonomic drive trains.",
+  "bbox": [
+   41.9,
+   41.9,
+   28.4
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "limit-switch-roller",
+  "name": "Roller Lever Limit Switch",
+  "category": "mechanical",
+  "summary": "Snap-action micro limit switch with roller lever — end-stops on gantries and arms.",
+  "bbox": [
+   35.5,
+   9.9,
+   15.6
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "drone-frame-f450",
+  "name": "F450 Quadcopter Frame",
+  "category": "mechanical",
+  "summary": "Classic F450 glass-fibre quad frame: centre plates + four red arms — the university drone standard.",
+  "bbox": [
+   282.5,
+   282.6,
+   50.4
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "propeller-1045",
+  "name": "Propeller 10x4.5 (CW/CCW pair)",
+  "category": "mechanical",
+  "summary": "1045 plastic props in CW and CCW pairs — F450-class thrust with 2212 motors.",
+  "bbox": [
+   265.7,
+   23.5,
+   11.2
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "bearing-608zz",
+  "name": "Bearing 608ZZ (8x22x7)",
+  "category": "mechanical",
+  "summary": "Sealed 608ZZ deep-groove bearing — fidget spinners, pulleys and idler wheels.",
+  "bbox": [
+   21,
+   21,
+   8.7
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "gt2-pulley-20t",
+  "name": "GT2 Pulley 20 Tooth (6.3mm bore)",
+  "category": "mechanical",
+  "summary": "20 T GT2 timing pulley with grub screws — belt-drive linear motion and 3D-printer axes.",
+  "bbox": [
+   16.4,
+   16.4,
+   18
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "dht12",
+  "name": "DHT12 Temp & Humidity Sensor (I2C)",
+  "category": "sensor",
+  "summary": "I2C successor to the DHT11 with a similar blue grid housing — easier bus wiring than the 1-wire DHTs.",
+  "bbox": [
+   13,
+   11.6,
+   4.9
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "shtc3",
+  "name": "SHTC3 Ultra-Low-Power Temp & Humidity Sensor",
+  "category": "sensor",
+  "summary": "Tiny 1.8 uA-average I2C climate sensor — coin-cell weather tags and wearables.",
+  "bbox": [
+   16,
+   12,
+   8.5
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "pmw3901",
+  "name": "PMW3901 Optical Flow Sensor",
+  "category": "sensor",
+  "summary": "PixArt PMW3901 optical-flow (velocity) sensor over SPI — 2D motion tracking for drones and mobile robots.",
+  "bbox": [
+   32,
+   28,
+   12.4
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SCK",
+   "MOSI",
+   "MISO",
+   "CS"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "as5600-encoder",
+  "name": "AS5600 Magnetic Angle Encoder Module",
+  "category": "sensor",
+  "summary": "12-bit contactless magnetic rotary encoder over I2C/analog — joint-angle sensing for robot arms.",
+  "bbox": [
+   19.6,
+   19.7,
+   10.6
+  ],
+  "pins": [
+   "VCC",
+   "GND",
+   "SDA",
+   "SCL"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "level-shifter-8ch",
+  "name": "8-Channel Logic Level Shifter (TXS0108E)",
+  "category": "driver",
+  "summary": "8-channel bidirectional level shifter (1.2-3.3 V to 1.65-5.5 V) — 3.3 V sensors on 5 V boards.",
+  "bbox": [
+   26,
+   22,
+   9.2
+  ],
+  "pins": [
+   "A1",
+   "A2",
+   "A3",
+   "A4",
+   "B1",
+   "B2",
+   "B3",
+   "B4"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "optocoupler-module",
+  "name": "4-Channel Optocoupler Isolation Board (PC817)",
+  "category": "driver",
+  "summary": "Quad PC817 optocoupler isolation board — separating MCU logic from noisy/high-voltage inputs.",
+  "bbox": [
+   55,
+   28,
+   14.4
+  ],
+  "pins": [
+   "IN1",
+   "IN2",
+   "OUT1",
+   "OUT2"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "usb-c-breakout",
+  "name": "USB-C Breakout Board (16-pin)",
+  "category": "passive",
+  "summary": "USB-C female breakout with CC pull-downs — powering projects and USB-PD experiments.",
+  "bbox": [
+   32.6,
+   12,
+   8.8
+  ],
+  "pins": [
+   "VBUS",
+   "GND",
+   "CC1",
+   "CC2"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "breadboard-400-points",
+  "name": "Half-Size Breadboard 400 Points",
+  "category": "passive",
+  "summary": "400-point half-size solderless breadboard — the middle sibling of the 830-point board.",
+  "bbox": [
+   170,
+   55,
+   10.2
+  ],
+  "pins": [],
+  "isBoard": false
+ },
+ {
+  "id": "tactile-switch-12mm",
+  "name": "Tactile Push Button 12mm (with cap)",
+  "category": "sensor",
+  "summary": "12 mm square tactile switch with coloured cap — chunky arcade-style panel buttons.",
+  "bbox": [
+   11,
+   10.3,
+   7.6
+  ],
+  "pins": [
+   "1",
+   "2"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "slide-switch-spdt",
+  "name": "Slide Switch SPDT (panel mount)",
+  "category": "passive",
+  "summary": "SPDT slide switch — power selection and mode toggles on enclosures.",
+  "bbox": [
+   18.8,
+   7.2,
+   11.7
+  ],
+  "pins": [
+   "COM",
+   "A",
+   "B"
+  ],
+  "isBoard": false
+ },
+ {
+  "id": "motor-mount-lbracket",
+  "name": "N20 Motor Mount L-Bracket",
+  "category": "mechanical",
+  "summary": "L-shaped mounting bracket for N20 micro gearmotors — chassis motor mounts.",
+  "bbox": [
+   29.2,
+   19.2,
+   17.9
+  ],
+  "pins": [],
+  "isBoard": false
+ }
+]

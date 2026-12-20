@@ -390,19 +390,27 @@ export function PartGlyph({ partId, color, size = 92 }: { partId: string; color?
   );
 }
 
+const failedThumbIds = new Set<string>();
+
 /** Real component photo/diagram thumbnail (apps/web/public/parts/<id>.webp), with vector glyph fallback. */
 export function PartThumb({ partId, color, size = 88 }: { partId: string; color?: string; size?: number }) {
-  const [failed, setFailed] = useState(false);
-  if (failed) return <PartGlyph partId={partId} color={color} size={size} />;
+  const [, setRev] = useState(0);
+  if (failedThumbIds.has(partId)) return <PartGlyph partId={partId} color={color} size={size} />;
   return (
     <img
+      key={partId}
       className="part-thumb"
       src={`/parts/${partId}.webp`}
       alt=""
       loading="lazy"
       decoding="async"
       draggable={false}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (!failedThumbIds.has(partId)) {
+          failedThumbIds.add(partId);
+          setRev((n) => n + 1);
+        }
+      }}
     />
   );
 }

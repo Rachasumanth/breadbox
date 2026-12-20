@@ -275,6 +275,33 @@ function rebuildRuntime(keepState: boolean): void {
   colliders = arenaToColliders(arena);
 }
 
+function collectActiveInstrumentPins(manifest: DigitalTwinManifest | null): string[] {
+  const pins = new Set<string>([
+    'D0', 'D1',
+    'A4', 'A5',
+    'D10', 'D11', 'D12', 'D13',
+    'D3', 'D5', 'D6', 'D9',
+  ]);
+  if (!manifest) return [...pins];
+  for (const m of manifest.robot.motors) {
+    if (m.pins.in1) pins.add(m.pins.in1);
+    if (m.pins.in2) pins.add(m.pins.in2);
+    if (m.pins.en) pins.add(m.pins.en);
+  }
+  for (const s of manifest.robot.servos) {
+    if (s.signalPin) pins.add(s.signalPin);
+  }
+  for (const r of manifest.electrical.relays) {
+    if (r.inputPin) pins.add(r.inputPin);
+  }
+  for (const s of manifest.sensors) {
+    for (const p of Object.values(s.pins)) {
+      if (typeof p === 'string' && p) pins.add(p);
+    }
+  }
+  return [...pins];
+}
+
 function createMcu(): boolean {
   mcu = null;
   if (!firmwareInfo.hex || !doc || !catalogLookup) return false;
@@ -285,6 +312,7 @@ function createMcu(): boolean {
   }
   try {
     mcu = new AvrMcuBridge(doc, catalogLookup, firmwareInfo.hex, board);
+    mcu.setCapturedPins(collectActiveInstrumentPins(activeManifest));
     firmwareInfo.error = undefined;
     return true;
   } catch (e) {
@@ -369,6 +397,9 @@ function applyTwin(manifest: DigitalTwinManifest, newDoc: any, parts: any[], kee
   } else if (firmwareInfo.hex) {
     const ok = createMcu();
     if (!ok && controllerMode === 'firmware') controllerMode = 'idle';
+  }
+  if (mcu) {
+    mcu.setCapturedPins(collectActiveInstrumentPins(activeManifest));
   }
   rebuildRuntime(false);
   if (reset) {
@@ -1202,6 +1233,7 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
   for (const [cid, f] of activeFaults.entries()) injectedFaults[cid] = { ...f };
 
   const serial = pendingSerial.splice(0, pendingSerial.length);
+  const pinEdges = mcu?.drainPinEdges();
   const frame: SimFrame = {
     type: 'frame',
     seq,
@@ -1244,6 +1276,7 @@ function emitFrame(now: number, wallDt: number, steps: number, force = false): v
     },
     serial,
     telemetry,
+    ...(pinEdges ? { pinEdges } : {}),
     ...(mcuSnap ? { mcu: mcuSnap } : {}),
     engine: { physics: 'mujoco-wasm', stepHz: STEP_HZ, wallDtMs: Math.round(wallDt * 10000) / 10 },
   };

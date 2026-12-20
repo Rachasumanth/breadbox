@@ -8,7 +8,7 @@ const ROOT = resolve(process.cwd());
 const manifestPath = resolve(ROOT, 'assets/part-graphics/manifest.json');
 
 describe('wiring graphics asset pack', () => {
-  it('ships top and bottom transparent WebP graphics for every catalog part', () => {
+  it('ships display thumbnails and top/bottom transparent WebP graphics for every catalog part', () => {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
       parts: Record<string, { footprint: { w: number; h: number }; views: Record<string, { width: number; height: number; bytes: number; source: string }> }>;
     };
@@ -33,6 +33,10 @@ describe('wiring graphics asset pack', () => {
       }
       // Every part has a canonical port layout used by both the prompt generator and pin anchors.
       expect(partPortLayout(part.id), `${part.id} missing port layout`).toBeTruthy();
+      // Parts-library display thumbnail (white-background WebP).
+      const thumb = resolve(ROOT, 'apps/web/public/parts', `${part.id}.webp`);
+      expect(existsSync(thumb), `${thumb} missing`).toBe(true);
+      expect(statSync(thumb).size).toBeGreaterThan(300);
     }
   });
 });

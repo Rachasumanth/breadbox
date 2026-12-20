@@ -654,6 +654,7 @@ export class OscilloscopeEngine {
   }
 
   setTrigger(partial: Partial<TriggerConfig>): void {
+    const modeChanged = partial.mode !== undefined && partial.mode !== this.trigger.mode;
     this.trigger = {
       ...this.trigger,
       ...partial,
@@ -663,15 +664,9 @@ export class OscilloscopeEngine {
         Math.min(1, partial.preTriggerRatio ?? this.trigger.preTriggerRatio ?? DEFAULT_PRE_TRIGGER_RATIO),
       ),
     };
-    if (partial.mode && partial.mode !== 'single') {
+    if (modeChanged) {
       this.singleLatched = false;
-    }
-    if (partial.mode === 'normal' || partial.mode === 'single') {
-      // Allow fresh trigger evaluation after mode switch
-      if (partial.mode === 'single') {
-        this.singleLatched = false;
-        this.heldCapture = null;
-      }
+      this.heldCapture = null;
     }
   }
 

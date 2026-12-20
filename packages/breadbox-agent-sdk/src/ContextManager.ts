@@ -192,7 +192,7 @@ export class ContextManager {
 
   constructor(opts: { safeWindowTokens?: number; compactThreshold?: number; keepRecentTurns?: number; toolSchemaTokens?: number; onCompacted?: (summary: string) => void } = {}) {
     this.safeWindowTokens = opts.safeWindowTokens ?? 128_000;
-    this.compactThreshold = opts.compactThreshold ?? 0.65;
+    this.compactThreshold = opts.compactThreshold ?? 0.45;
     this.keepRecentTurns = opts.keepRecentTurns ?? 3;
     this.toolSchemaTokens = Math.max(0, opts.toolSchemaTokens ?? 0);
     this.onCompacted = opts.onCompacted;
@@ -226,11 +226,11 @@ export class ContextManager {
     this.plan = plan;
   }
 
-  /** Prune verbose tool outputs older than 3 turns (keep part specs & pin maps much longer so wiring doesn't re-fetch). */
+  /** Prune verbose tool outputs older than 3 turns (keep part specs & pin maps slightly longer for wiring). */
   pruneOldToolOutputs(): number {
     let pruned = 0;
     for (const meta of this.toolMeta) {
-      const ttl = meta.name === 'inspect_part_specs' || meta.name === 'get_netlist' ? 20 : 3;
+      const ttl = meta.name === 'inspect_part_specs' || meta.name === 'get_netlist' ? 8 : 3;
       if (this.turn - meta.turn <= ttl) continue;
       const msg = this.messages[meta.index];
       if (!msg || msg.role !== 'tool' || !msg.content) continue;

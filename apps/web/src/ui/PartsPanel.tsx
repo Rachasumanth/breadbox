@@ -1,4 +1,4 @@
-import { useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
+import { useEffect, useState, type MouseEvent as ReactMouseEvent, type RefObject } from 'react';
 import type { Part, ProjectDoc } from '../types';
 import { Icon } from './icons';
 import { PartThumb } from './glyphs';
@@ -78,6 +78,8 @@ export function PartsPanel(props: PartsPanelProps) {
   );
 }
 
+const PARTS_PAGE_SIZE = 60;
+
 export function PartsLibraryContent({
   catalog,
   catQuery,
@@ -91,10 +93,16 @@ export function PartsLibraryContent({
   searchRef,
   onAddCad,
 }: PartsPanelProps) {
+  const [visibleCount, setVisibleCount] = useState(PARTS_PAGE_SIZE);
   const q = catQuery.trim().toLowerCase();
+  useEffect(() => {
+    setVisibleCount(PARTS_PAGE_SIZE);
+  }, [catCategory, q]);
   const filtered = catalog.filter(
     (p) => matchesCategory(p, catCategory) && (!q || `${p.id} ${p.name} ${p.category} ${p.education?.summary ?? ''}`.toLowerCase().includes(q)),
   );
+  const displayed = q ? filtered : filtered.slice(0, visibleCount);
+  const remaining = q ? 0 : Math.max(0, filtered.length - displayed.length);
   return (
     <div className="parts-content">
       <div className="search-box">
@@ -116,7 +124,7 @@ export function PartsLibraryContent({
         ))}
       </div>
       <div className="part-grid">
-        {filtered.map((p) => (
+        {displayed.map((p) => (
           <button
             key={p.id}
             type="button"
@@ -141,6 +149,17 @@ export function PartsLibraryContent({
         ))}
         {filtered.length === 0 && <div className="empty-note">No parts match “{catQuery}”.</div>}
       </div>
+      {remaining > 0 && (
+        <button
+          type="button"
+          className="btn btn-outline btn-xs"
+          style={{ width: '100%', marginTop: 8, justifyContent: 'center' }}
+          onClick={() => setVisibleCount((c) => c + PARTS_PAGE_SIZE)}
+          data-testid="parts-show-more-btn"
+        >
+          Show more ({remaining} remaining)
+        </button>
+      )}
       {onAddCad && (catCategory === 'all' || catCategory === 'mounts') && !q && (
         <div className="cad-quick-add">
           <div className="cad-quick-title">Chassis &amp; Print · Parametric CAD</div>

@@ -21,6 +21,7 @@ import { AgentSettingsPopover } from './agent/AgentSettingsPopover';
 import { filterSlashCommands, getSlashQuery, isKnownSlashCommand, type SlashCommandDef } from '../agentCommands';
 import { useVoiceInput } from './agent/useVoiceInput';
 import { captureAgentScreenshot, currentScreenshotView, dataUrlByteSize } from '../agentScreenshots';
+import { getLastAgentUsageStorageError, recordAgentUsage } from '../agentUsage';
 
 export interface AgentChatMessage {
   id: string;
@@ -266,6 +267,8 @@ export function AgentPanel({
   proposalStale,
   onCollapse,
   onToast,
+  onOpenCostDashboard,
+  composerPrefill,
   onExplain,
   onFix,
   onDeterministicFix,
@@ -315,6 +318,8 @@ export function AgentPanel({
   proposalStale?: boolean;
   onCollapse?: () => void;
   onToast?: (msg: string) => void;
+  onOpenCostDashboard?: () => void;
+  composerPrefill?: { text: string; nonce: number } | null;
   onExplain?: () => void;
   onFix?: () => void;
   onDeterministicFix?: () => void;
@@ -398,6 +403,73 @@ export function AgentPanel({
     setVerifiersOpen(false);
     setRunFooterOpen(false);
   }, [proposal?.id]);
+
+  // Prefill & focus composer when handed a diagnostic prompt (never auto-submits).
+  const lastPrefillNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!composerPrefill || !composerPrefill.text.trim()) return;
+    if (lastPrefillNonceRef.current === composerPrefill.nonce) return;
+    lastPrefillNonceRef.current = composerPrefill.nonce;
+    onPrompt(composerPrefill.text);
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => inputRef.current?.focus()) : null;
+    return () => {
+      if (raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+    };
+  }, [composerPrefill, onPrompt]);
+
+  // Record real agent usage metrics when a live run finishes with usage data.
+  const sawActiveRunRef = useRef(false);
+  const runStartedAtRef = useRef<number | null>(null);
+  const recordedUsageIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (agentBusy) {
+      if (!sawActiveRunRef.current) {
+        sawActiveRunRef.current = true;
+        runStartedAtRef.current = typeof Date !== 'undefined' ? Date.now() : null;
+      }
+      return;
+    }
+
+    if (!sawActiveRunRef.current) return;
+
+    const usage = proposal?.usage;
+    const hasRealUsage =
+      !!proposal &&
+      !!usage &&
+      typeof usage.promptTokens === 'number' &&
+      Number.isFinite(usage.promptTokens) &&
+      usage.promptTokens >= 0 &&
+      typeof usage.completionTokens === 'number' &&
+      Number.isFinite(usage.completionTokens) &&
+      usage.completionTokens >= 0 &&
+      typeof usage.costUsd === 'number' &&
+      Number.isFinite(usage.costUsd) &&
+      usage.costUsd >= 0;
+
+    if (hasRealUsage && proposal.id && !recordedUsageIdsRef.current.has(proposal.id)) {
+      recordedUsageIdsRef.current.add(proposal.id);
+      const startedAt = runStartedAtRef.current;
+      const elapsedMs = startedAt !== null ? Math.max(0, Date.now() - startedAt) : undefined;
+      const model = typeof proposal.model === 'string' && proposal.model.trim() ? proposal.model.trim() : '';
+      if (model) {
+        recordAgentUsage({
+          id: proposal.id,
+          timestamp: typeof proposal.createdAt === 'string' && proposal.createdAt.trim() ? proposal.createdAt : new Date().toISOString(),
+          model,
+          inputTokens: usage.promptTokens,
+          outputTokens: usage.completionTokens,
+          costUsd: usage.costUsd,
+          ...(elapsedMs !== undefined && Number.isFinite(elapsedMs) ? { latencyMs: elapsedMs } : {}),
+        });
+        const storageErr = getLastAgentUsageStorageError();
+        if (storageErr) onToast?.(storageErr);
+      }
+    }
+
+    sawActiveRunRef.current = false;
+    runStartedAtRef.current = null;
+  }, [agentBusy, proposal]);
 
   const attachFiles = async (files: File[] | FileList) => {
     if (!onAddAttachments || readOnly) return;
@@ -796,6 +868,18 @@ export function AgentPanel({
               )}
             </div>
             {renderSettingsButton('down')}
+            {onOpenCostDashboard && (
+              <button
+                type="button"
+                className="agent-icon-btn"
+                onClick={onOpenCostDashboard}
+                title="Cost & Usage Dashboard"
+                aria-label="Open Cost & Usage Dashboard"
+                data-testid="agent-cost-btn"
+              >
+                <Icon name="gauge" size={14} />
+              </button>
+            )}
             {onCollapse && (
               <button type="button" className="agent-icon-btn" onClick={onCollapse} title="Close panel" aria-label="Close panel">
                 <Icon name="x" size={15} />

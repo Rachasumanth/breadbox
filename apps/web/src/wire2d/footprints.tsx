@@ -72,7 +72,26 @@ export function footprintSize(part: Part | undefined): FootprintSize {
     'fingerprint-r503': { w: 160, h: 110 },
     'ds18b20-temperature': { w: 200, h: 76 },
     'hx711-load-cell': { w: 220, h: 96 },
-    'soil-moisture-sensor': { w: 220, h: 90 },
+    // Wave-3 MCU boards: give multi-header boards enough room for readable pin anchors.
+    'stm32-blue-pill': { w: 204, h: 140 },
+    'stm32-black-pill': { w: 204, h: 140 },
+    'arduino-pro-mini': { w: 180, h: 140 },
+    'arduino-leonardo': { w: 287, h: 191 },
+    'arduino-nano-33-iot': { w: 180, h: 140 },
+    'microbit-v2': { w: 190, h: 160 },
+    'teensy-4-1': { w: 240, h: 150 },
+    'wemos-d1-mini': { w: 160, h: 100 },
+    'esp32-c3-supermini': { w: 160, h: 110 },
+    'esp32-c6-supermini': { w: 160, h: 110 },
+    'seeed-xiao-rp2040': { w: 150, h: 92 },
+    'raspberry-pi-pico-w': { w: 198, h: 140 },
+    'raspberry-pi-pico-2': { w: 202, h: 140 },
+    'raspberry-pi-zero-2-w': { w: 237, h: 140 },
+    'jetson-nano-devkit': { w: 300, h: 220 },
+    'adafruit-feather-esp32': { w: 186, h: 140 },
+    'm5stack-core2': { w: 210, h: 210 },
+    'digispark-attiny85': { w: 150, h: 92 },
+    'stm32-nucleo-f103rb': { w: 252, h: 216 },
   };
   if (custom[id]) return custom[id];
   const bbox = part?.mechanical?.bbox ?? [40, 28, 12];

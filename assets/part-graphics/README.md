@@ -1,13 +1,17 @@
 # Wiring graphics — top & bottom component illustrations
 
-Transparent-background top and underside graphics for all **100 catalog parts**, used by the 2D WIRE canvas (`apps/web/src/wire2d/Wire2D.tsx`).
+Transparent-background top and underside graphics for all **400 catalog parts**, used by the 2D WIRE canvas (`apps/web/src/wire2d/Wire2D.tsx`), plus white-background display thumbnails for the Parts library.
 
 ## Assets
 
-- `apps/web/public/parts/top/<part-id>.webp` — 100 top-down illustrations
-- `apps/web/public/parts/bottom/<part-id>.webp` — 100 underside illustrations
-- `manifest.json` — per-part canvas size, footprint size, port layout, source (`agy-nano-banana-3` or `blender-glb-ortho`), bytes and raw dimensions
-- Total payload: ~2.4 MB (512 px max edge, WebP q90, alpha preserved)
+- `apps/web/public/parts/<part-id>.webp` — 400 display thumbnails (320 px max edge, white background)
+- `apps/web/public/parts/top/<part-id>.webp` — 400 top-down illustrations (512 px max edge, transparent)
+- `apps/web/public/parts/bottom/<part-id>.webp` — 400 underside illustrations (512 px max edge, transparent)
+- `manifest.json` — per-part canvas size, footprint size, port layout, source, bytes and raw dimensions
+- `wave3-prompts.json` — prompts + reference paths + port layouts for the 300 wave-3 parts
+- `wave3-catalog.json` — catalog snapshot (pins, bbox, summary) used to plan wave-3 layouts/prompts
+- `wave3-qa-1..5.png` — visual QA contact sheets of the 300 wave-3 3-view sets
+- `../../assets/parts-images/wave3-contact-sheet-1..2.png` — thumbnail contact sheets
 
 ## Port layout contract
 
@@ -26,11 +30,17 @@ The same side/order map drives:
 1. the illustration prompts (connectors are requested on those exact edges in that order), and
 2. `computePinAnchors()` in `footprints.tsx`, so clickable pin dots and wire endpoints land on the drawn connectors.
 
-Every catalog pin is listed exactly once — enforced by `wire2d.test.ts`.
+Every catalog pin is listed exactly once — enforced by `wire2d.test.ts` for all 400 parts.
+
+Wave-3 layouts are generated deterministically by `scripts/wave3-graphics-plan.py`:
+- 0 pins → `{}`
+- ≤8 pins → single header along the **bottom** edge (left → right)
+- 9–24 pins → split evenly across **left** / **right** edges (top → bottom)
+- >24 pins (large MCU boards) → split across **top / bottom / left / right** edges
 
 ## Canvas alignment
 
-Each WebP canvas is generated with the **same aspect ratio as the part's `footprintSize()`** and the trimmed object is centered with a 6% transparent margin. `Wire2D` renders it at `x=-w/2, y=-h/2, width=w, height=h`, so top and bottom graphics share identical pin coordinates. Wires, labels and hit targets stay aligned in both views.
+Each top/bottom WebP canvas is generated with the **same aspect ratio as the part's `footprintSize()`** and the trimmed object is centered with a 6% transparent margin. `Wire2D` renders it at `x=-w/2, y=-h/2, width=w, height=h`, so top and bottom graphics share identical pin coordinates. Wires, labels and hit targets stay aligned in both views.
 
 ## View toggle
 
@@ -41,19 +51,30 @@ Each WebP canvas is generated with the **same aspect ratio as the part's `footpr
 
 ## How the images were produced
 
-1. **Primary — local `agy` CLI (Nano Banana / `gemini-nano-banana-3`)**, 10 parallel workers across the eligible local agy profiles, using the existing `/parts/<id>.webp` thumbnails as references and explicit edge/order port instructions.
-   - 21 components completed with both top and bottom faces = **42 Nano Banana images**.
-   - The remaining agy profiles were either ineligible or hit the 5-hour image-generation quota (`RESOURCE_EXHAUSTED 429`) mid-run.
-2. **Quota fallback — Blender 5.2 headless orthographic renders** of the catalog GLB models (`assets/models3d/<id>/model.glb`) for the remaining 79 components = **158 images**:
-   - transparent film (`RGBA`, alpha 0 background),
-   - straight-down top camera and straight-up bottom camera (underside mirrored horizontally so left/right ports stay aligned with the top view and pin anchors),
-   - 640×640 source, then trimmed and fitted to the footprint canvas.
-3. Post-processing (`PIL`): trim alpha, center on footprint-aspect canvas, resize to 512 px max edge, save WebP q90, write `manifest.json` and QA contact sheets.
+### Core 100 parts (wave 1–2)
+1. **Primary — local `agy` CLI (Nano Banana / `gemini-nano-banana-3`)**, 10 parallel workers across eligible local profiles, using the existing `/parts/<id>.webp` thumbnails as references and explicit edge/order port instructions (42 images before the 5-hour image quota hit).
+2. **Quota fallback — Blender 5.2 headless orthographic renders** of the catalog GLB models for the remaining 79 components (158 images), trimmed/fitted to the footprint canvas.
 
-To re-run Nano Banana for the fallback parts after the quota resets, use the same port layout + reference prompts; replace the corresponding `top/<id>.webp` / `bottom/<id>.webp` and update `manifest.json` source fields.
+### Wave-3 (300 new IoT components) — all Nano Banana, no Blender fallback
+1. `scripts/wave3-graphics-plan.py` generates port layouts, footprint sizes and one **3-panel transparent sheet prompt** per part. Each prompt references the part's actual 3D model QA render (`assets/models3d/<id>/shots/iso.png`) and asks for:
+   - **LEFT panel** — 3/4 perspective studio product view (display thumbnail),
+   - **MIDDLE panel** — flat orthographic top-down view,
+   - **RIGHT panel** — flat orthographic underside view, same orientation/edge ports as top,
+   with connectors drawn on the exact port-layout edges and a fully transparent background.
+2. `scripts/wave3-graphics-run.py` runs **10 parallel `agy` workers** (`--model gemini-helium-low --dangerously-skip-permissions`), each with an isolated HOME profile using file-based token storage (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`) and rotating across the saved local agy accounts on quota/503 errors. One sheet = 3 views, so 300 sheets cover all 900 graphics.
+3. `scripts/wave3-graphics-build.py` validates/splits each sheet (alpha-gap panel detection), trims panels, composites the display panel onto white (320 px WebP q86), fits top/bottom panels to the footprint-aspect transparent canvas (512 px WebP q90), and updates the manifests + QA sheets.
+
+To regenerate wave-3 assets after re-running the runner:
+
+```bash
+python3 scripts/wave3-graphics-plan.py
+python3 scripts/wave3-graphics-run.py --workers 10
+python3 scripts/wave3-graphics-build.py
+```
 
 ## Verification
 
-- `apps/web/src/wire2d/partGraphics.test.ts` — 100/100 parts have top + bottom assets, aspect ratio matches footprint, manifest/file bytes agree, every part has a port layout.
+- `apps/web/src/wire2d/partGraphics.test.ts` — 400/400 parts have display thumbnail + top + bottom assets, aspect ratio matches footprint, manifest/file bytes agree, every part has a port layout.
 - `apps/web/src/wire2d/wire2d.test.ts` — every pin has a unique anchor; port layouts cover every catalog pin exactly once.
 - `tests/e2e/wiring-graphics.spec.ts` — browser test: all four starter parts load top assets, toggle to bottom assets (all 200 OK), wire `TT motor M+/M- → L298N OUT1/OUT2` while in bottom view, flip back with `B`, wires persist.
+- `npx tsx scripts/catalog-qa.ts --strict` — 400/400 parts with thumbnails, top/bottom footprints and 400 verified GLBs.

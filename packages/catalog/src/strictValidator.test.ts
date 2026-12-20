@@ -98,9 +98,9 @@ describe('validateCatalogStrict', () => {
     expect(report.ok).toBe(true);
     expect(report.summary.errorCount).toBe(0);
     expect(report.summary.warningCount).toBe(0);
-    expect(report.summary.totalParts).toBe(100);
-    expect(report.summary.validParts).toBe(100);
-    expect(report.summary.boards).toBe(11);
+    expect(report.summary.totalParts).toBe(400);
+    expect(report.summary.validParts).toBe(400);
+    expect(report.summary.boards).toBe(30);
     expect(report.summary.totalPins).toBeGreaterThan(300);
 
     const roundTripped = JSON.parse(JSON.stringify(report));

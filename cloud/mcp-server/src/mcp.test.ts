@@ -45,7 +45,7 @@ const waitForFile = async (path: string) => {
 };
 
 describe('Breadbox MCP server (stdio JSON-RPC)', () => {
-  it('initializes, lists the 21 tools, executes tools and atomically saves mutations', async () => {
+  it('initializes, lists the 22 tools, executes tools and atomically saves mutations', async () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'breadbox-mcp-save-'));
     const savePath = join(tempDir, 'project.json');
     const srv = startServer(['--template', 'line-follower', '--save', savePath]);
@@ -59,9 +59,10 @@ describe('Breadbox MCP server (stdio JSON-RPC)', () => {
 
       const list = await srv.request({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
       const names = list.result.tools.map((t: any) => t.name);
-      expect(names.length).toBe(21);
+      expect(names.length).toBe(22);
       expect(names).toContain('connect_pins');
       expect(names).toContain('run_simulation');
+      expect(names).toContain('run_fmea');
       expect(list.result.tools.find((t: any) => t.name === 'place_component').inputSchema.type).toBe('object');
 
       const summary = await srv.request({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_scene_summary', arguments: {} } });

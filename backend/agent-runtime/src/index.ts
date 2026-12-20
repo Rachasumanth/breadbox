@@ -358,12 +358,19 @@ class TokenBudgetModelProvider implements ModelProvider {
     const response = await this.delegate.complete(req);
     const tokens = response.usage?.totalTokens;
     if (Number.isFinite(tokens) && tokens > 0) this.usedTokens += tokens;
-    if (this.usedTokens >= this.maxTotalTokens) this.markExceeded();
     return response;
   }
 }
 
 function tokenBudgetProposal(proposal: StagedProposal): StagedProposal {
+  // Never corrupt a proposal whose verifiers already passed with zero subsequent mutations.
+  if (proposal.verifiers.pass && proposal.verifiers.results.length > 0 && proposal.verifiers.errors.length === 0) {
+    return {
+      ...proposal,
+      stopReason: 'token_budget',
+      error: undefined,
+    };
+  }
   const hasChanges = proposal.diff?.hasChanges ?? false;
   const cleanedErrors = proposal.verifiers.errors.map((err) => {
     if (err.includes(TOKEN_BUDGET_ERROR)) {
@@ -604,9 +611,20 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
     let mode: AgentMode = typeof body.mode === 'string' && ALLOWED_MODES.has(body.mode) ? body.mode : 'cobuild';
     const modelTier = body.modelTier === 'fast' || body.modelTier === 'reasoning' ? body.modelTier : undefined;
     const { maxTurns, maxTotalTokens, maxCostUsd } = parseRunLimits(body, { env, guest });
-    const provider = new TokenBudgetModelProvider(baseProvider, maxTotalTokens, () => {
-      onEvent({ type: 'guard', kind: 'budget', message: `Reached max total tokens (${maxTotalTokens}).` });
-    });
+    // Cumulative totalTokens re-counts cached prompt context every turn, so normal runs are
+    // governed by maxTurns and real dollar spend (maxCostUsd) instead of hard-stopping on
+    // cached token volume. Explicit request/env token caps still enforce strictly.
+    const hasExplicitTokenCap =
+      finitePositive(body.maxTotalTokens) !== undefined ||
+      finitePositive(env.AGENT_MAX_TOTAL_TOKENS) !== undefined ||
+      (guest && finitePositive(env.AGENT_GUEST_MAX_TOTAL_TOKENS) !== undefined);
+    const budgetProvider = hasExplicitTokenCap
+      ? new TokenBudgetModelProvider(baseProvider, maxTotalTokens, () => {
+          onEvent({ type: 'guard', kind: 'budget', message: `Reached max total tokens (${maxTotalTokens}).` });
+        })
+      : null;
+    const provider: ModelProvider = budgetProvider ?? baseProvider;
+    const isTokenExceeded = () => Boolean(budgetProvider?.exceeded);
     if (expanded.swarm) {
       // `/swarm <task>` → Auto-Pilot specialist-team execution (honors explicit maxTurns).
       mode = 'autopilot';
@@ -617,8 +635,8 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
 
     const onEvent = (ev: AgentEvent) => {
       // Token exhaustion is an expected budget stop, not a model-provider failure.
-      if (ev.type === 'error' && ev.code === 'ERR_MODEL' && provider.exceeded && ev.message === TOKEN_BUDGET_ERROR) return;
-      const event: AgentEvent = ev.type === 'proposal' && provider.exceeded ? { ...ev, proposal: tokenBudgetProposal(ev.proposal) } : ev;
+      if (ev.type === 'error' && ev.code === 'ERR_MODEL' && isTokenExceeded() && ev.message === TOKEN_BUDGET_ERROR) return;
+      const event: AgentEvent = ev.type === 'proposal' && isTokenExceeded() ? { ...ev, proposal: tokenBudgetProposal(ev.proposal) } : ev;
       if (event.type === 'shadow') {
         // Live shadow snapshots are large and only the latest matters: coalesce any
         // not-yet-flushed shadow event and keep them out of the capped event history.
@@ -713,7 +731,7 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
 
     const runPromise = runBreadboxAgent(runOptions)
       .then((proposal) => {
-        const finalProposal = provider.exceeded ? tokenBudgetProposal(proposal) : proposal;
+        const finalProposal = isTokenExceeded() ? tokenBudgetProposal(proposal) : proposal;
         // Only the currently active run for this session may publish its proposal.
         if (activeRuns.get(sessionId) === run) {
           completedRuns.delete(sessionId);

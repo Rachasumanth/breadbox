@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import Fastify from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { validateProjectDoc, type ProjectDoc } from '@breadbox/schema';
 import { catalog as curatedCatalog, CATALOG_VERSION, type Catalog } from '@breadbox/catalog';
 import { applyOffersSnapshot, syncOffers, type OffersSnapshot } from '@breadbox/sourcing';
-import { verifyProject, applyPatch, simulatePowerBudget } from '@breadbox/verifiers';
+import { verifyProject, applyPatch, simulatePowerBudget, runFmeaMatrix, formatFmeaMarkdown, buildFmeaJsonSummary, type FaultId, type PowerScenario } from '@breadbox/verifiers';
 import { compileFirmware, detectQemu } from '@breadbox/sim';
 import { TOOL_MAP } from '@breadbox/tool-registry';
 import { runAgent, loadEnv, loadFireworksConfig, type AgentProposal } from '@breadbox/agent-service';
 import { TEMPLATES } from '@breadbox/projects';
-import { buildGuideMarkdown, buildWiringTable, wiringToCsv, buildBom, bomToCsv, buildAssemblyGuide } from '@breadbox/artifacts';
-import { generateCad } from '@breadbox/cad';
+import { buildGuideMarkdown, buildWiringTable, wiringToCsv, buildBom, bomToCsv, buildAssemblyGuide, buildHarnessSchedule, harnessToCsv, buildBenchQrUri, recommendAwg, type HarnessOptions } from '@breadbox/artifacts';
+import { generateCad, exportMountingPlateToDxf, validateDxf, DXF_LAYER_NAMES, DXF_MAX_ABS_COORD_MM, type DxfEntity } from '@breadbox/cad';
 import { runCoSim } from '@breadbox/physics';
 import { attachCollab } from './collab.js';
 import { attachRlProxy, checkRlBackend } from './rlProxy.js';
@@ -25,6 +26,16 @@ import { addProjectMember, deleteProjectRow, ensureProjectRow, flushDb, getMembe
 import { compileVfsProject } from '../../../backend/compiler/compiler_service.js';
 import { atomicWriteFileSync } from './persistence.js';
 import { applySecurityHeaders, createRateLimiter, isOriginAllowed, resolveCorsOrigins } from './security.js';
+import {
+  CORRELATION_HEADER,
+  createLogger,
+  createMetricsRegistry,
+  redactValue,
+  resolveCorrelationId,
+  type LogLevel,
+  type Logger,
+  type MetricsRegistry,
+} from './observability.js';
 
 loadEnv();
 
@@ -84,10 +95,373 @@ try {
 }
 let activeCatalog: Catalog = offersSnapshot ? applyOffersSnapshot(curatedCatalog, offersSnapshot) : curatedCatalog;
 
+const VALID_FMEA_FAULTS = new Set<FaultId>([
+  'open_ground',
+  'power_ground_short',
+  'floating_sensor_net',
+  'missing_led_resistor',
+  'reversed_overvoltage_supply',
+  'regulator_overload',
+  'brownout_battery_sag',
+]);
+const VALID_FMEA_SCENARIOS = new Set<PowerScenario>(['idle', 'motor_start', 'motor_stall', 'wifi_burst']);
+const LOOPBACK_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+function isSafeMetricsTokenMatch(authHeader: string | undefined, expectedToken: string): boolean {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+  const presented = authHeader.slice(7).trim();
+  if (!presented) return false;
+  const a = createHash('sha256').update(presented).digest();
+  const b = createHash('sha256').update(expectedToken).digest();
+  return timingSafeEqual(a, b);
+}
+
+function isLoopbackAddress(ip: string | undefined): boolean {
+  if (!ip) return false;
+  const normalized = ip.trim().toLowerCase();
+  return LOOPBACK_IPS.has(normalized);
+}
+
+function sanitizeLogLevel(raw: string | undefined): LogLevel {
+  if (raw === 'debug' || raw === 'info' || raw === 'warn' || raw === 'error') return raw;
+  return 'info';
+}
+
+function sanitizeFilenameSlug(raw: string | undefined): string {
+  const cleaned = (raw ?? 'project')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+  return cleaned || 'project';
+}
+
+function clampFinite(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+export interface ObservabilityHandle {
+  logger: Logger;
+  registry: MetricsRegistry;
+}
+
+export function registerObservability(
+  instance: FastifyInstance,
+  opts: {
+    logger?: Logger;
+    registry?: MetricsRegistry;
+    metricsToken?: string;
+    env?: NodeJS.ProcessEnv;
+  } = {},
+): ObservabilityHandle {
+  const env = opts.env ?? process.env;
+  const logger =
+    opts.logger ??
+    createLogger({
+      service: 'breadbox-api',
+      level: sanitizeLogLevel(env.LOG_LEVEL),
+    });
+  const registry = opts.registry ?? createMetricsRegistry({ prefix: 'breadbox_api' });
+  const httpRequests = registry.counter({
+    name: 'http_requests_total',
+    help: 'Total HTTP requests handled by route and status class',
+    labelNames: ['method', 'route', 'status'],
+  });
+  const httpErrors = registry.counter({
+    name: 'http_request_errors_total',
+    help: 'Total HTTP request errors by route',
+    labelNames: ['method', 'route'],
+  });
+  const httpDuration = registry.histogram({
+    name: 'http_request_duration_seconds',
+    help: 'HTTP request latency in seconds',
+    labelNames: ['method', 'route'],
+  });
+
+  const startedAt = new WeakMap<object, number>();
+  const requestIds = new WeakMap<object, string>();
+
+  instance.addHook('onRequest', async (req, reply) => {
+    const requestId = resolveCorrelationId(req.headers, CORRELATION_HEADER);
+    requestIds.set(req, requestId);
+    startedAt.set(req, performance.now());
+    reply.header(CORRELATION_HEADER, requestId);
+  });
+
+  instance.addHook('onResponse', async (req, reply) => {
+    const route = req.routeOptions?.url ?? 'unmatched';
+    const method = req.method;
+    const status = String(reply.statusCode);
+    httpRequests.inc({ method, route, status });
+    const start = startedAt.get(req);
+    if (start !== undefined) {
+      const durationSec = Math.max(0, (performance.now() - start) / 1000);
+      httpDuration.observe({ method, route }, durationSec);
+    }
+  });
+
+  instance.addHook('onError', async (req, reply, error) => {
+    const route = req.routeOptions?.url ?? 'unmatched';
+    const requestId = requestIds.get(req) ?? resolveCorrelationId(req.headers, CORRELATION_HEADER);
+    httpErrors.inc({ method: req.method, route });
+    const safeFields = redactValue({
+      requestId,
+      method: req.method,
+      route,
+      statusCode: reply.statusCode,
+      err: error,
+    }) as Record<string, unknown>;
+    logger.error('Request failed', safeFields);
+  });
+
+  instance.get('/metrics', async (req, reply) => {
+    const configuredToken = (opts.metricsToken ?? env.METRICS_TOKEN ?? '').trim();
+    if (configuredToken) {
+      const authHeader = Array.isArray(req.headers.authorization)
+        ? req.headers.authorization[0]
+        : req.headers.authorization;
+      if (!authHeader) {
+        return reply.code(401).send({ error: 'Authentication required for metrics' });
+      }
+      if (!isSafeMetricsTokenMatch(authHeader, configuredToken)) {
+        return reply.code(403).send({ error: 'Invalid metrics token' });
+      }
+    } else if (!isLoopbackAddress(req.ip)) {
+      return reply.code(403).send({ error: 'Metrics endpoint restricted to loopback when METRICS_TOKEN is unset' });
+    }
+    reply.header('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
+    reply.header('Cache-Control', 'no-store');
+    return reply.send(registry.render());
+  });
+
+  return { logger, registry };
+}
+
+export interface DxfCutPlanOptions {
+  marginMm?: number;
+  cornerRadiusMm?: number;
+  holeDiameterMm?: number;
+  mountingHoleInsetMm?: number;
+  addCenterMarks?: boolean;
+}
+
+function buildDxfCutPlanFromDoc(
+  doc: ProjectDoc,
+  catalog: Catalog,
+  options: DxfCutPlanOptions = {},
+): { filename: string; dxf: string; mime: 'application/dxf'; entityCount: number; layerNames: string[] } {
+  const marginMm = clampFinite(options.marginMm, 10, 2, 100);
+  const holeDiameterMm = clampFinite(options.holeDiameterMm, 3.2, 0, 20);
+  const requestedCornerR = clampFinite(options.cornerRadiusMm, 4, 0, 50);
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const engrave: DxfEntity[] = [];
+
+  for (const [id, comp] of Object.entries(doc.components)) {
+    const part = catalog.get(comp.partId);
+    const bbox = part?.mechanical.bbox ?? [30, 20, 10];
+    const pos = comp.transform?.position ?? [0, 0, 0];
+    const px = Number.isFinite(pos[0]) ? pos[0] : 0;
+    const py = Number.isFinite(pos[1]) ? pos[1] : 0;
+    const hw = Math.max(1, bbox[0]) / 2;
+    const hh = Math.max(1, bbox[1]) / 2;
+    minX = Math.min(minX, px - hw);
+    maxX = Math.max(maxX, px + hw);
+    minY = Math.min(minY, py - hh);
+    maxY = Math.max(maxY, py + hh);
+    // Keep component silk/outline reference on ENGRAVE layer without risking out-of-bounds DXF coords.
+    if (
+      Math.abs(px) + hw < DXF_MAX_ABS_COORD_MM - marginMm &&
+      Math.abs(py) + hh < DXF_MAX_ABS_COORD_MM - marginMm &&
+      id.length > 0
+    ) {
+      engrave.push({
+        type: 'roundedRect',
+        cx: px,
+        cy: py,
+        width: Math.max(1, bbox[0]),
+        height: Math.max(1, bbox[1]),
+        cornerRadius: 0,
+        layer: DXF_LAYER_NAMES.engrave,
+      });
+    }
+  }
+
+  let widthMm: number;
+  let heightMm: number;
+  let cx: number;
+  let cy: number;
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) {
+    widthMm = 100;
+    heightMm = 80;
+    cx = 50;
+    cy = 40;
+  } else {
+    widthMm = Math.max(20, Math.ceil((maxX - minX + marginMm * 2) * 10) / 10);
+    heightMm = Math.max(20, Math.ceil((maxY - minY + marginMm * 2) * 10) / 10);
+    cx = (minX + maxX) / 2;
+    cy = (minY + maxY) / 2;
+  }
+
+  const maxCorner = Math.min(widthMm, heightMm) / 2 - 0.5;
+  const cornerRadiusMm = Math.max(0, Math.min(requestedCornerR, maxCorner));
+  const minInset = holeDiameterMm > 0 ? holeDiameterMm : 2;
+  const maxInset = Math.min(widthMm, heightMm) / 2 - 1;
+  const mountingHoleInsetMm =
+    holeDiameterMm > 0 && maxInset >= minInset
+      ? clampFinite(options.mountingHoleInsetMm, Math.max(minInset, Math.min(6, maxInset)), Math.max(holeDiameterMm / 2 + 0.5, 0.5), maxInset)
+      : undefined;
+
+  const dxf = exportMountingPlateToDxf({
+    widthMm,
+    heightMm,
+    cx,
+    cy,
+    cornerRadiusMm,
+    mountingHoleDiameterMm: maxInset >= minInset ? holeDiameterMm : 0,
+    ...(mountingHoleInsetMm !== undefined ? { mountingHoleInsetMm } : {}),
+    engrave,
+    addCenterMarks: options.addCenterMarks ?? true,
+  });
+
+  const validation = validateDxf(dxf);
+  if (!validation.valid) {
+    throw new Error(`Generated DXF failed validation: ${validation.errors.join('; ')}`);
+  }
+
+  const entityCount = Object.entries(validation.entityCounts)
+    .filter(([kind]) => kind !== 'VERTEX' && kind !== 'SEQEND')
+    .reduce((sum, [, count]) => sum + count, 0);
+
+  return {
+    filename: `${sanitizeFilenameSlug(doc.meta?.name || doc.id)}_cutplan.dxf`,
+    dxf,
+    mime: 'application/dxf',
+    entityCount,
+    layerNames: validation.layers,
+  };
+}
+
+export function registerTrack1Routes(
+  instance: FastifyInstance,
+  deps: {
+    getCatalog: () => Catalog;
+    limiter?: ReturnType<typeof createRateLimiter>;
+  },
+): void {
+  const limiter = deps.limiter ?? apiLimiter;
+
+  instance.post('/fmea', async (req, reply) => {
+    if (!limiter.allow(`fmea:${req.ip}`, 60)) {
+      return reply.code(429).send({ error: 'Too many FMEA requests — try again shortly.' });
+    }
+    const body = (req.body ?? {}) as { doc?: ProjectDoc; faultIds?: unknown; scenarios?: unknown };
+    if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
+    const catalog = deps.getCatalog();
+    const check = validateProjectDoc(body.doc, catalog.get);
+    if (!check.ok || !check.doc) {
+      return reply.code(400).send({ error: 'Invalid project document', issues: check.issues });
+    }
+
+    let faultIds: FaultId[] | undefined;
+    if (body.faultIds !== undefined) {
+      if (!Array.isArray(body.faultIds) || body.faultIds.some((id) => typeof id !== 'string' || !VALID_FMEA_FAULTS.has(id as FaultId))) {
+        return reply.code(400).send({ error: 'Invalid faultIds' });
+      }
+      faultIds = body.faultIds as FaultId[];
+    }
+
+    let scenarios: PowerScenario[] | undefined;
+    if (body.scenarios !== undefined) {
+      if (!Array.isArray(body.scenarios) || body.scenarios.some((s) => typeof s !== 'string' || !VALID_FMEA_SCENARIOS.has(s as PowerScenario))) {
+        return reply.code(400).send({ error: 'Invalid scenarios' });
+      }
+      scenarios = body.scenarios as PowerScenario[];
+    }
+
+    const report = runFmeaMatrix(check.doc, catalog, {
+      ...(faultIds && faultIds.length > 0 ? { faultIds } : {}),
+      ...(scenarios && scenarios.length > 0 ? { scenarios } : {}),
+    });
+    const summary = buildFmeaJsonSummary(report);
+    const markdown = formatFmeaMarkdown(report);
+    return { summary, report, markdown };
+  });
+
+  instance.post('/cad/dxf', async (req, reply) => {
+    if (!limiter.allow(`cad-dxf:${req.ip}`, 60)) {
+      return reply.code(429).send({ error: 'Too many DXF requests — try again shortly.' });
+    }
+    const body = (req.body ?? {}) as { doc?: ProjectDoc; options?: DxfCutPlanOptions };
+    if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
+    const catalog = deps.getCatalog();
+    const check = validateProjectDoc(body.doc, catalog.get);
+    if (!check.ok || !check.doc) {
+      return reply.code(400).send({ error: 'Invalid project document', issues: check.issues });
+    }
+    try {
+      return buildDxfCutPlanFromDoc(check.doc, catalog, body.options ?? {});
+    } catch (e) {
+      return reply.code(400).send({ error: (e as Error).message });
+    }
+  });
+
+  instance.post('/artifacts/harness', async (req, reply) => {
+    if (!limiter.allow(`harness:${req.ip}`, 60)) {
+      return reply.code(429).send({ error: 'Too many harness requests — try again shortly.' });
+    }
+    const body = (req.body ?? {}) as { doc?: ProjectDoc; options?: HarnessOptions };
+    if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
+    const catalog = deps.getCatalog();
+    const check = validateProjectDoc(body.doc, catalog.get);
+    if (!check.ok || !check.doc) {
+      return reply.code(400).send({ error: 'Invalid project document', issues: check.issues });
+    }
+    const opts = body.options ?? {};
+    const safeOptions: HarnessOptions = {
+      ...(typeof opts.slackFactor === 'number' && Number.isFinite(opts.slackFactor) ? { slackFactor: opts.slackFactor } : {}),
+      ...(typeof opts.minLengthMm === 'number' && Number.isFinite(opts.minLengthMm) ? { minLengthMm: opts.minLengthMm } : {}),
+      ...(typeof opts.defaultLengthMm === 'number' && Number.isFinite(opts.defaultLengthMm) ? { defaultLengthMm: opts.defaultLengthMm } : {}),
+      ...(opts.netCurrentOverridesMa && typeof opts.netCurrentOverridesMa === 'object' ? { netCurrentOverridesMa: opts.netCurrentOverridesMa } : {}),
+      ...(typeof opts.generatedAt === 'string' ? { generatedAt: opts.generatedAt } : {}),
+      ...(typeof opts.qrBaseUri === 'string' ? { qrBaseUri: opts.qrBaseUri } : {}),
+    };
+    const sheet = buildHarnessSchedule(check.doc, catalog, safeOptions);
+    // Ensure AWG sizing uses recommendAwg consistently for every harness segment.
+    for (const wire of sheet.wires) {
+      if (!Number.isInteger(wire.awg)) {
+        wire.awg = recommendAwg(wire.estimatedCurrentMa, wire.kind === 'signal' ? 0 : wire.lengthMm);
+      }
+    }
+    const qrUri = buildBenchQrUri(sheet, safeOptions.qrBaseUri);
+    const csv = harnessToCsv(sheet);
+    return { sheet: { ...sheet, qrPayloadUri: qrUri }, csv, qrUri };
+  });
+}
+
 const allowedCorsOrigins = new Set(resolveCorsOrigins(process.env, PORT));
 const apiLimiter = createRateLimiter({ defaultMax: 60, defaultWindowMs: 10 * 60 * 1000 });
-const app = Fastify({ logger: { level: process.env.LOG_LEVEL ?? 'info' }, bodyLimit: 16 * 1024 * 1024 });
+const app = Fastify({
+  logger: {
+    level: process.env.LOG_LEVEL ?? 'info',
+    redact: [
+      'req.headers.authorization',
+      'req.headers.cookie',
+      'req.headers["x-api-key"]',
+      'req.headers["x-auth-token"]',
+      'res.headers["set-cookie"]',
+    ],
+  },
+  bodyLimit: 16 * 1024 * 1024,
+});
 applySecurityHeaders(app);
+registerObservability(app);
+registerTrack1Routes(app, { getCatalog: () => activeCatalog, limiter: apiLimiter });
 await app.register(cors, {
   origin: (origin, cb) => cb(null, isOriginAllowed(origin, allowedCorsOrigins)),
   credentials: true,
@@ -722,18 +1096,21 @@ async function shutdown(signal: NodeJS.Signals) {
   }
 }
 
-process.on('SIGTERM', () => {
-  void shutdown('SIGTERM');
-});
-process.on('SIGINT', () => {
-  void shutdown('SIGINT');
-});
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT');
+  });
 
-try {
-  await app.listen({ port: PORT, host: '0.0.0.0' });
-  app.log.info(`Breadbox API listening on http://localhost:${PORT} (catalog ${CATALOG_VERSION}, ${activeCatalog.all().length} parts)`);
-} catch (e) {
-  app.log.error(e);
-  flushDb();
-  process.exit(1);
+  try {
+    await app.listen({ port: PORT, host: '0.0.0.0' });
+    app.log.info(`Breadbox API listening on http://localhost:${PORT} (catalog ${CATALOG_VERSION}, ${activeCatalog.all().length} parts)`);
+  } catch (e) {
+    app.log.error(e);
+    flushDb();
+    process.exit(1);
+  }
 }

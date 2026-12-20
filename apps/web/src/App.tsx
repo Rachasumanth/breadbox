@@ -2,9 +2,11 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   addComment,
   applyFix,
+  buildHarness,
   compile,
   createProject,
   generateCad,
+  generateDxf,
   getBom,
   getCatalog,
   getClassroom,
@@ -15,6 +17,7 @@ import {
   getProjects,
   getShare,
   getTemplates,
+  runFmea,
   saveProject,
   shareProject,
   syncSourcing,
@@ -40,6 +43,21 @@ import { buildSkillPrompt, executeSlashCommand, formatSkillDetail, formatSkillsL
 import type { AgentAttachment, AgentEvent, AgentHistoryEntry, AgentMode, AgentProjectSnapshot, AgentSessionRecord, PlanStep, ProjectDiff, StagedProposal } from './agentTypes';
 import { MAX_ATTACHMENTS } from './ui/agent/Attachments';
 import { captureAgentScreenshot, dataUrlByteSize } from './agentScreenshots';
+import {
+  clearAgentUsage,
+  getLastAgentUsageStorageError,
+  loadAgentBudgetUsd,
+  loadAgentUsage,
+  saveAgentBudgetUsdResult,
+  subscribeAgentUsage,
+} from './agentUsage';
+import type { CommandItem } from './ui/CommandPalette';
+import type { UsageRecord } from './ui/CostDashboard';
+import {
+  createDefaultAssemblyState,
+  generateAssemblySteps,
+  type AssemblyState,
+} from './design/explodedView';
 import './agent-panel.css';
 import { TelemetryDrawer } from './ui/Telemetry';
 import { useSimEngine, useSimState } from './sim/useSimEngine';
@@ -89,6 +107,9 @@ import {
 const CodeIDE = lazy(() => import('./ide/CodeIDE').then((m) => ({ default: m.CodeIDE })));
 const ExportKit = lazy(() => import('./ui/ExportKit').then((m) => ({ default: m.ExportKit })));
 const SimulateLayer = lazy(() => import('./ui/sim/SimulateLayer').then((m) => ({ default: m.SimulateLayer })));
+const CommandPalette = lazy(() => import('./ui/CommandPalette').then((m) => ({ default: m.CommandPalette })));
+const CostDashboard = lazy(() => import('./ui/CostDashboard').then((m) => ({ default: m.CostDashboard })));
+const AssemblyPanel = lazy(() => import('./ui/AssemblyPanel').then((m) => ({ default: m.AssemblyPanel })));
 
 function cadItemKey(item: { kind: string; id?: string; options?: Record<string, any> }): string {
   if (item.id) return item.id;
@@ -340,6 +361,18 @@ export default function App() {
   const [viewCommand, setViewCommand] = useState<{ view: ViewCubeView; nonce: number } | null>(null);
   const [frameRequest, setFrameRequest] = useState(0);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [costDashboardOpen, setCostDashboardOpen] = useState(false);
+  const [usageRecords, setUsageRecords] = useState<UsageRecord[]>(() => loadAgentUsage());
+  const [budgetUsd, setBudgetUsd] = useState<number | null>(() => loadAgentBudgetUsd());
+  const [budgetInput, setBudgetInput] = useState<string>(() => {
+    const saved = loadAgentBudgetUsd();
+    return saved !== null ? String(saved) : '';
+  });
+  const [budgetError, setBudgetError] = useState<string | null>(null);
+  const [composerPrefill, setComposerPrefill] = useState<{ text: string; nonce: number } | null>(null);
+  const [assemblyOpen, setAssemblyOpen] = useState(false);
+  const [assemblyState, setAssemblyState] = useState<AssemblyState>(() => createDefaultAssemblyState());
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authReason, setAuthReason] = useState('Sign in with your email to save projects to the cloud and run off-laptop RL training.');
@@ -2988,12 +3021,27 @@ export default function App() {
       const entries: ZipEntry[] = [
         {
           name: 'README.txt',
-          data: `Breadbox Export Kit — ${doc.meta.name}\n\nChecks: ${errorCount} errors, ${warningCount} warnings\nPower (motor stall): ${snap.railVoltageV.toFixed(2)} V rail, ${(snap.railCurrentMa / 1000).toFixed(2)} A / ${(snap.railMaxMa / 1000).toFixed(2)} A limit\nComponents: ${Object.keys(doc.components).length} · Nets: ${Object.keys(doc.nets).length} · Wires: ${Object.keys(doc.wires).length}\n\nContents:\n- bom.csv\n- wiring.csv\n- guide.md\n- firmware/ (source files)\n- stl/ (generated STL + STEP when available)\n`,
+          data: `Breadbox Export Kit — ${doc.meta.name}\n\nChecks: ${errorCount} errors, ${warningCount} warnings\nPower (motor stall): ${snap.railVoltageV.toFixed(2)} V rail, ${(snap.railCurrentMa / 1000).toFixed(2)} A / ${(snap.railMaxMa / 1000).toFixed(2)} A limit\nComponents: ${Object.keys(doc.components).length} · Nets: ${Object.keys(doc.nets).length} · Wires: ${Object.keys(doc.wires).length}\n\nContents:\n- bom.csv\n- wiring.csv\n- guide.md\n- dxf/chassis_cutplan.dxf (when available)\n- harness_schedule.csv (when available)\n- fmea_report.md (when available)\n- firmware/ (source files)\n- stl/ (generated STL + STEP when available)\n`,
         },
         { name: 'bom.csv', data: g.bomCsv },
         { name: 'wiring.csv', data: g.wiringCsv },
         { name: 'guide.md', data: g.markdown },
       ];
+      // Best-effort Track 1 manufacturing & reliability artifacts (non-fatal if API call fails)
+      const [dxfSettled, harnessSettled, fmeaSettled] = await Promise.allSettled([
+        generateDxf(doc),
+        buildHarness(doc),
+        runFmea(doc),
+      ]);
+      if (dxfSettled.status === 'fulfilled' && dxfSettled.value?.dxf) {
+        entries.push({ name: 'dxf/chassis_cutplan.dxf', data: dxfSettled.value.dxf });
+      }
+      if (harnessSettled.status === 'fulfilled' && harnessSettled.value?.csv) {
+        entries.push({ name: 'harness_schedule.csv', data: harnessSettled.value.csv });
+      }
+      if (fmeaSettled.status === 'fulfilled' && fmeaSettled.value?.markdown) {
+        entries.push({ name: 'fmea_report.md', data: fmeaSettled.value.markdown });
+      }
       for (const [name, content] of Object.entries(doc.firmware.files)) entries.push({ name: `firmware/${name}`, data: content });
       for (const item of cadItems) {
         if (item.status === 'done' && item.res?.stlBase64) {
@@ -3168,6 +3216,10 @@ export default function App() {
   const changeMode = (m: Mode, opts?: { skipHistory?: boolean }) => {
     setMode(m);
     setFileMenuOpen(false);
+    if (m !== 'design') {
+      setAssemblyOpen(false);
+      setAssemblyState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
+    }
     if (!opts?.skipHistory && docRef.current) {
       syncUrl(docRef.current.id, m, 'replace');
     }
@@ -3240,11 +3292,17 @@ export default function App() {
     setTimeout(() => partsSearchRef.current?.focus(), 80);
   };
 
-  const focusAiCommand = () => {
+  const focusAiCommand = (prefillPrompt?: string) => {
     setRightOpen(true);
     setRightTab('agent');
     if (isMobile) setMobileTab('agent');
-    setTimeout(() => document.querySelector<HTMLElement>('.ai-composer textarea, .ai-composer input')?.focus(), 80);
+    if (typeof prefillPrompt === 'string' && prefillPrompt.trim()) {
+      setComposerPrefill({ text: prefillPrompt.trim(), nonce: Date.now() + Math.random() });
+    }
+    setTimeout(
+      () => document.querySelector<HTMLElement>('.agent-composer-input, .ai-composer textarea, .ai-composer input')?.focus(),
+      80,
+    );
   };
 
   const onDragPartStart = (part: Part, e: React.MouseEvent) => {
@@ -3319,11 +3377,28 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [saveState]);
 
+  // Subscribe to real agent usage updates for CostDashboard.
+  useEffect(() => {
+    const unsub = subscribeAgentUsage((next) => setUsageRecords(next));
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (costDashboardOpen) {
+      setUsageRecords(loadAgentUsage());
+    }
+  }, [costDashboardOpen]);
+
   // Keyboard shortcuts
   useEffect(() => {
     const closeTopOverlay = (e: KeyboardEvent, includeLower: boolean): boolean => {
       if (e.defaultPrevented) return true;
       // Close exactly one topmost overlay per Escape press (works on Welcome and Workspace)
+      if (commandPaletteOpen) {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
+        return true;
+      }
       if (authOpen) {
         e.preventDefault();
         setAuthOpen(false);
@@ -3338,6 +3413,11 @@ export default function App() {
       if (accountOpen) {
         e.preventDefault();
         setAccountOpen(false);
+        return true;
+      }
+      if (costDashboardOpen) {
+        e.preventDefault();
+        setCostDashboardOpen(false);
         return true;
       }
       if (showClassroom) {
@@ -3364,6 +3444,12 @@ export default function App() {
       if (exportOpen) {
         e.preventDefault();
         closeExportKit();
+        return true;
+      }
+      if (assemblyOpen) {
+        e.preventDefault();
+        setAssemblyOpen(false);
+        setAssemblyState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
         return true;
       }
       if (chatOpen) {
@@ -3402,7 +3488,31 @@ export default function App() {
         closeTopOverlay(e, true);
         return;
       }
+      // Global Cmd/Ctrl+K opens Command Palette; Cmd/Ctrl+Shift+K focuses AI Agent directly.
+      if (view === 'workspace' && mod && e.key.toLowerCase() === 'k') {
+        const modalBlocking =
+          costDashboardOpen ||
+          exportOpen ||
+          !!modal ||
+          showClassroom ||
+          showDiagnostics ||
+          authOpen ||
+          shareOpen ||
+          accountOpen;
+        if (authOpen || shareOpen || accountOpen) return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          if (modalBlocking) return;
+          setCommandPaletteOpen(false);
+          focusAiCommand();
+        } else {
+          setCommandPaletteOpen((open) => !open);
+        }
+        return;
+      }
       const anyOverlayOpen =
+        commandPaletteOpen ||
+        costDashboardOpen ||
         exportOpen ||
         !!modal ||
         showClassroom ||
@@ -3417,11 +3527,6 @@ export default function App() {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
-        return;
-      }
-      if (mod && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        focusAiCommand();
         return;
       }
       if (mod && e.key.toLowerCase() === 'n') {
@@ -3476,7 +3581,7 @@ export default function App() {
       }
     };
     const hasOverlayAboveExport =
-      authOpen || shareOpen || accountOpen || showClassroom || showDiagnostics || !!shareLink || !!modal;
+      commandPaletteOpen || costDashboardOpen || authOpen || shareOpen || accountOpen || showClassroom || showDiagnostics || !!shareLink || !!modal;
     if (hasOverlayAboveExport) window.addEventListener('keydown', onCaptureEscape, true);
     window.addEventListener('keydown', onKey);
     return () => {
@@ -3492,6 +3597,9 @@ export default function App() {
     activeTool,
     doc,
     readOnly,
+    commandPaletteOpen,
+    costDashboardOpen,
+    assemblyOpen,
     exportOpen,
     modal,
     showClassroom,
@@ -3505,6 +3613,187 @@ export default function App() {
     pendingPin,
     extraSelectedIds,
   ]);
+
+  const assemblySteps = useMemo(
+    () => (doc ? generateAssemblySteps(doc, catalog) : []),
+    [doc, catalog],
+  );
+
+  const paletteCommands = useMemo<CommandItem[]>(() => {
+    const cmds: CommandItem[] = [
+      {
+        id: 'ask-ai',
+        label: 'Ask AI Agent…',
+        description: 'Focus the Breadbox Agent prompt composer',
+        category: 'AI Agent',
+        keywords: ['agent', 'prompt', 'chat', 'copilot', 'assistant'],
+        shortcut: ['Ctrl', 'Shift', 'K'],
+        icon: 'sparkles',
+        onSelect: () => focusAiCommand(),
+      },
+      {
+        id: 'ai-autofix',
+        label: 'Auto-Fix Diagnostics with AI',
+        description: 'Run the agent to resolve active ERC / mechanical faults',
+        category: 'AI Agent',
+        keywords: ['fix', 'repair', 'debug', 'brownout', 'erc'],
+        icon: 'warning',
+        disabled: readOnly,
+        onSelect: () => {
+          setRightOpen(true);
+          setRightTab('agent');
+          if (isMobile) setMobileTab('agent');
+          runAutoFix();
+        },
+      },
+      {
+        id: 'cost-dashboard',
+        label: 'Cost & Usage Dashboard',
+        description: 'Inspect token spend, latency, and budget alerts',
+        category: 'AI Agent',
+        keywords: ['cost', 'usage', 'budget', 'tokens', 'spend', 'billing'],
+        icon: 'gauge',
+        onSelect: () => setCostDashboardOpen(true),
+      },
+      {
+        id: 'mode-design',
+        label: 'Switch to Design Mode',
+        description: '3D workbench placement, CAD & assembly',
+        category: 'Modes',
+        keywords: ['3d', 'layout', 'cad', 'place'],
+        icon: 'pencil',
+        onSelect: () => changeMode('design'),
+      },
+      {
+        id: 'mode-wire',
+        label: 'Switch to Wire Mode',
+        description: '2D schematic & pin-to-pin wiring',
+        category: 'Modes',
+        keywords: ['schematic', 'netlist', 'pins', 'jumper'],
+        icon: 'wire',
+        onSelect: () => changeMode('wire'),
+      },
+      {
+        id: 'mode-code',
+        label: 'Switch to Code Mode',
+        description: 'Firmware editor, compile & flash',
+        category: 'Modes',
+        keywords: ['firmware', 'arduino', 'ide', 'ino'],
+        icon: 'code',
+        onSelect: () => changeMode('code'),
+      },
+      {
+        id: 'mode-simulate',
+        label: 'Switch to Simulate Mode',
+        description: 'Physics arena, scope, FMEA & survival certificate',
+        category: 'Modes',
+        keywords: ['sim', 'physics', 'scope', 'fmea', 'monte carlo', 'rl'],
+        shortcut: ['Space'],
+        icon: 'simulate',
+        onSelect: () => changeMode('simulate'),
+      },
+      {
+        id: 'toggle-assembly',
+        label: assemblyOpen ? 'Hide Assembly View' : 'Open Assembly View (Exploded / Cutaway)',
+        description: 'Exploded layers, cutaway plane & animated build steps',
+        category: 'Design',
+        keywords: ['explode', 'exploded', 'cutaway', 'section', 'assembly', 'steps'],
+        icon: 'layers',
+        onSelect: () => {
+          if (modeRef.current !== 'design') changeMode('design');
+          setAssemblyOpen((prev) => !prev);
+        },
+      },
+      {
+        id: 'reset-camera',
+        label: 'Reset Camera / Frame All',
+        description: 'Frame all components in the 3D viewport',
+        category: 'View',
+        keywords: ['camera', 'frame', 'fit', 'zoom', 'reset'],
+        shortcut: ['F'],
+        icon: 'move',
+        onSelect: () => {
+          setFrameRequest((n) => n + 1);
+          setViewCommand({ view: 'iso', nonce: Date.now() });
+        },
+      },
+      {
+        id: 'open-diagnostics',
+        label: 'Open Fault Diagnostics',
+        description: `${errorCount} errors · ${warningCount} warnings`,
+        category: 'Project',
+        keywords: ['errors', 'warnings', 'checks', 'verify', 'faults'],
+        icon: 'shieldCheck',
+        onSelect: () => setShowDiagnostics(true),
+      },
+      {
+        id: 'compile-firmware',
+        label: 'Compile Firmware',
+        description: 'Verify & compile the Arduino / ESP32 sketch',
+        category: 'Project',
+        keywords: ['build', 'verify', 'hex', 'bin', 'uf2'],
+        icon: 'zap',
+        onSelect: () => void runCompile(),
+      },
+      {
+        id: 'export-kit',
+        label: 'Export Kit (BOM, STL, DXF, Harness)',
+        description: 'Open manufacturing & assembly export modal',
+        category: 'Export',
+        keywords: ['export', 'zip', 'stl', 'dxf', 'harness', 'bom', 'download'],
+        icon: 'download',
+        onSelect: () => openExportKit(),
+      },
+      {
+        id: 'export-dxf',
+        label: 'Export 3D Print & DXF Cut Plan',
+        description: 'Jump directly to STL / DXF R12 export tab',
+        category: 'Export',
+        keywords: ['dxf', 'laser', 'cnc', 'stl', '3mf', 'print'],
+        icon: 'printer',
+        onSelect: () => openExportKit('stl'),
+      },
+      {
+        id: 'share-project',
+        label: 'Share Project Link',
+        description: 'Generate a read-only link or invite collaborators',
+        category: 'Project',
+        keywords: ['invite', 'collab', 'link', 'team'],
+        icon: 'share',
+        disabled: readOnly,
+        onSelect: () => void shareProjectAction(),
+      },
+      {
+        id: 'open-classroom',
+        label: 'Open Classroom',
+        description: 'Assignments, student projects & review comments',
+        category: 'Project',
+        keywords: ['teacher', 'student', 'assignment', 'class'],
+        icon: 'users',
+        onSelect: () => void openClassroom(),
+      },
+      {
+        id: 'undo',
+        label: 'Undo',
+        category: 'Project',
+        shortcut: ['Ctrl', 'Z'],
+        icon: 'undo',
+        disabled: readOnly || !canUndo,
+        onSelect: () => undo(),
+      },
+      {
+        id: 'redo',
+        label: 'Redo',
+        category: 'Project',
+        shortcut: ['Ctrl', 'Shift', 'Z'],
+        icon: 'redo',
+        disabled: readOnly || !canRedo,
+        onSelect: () => redo(),
+      },
+    ];
+    return cmds;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assemblyOpen, canRedo, canUndo, errorCount, isMobile, readOnly, warningCount]);
 
   // ── Join invite page (/join/<token>) ───────────────────────────────────────
   if (loaded && joinToken) {
@@ -3801,6 +4090,8 @@ export default function App() {
     modelTier: agentModelTier,
     busy,
     onToast: toast,
+    onOpenCostDashboard: () => setCostDashboardOpen(true),
+    composerPrefill,
   };
 
   const leftPanel =
@@ -4170,6 +4461,7 @@ export default function App() {
                   frameRequest={frameRequest}
                   onTransform={handleSceneTransform}
                   onRequestFrame={() => setFrameRequest((n) => n + 1)}
+                  assemblyState={mode === 'design' && assemblyOpen ? assemblyState : null}
                   remoteEditors={peers.filter((p) => p.selection && p.userId !== user?.id).map((p) => ({ id: p.id, name: p.name, color: p.color, selection: p.selection }))}
                 />
               </ErrorBoundary>
@@ -4240,7 +4532,35 @@ export default function App() {
                 <button type="button" onClick={() => selectedId && rotateSelectedAxis(1, 90)} disabled={readOnly || !selectedId}>Rotate 90°</button>
                 <button type="button" onClick={addCadPart.bind(null, 'plate')} disabled={readOnly} title="Add parametric baseplate">+ Baseplate</button>
                 <button type="button" onClick={addCadPart.bind(null, 'enclosure')} disabled={readOnly} title="Add parametric enclosure">+ Enclosure</button>
+                <span className="tb-sep" />
+                <button
+                  type="button"
+                  className={`assembly-toggle-btn ${assemblyOpen ? 'is-active' : ''}`}
+                  onClick={() => setAssemblyOpen((open) => !open)}
+                  aria-pressed={assemblyOpen}
+                  data-testid="assembly-toggle-btn"
+                  title="Exploded Assembly View & Cutaway Plane"
+                >
+                  Assembly
+                </button>
               </div>
+              {assemblyOpen && (
+                <div className="assembly-overlay">
+                  <ErrorBoundary label="Assembly Panel" resetKeys={[doc.id]} onReset={() => setAssemblyOpen(false)}>
+                    <Suspense fallback={<div className="assembly-panel"><div className="empty-note">Loading Assembly…</div></div>}>
+                      <AssemblyPanel
+                        state={assemblyState}
+                        onChange={setAssemblyState}
+                        steps={assemblySteps}
+                        onClose={() => {
+                          setAssemblyOpen(false);
+                          setAssemblyState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
+                        }}
+                      />
+                    </Suspense>
+                  </ErrorBoundary>
+                </div>
+              )}
               {collisionText && (
                 <div className="collision-banner" role="status">
                   <Icon name="warning" size={14} /> {collisionText}
@@ -4359,9 +4679,8 @@ export default function App() {
                       });
                     }}
                     onOpenDesign={() => changeMode('design')}
-                    onAskAgent={() => {
-                      setRightOpen(true);
-                      setRightTab('agent');
+                    onAskAgent={(promptText?: string) => {
+                      focusAiCommand(promptText);
                     }}
                     onLoadExample={templates[0] ? () => void openTemplate(templates[0].id) : undefined}
                   />
@@ -4496,6 +4815,16 @@ export default function App() {
       wireOrthogonal={wireOrthogonal}
       wireAutoRoute={wireAutoRoute}
       onDocChange={(fn) => updateDoc(fn)}
+      assemblyOpen={assemblyOpen}
+      assemblyState={assemblyState}
+      assemblySteps={assemblySteps}
+      onAssemblyToggle={() => setAssemblyOpen((open) => !open)}
+      onAssemblyChange={setAssemblyState}
+      onAssemblyClose={() => {
+        setAssemblyOpen(false);
+        setAssemblyState((prev) => (prev.playing ? { ...prev, playing: false } : prev));
+      }}
+      onAskAgentPrompt={(promptText?: string) => focusAiCommand(promptText)}
     />
   );
 
@@ -4509,6 +4838,112 @@ export default function App() {
             <ExportKit {...exportProps} />
           </Suspense>
         </ErrorBoundary>
+      )}
+
+      {commandPaletteOpen && (
+        <ErrorBoundary label="Command Palette" onReset={() => setCommandPaletteOpen(false)}>
+          <Suspense fallback={null}>
+            <CommandPalette
+              open={commandPaletteOpen}
+              onClose={() => setCommandPaletteOpen(false)}
+              commands={paletteCommands}
+              placeholder="Ask AI, switch mode, export, or jump to a command…"
+              shortcutHint="Ctrl/⌘+K"
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
+      {costDashboardOpen && (
+        <div className="modal-backdrop cost-modal-backdrop" onClick={() => setCostDashboardOpen(false)}>
+          <div
+            className="modal cost-modal"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Agent Cost and Usage Dashboard"
+            data-testid="cost-dashboard-modal"
+          >
+            <div className="modal-head">
+              <b>Agent Cost &amp; Usage</b>
+              <button type="button" className="mini-icon" onClick={() => setCostDashboardOpen(false)} aria-label="Close cost dashboard">
+                <Icon name="x" size={16} />
+              </button>
+            </div>
+            <div className="cost-modal-body">
+              <div className="cost-modal-controls">
+                <label className="cost-budget-field" htmlFor="cost-budget-usd-input">
+                  <span>Budget limit (USD)</span>
+                  <input
+                    id="cost-budget-usd-input"
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    placeholder="e.g. 5.00"
+                    className="cost-budget-input"
+                    data-testid="cost-budget-input"
+                    aria-invalid={budgetError ? 'true' : undefined}
+                    aria-describedby={budgetError ? 'cost-budget-error' : undefined}
+                    value={budgetInput}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setBudgetInput(raw);
+                      if (!raw.trim()) {
+                        setBudgetError(null);
+                        setBudgetUsd(null);
+                        const res = saveAgentBudgetUsdResult(null);
+                        if (!res.ok && res.error) toast(res.error);
+                        return;
+                      }
+                      const parsed = Number(raw);
+                      if (!Number.isFinite(parsed) || parsed < 0) {
+                        setBudgetError('Budget must be > $0');
+                        return;
+                      }
+                      if (parsed === 0) {
+                        setBudgetError(null);
+                        setBudgetUsd(null);
+                        const res = saveAgentBudgetUsdResult(null);
+                        if (!res.ok && res.error) toast(res.error);
+                        return;
+                      }
+                      setBudgetError(null);
+                      setBudgetUsd(parsed);
+                      const res = saveAgentBudgetUsdResult(parsed);
+                      if (!res.ok && res.error) toast(res.error);
+                    }}
+                  />
+                  {budgetError && (
+                    <span id="cost-budget-error" className="cost-budget-error" role="alert" data-testid="cost-budget-error">
+                      {budgetError}
+                    </span>
+                  )}
+                </label>
+                <div className="cost-modal-actions">
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-xs"
+                    disabled={usageRecords.length === 0}
+                    onClick={() => {
+                      clearAgentUsage();
+                      setUsageRecords([]);
+                      const storageErr = getLastAgentUsageStorageError();
+                      toast(storageErr ?? 'Cleared stored agent usage history.');
+                    }}
+                    data-testid="cost-clear-btn"
+                  >
+                    Clear Usage
+                  </button>
+                </div>
+              </div>
+              <ErrorBoundary label="Cost Dashboard" onReset={() => setCostDashboardOpen(false)}>
+                <Suspense fallback={<div className="empty-note">Loading Cost Dashboard…</div>}>
+                  <CostDashboard records={usageRecords} budgetUsd={budgetUsd} />
+                </Suspense>
+              </ErrorBoundary>
+            </div>
+          </div>
+        </div>
       )}
 
       {renderAuxModals()}

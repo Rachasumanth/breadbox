@@ -183,6 +183,160 @@ export const generateCad = (doc: ProjectDoc, kind: CadKind, options: Record<stri
 
 export type CadResponse = Awaited<ReturnType<typeof generateCad>>;
 
+export type FmeaFaultId =
+  | 'open_ground'
+  | 'power_ground_short'
+  | 'floating_sensor_net'
+  | 'missing_led_resistor'
+  | 'reversed_overvoltage_supply'
+  | 'regulator_overload'
+  | 'brownout_battery_sag';
+
+export type FmeaScenario = 'idle' | 'motor_start' | 'motor_stall' | 'wifi_burst';
+
+export interface FmeaRow {
+  faultId: FmeaFaultId;
+  title: string;
+  category: 'power' | 'grounding' | 'short' | 'signal' | 'component';
+  description: string;
+  applicable: boolean;
+  injected: boolean;
+  severity: number;
+  occurrence: number;
+  detection: number;
+  rpn: number;
+  detected: boolean;
+  expectedCodes: string[];
+  triggeredCodes: string[];
+  newDiagnostics: Array<{ code: string; severity: 'error' | 'warning' | 'info'; title: string; message: string }>;
+  mitigation: string;
+  note?: string;
+}
+
+export interface FmeaSummary {
+  projectId: string;
+  projectName: string;
+  totalScenarios: number;
+  applicableScenarios: number;
+  detectedScenarios: number;
+  undetectedScenarios: number;
+  detectionCoveragePct: number;
+  maxRpn: number;
+  meanRpn: number;
+  baselineErrorCount: number;
+  baselineWarningCount: number;
+  rows: FmeaRow[];
+}
+
+export interface FmeaReport extends FmeaSummary {
+  generatedAt: string;
+  baselineDiagnostics: Array<{ code: string; severity: 'error' | 'warning' | 'info'; title: string }>;
+}
+
+export interface FmeaResponse {
+  summary: FmeaSummary;
+  report: FmeaReport;
+  markdown: string;
+}
+
+export const runFmea = (
+  doc: ProjectDoc,
+  options?: { faultIds?: FmeaFaultId[]; scenarios?: FmeaScenario[] },
+  opts?: RequestOpts,
+) =>
+  api<FmeaResponse>('/fmea', {
+    body: {
+      doc,
+      ...(options?.faultIds ? { faultIds: options.faultIds } : {}),
+      ...(options?.scenarios ? { scenarios: options.scenarios } : {}),
+    },
+    timeoutMs: HEAVY_TIMEOUT_MS,
+    ...opts,
+  });
+
+export interface DxfOptions {
+  marginMm?: number;
+  cornerRadiusMm?: number;
+  holeDiameterMm?: number;
+  mountingHoleInsetMm?: number;
+  addCenterMarks?: boolean;
+}
+
+export interface DxfResponse {
+  filename: string;
+  dxf: string;
+  mime: 'application/dxf';
+  entityCount: number;
+  layerNames: string[];
+}
+
+export const generateDxf = (doc: ProjectDoc, options?: DxfOptions, opts?: RequestOpts) =>
+  api<DxfResponse>('/cad/dxf', {
+    body: { doc, ...(options ? { options } : {}) },
+    timeoutMs: HEAVY_TIMEOUT_MS,
+    ...opts,
+  });
+
+export interface HarnessWire {
+  wireId: string;
+  netId: string;
+  netName: string;
+  kind: 'power' | 'ground' | 'signal';
+  fromComponentId: string;
+  fromComponentName: string;
+  fromPinId: string;
+  toComponentId: string;
+  toComponentName: string;
+  toPinId: string;
+  estimatedCurrentMa: number;
+  awg: number;
+  color: { name: string; hex: string; label: string };
+  lengthMm: number;
+  terminationHint: string;
+  notes?: string;
+}
+
+export interface HarnessSheet {
+  projectId: string;
+  projectName: string;
+  board: string;
+  catalogVersion: string;
+  generatedAt?: string;
+  checksumSha256: string;
+  wires: HarnessWire[];
+  summary: {
+    wireCount: number;
+    totalLengthMm: number;
+    byAwg: Record<string, { count: number; lengthMm: number }>;
+    byColor: Record<string, { count: number; lengthMm: number }>;
+    byKind: Record<'power' | 'ground' | 'signal', number>;
+  };
+  qrPayloadJson: string;
+  qrPayloadUri: string;
+}
+
+export interface HarnessOptions {
+  slackFactor?: number;
+  minLengthMm?: number;
+  defaultLengthMm?: number;
+  netCurrentOverridesMa?: Record<string, number>;
+  generatedAt?: string;
+  qrBaseUri?: string;
+}
+
+export interface HarnessResponse {
+  sheet: HarnessSheet;
+  csv: string;
+  qrUri: string;
+}
+
+export const buildHarness = (doc: ProjectDoc, options?: HarnessOptions, opts?: RequestOpts) =>
+  api<HarnessResponse>('/artifacts/harness', {
+    body: { doc, ...(options ? { options } : {}) },
+    timeoutMs: FAST_TIMEOUT_MS,
+    ...opts,
+  });
+
 export interface ShareResponse {
   token: string;
   path: string;

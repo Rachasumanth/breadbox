@@ -30,6 +30,7 @@ export const KNOWN_AGENT_TOOL_NAMES: readonly string[] = [
   'research_web',
   'get_netlist',
   'get_diagnostics',
+  'run_fmea',
   'vfs_list',
   'vfs_read',
   'vfs_grep',

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { z } from 'zod';
 import { TOOL_MAP } from '@breadbox/tool-registry';
+import { runFmeaMatrix, buildFmeaJsonSummary, formatFmeaMarkdown, type FaultId } from '@breadbox/verifiers';
 import { analyzeStlDfm, generateCad, type CadDfmReport as CadEngineDfmReport, type CadPrimitive } from '@breadbox/cad';
 import { compileFirmware } from '@breadbox/sim';
 import type { AgentTool, ToolContext } from './types.js';
@@ -977,7 +978,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'search_part_catalog',
-    description: 'Search the 100-part market-reference catalog by name, category, or keyword. Returns part ids and dimensions.',
+    description: 'Search the 400-part market-reference catalog by name, category, or keyword. Returns part ids and dimensions.',
     parameters: { type: 'object', properties: { query: { type: 'string' }, category: { type: 'string' }, limit: { type: 'number' } }, additionalProperties: false },
     schema: z.object({ query: z.string().optional(), category: z.string().optional(), limit: z.number().int().min(1).max(50).optional() }),
     kind: 'inspect',
@@ -1106,6 +1107,68 @@ export const AGENT_TOOLS: AgentTool[] = [
         pass
           ? 'Checks passed (ERC, MECH, CAD DFM, zero CAD collisions)'
           : `${report.errors.length} verifier issue(s), ${cadCollisions.length} CAD collision(s)${anyNotPrintReady ? ', CAD NOT print-ready' : ''}`,
+      );
+    },
+  },
+  {
+    name: 'run_fmea',
+    description: 'Run a deterministic, non-mutating fault-injection FMEA matrix (7 standard faults) against the shadow project using ERC and power-budget verifiers. Returns summary KPIs (detectionCoveragePct, maxRpn, meanRpn), full report rows, and Markdown report.',
+    parameters: {
+      type: 'object',
+      properties: {
+        faultIds: {
+          type: 'array',
+          items: {
+            type: 'string',
+            enum: [
+              'open_ground',
+              'power_ground_short',
+              'floating_sensor_net',
+              'missing_led_resistor',
+              'reversed_overvoltage_supply',
+              'regulator_overload',
+              'brownout_battery_sag',
+            ],
+          },
+          description: 'Optional subset of fault IDs to inject (defaults to all 7 standard faults)',
+        },
+        scenarios: {
+          type: 'array',
+          items: { type: 'string', enum: ['idle', 'motor_start', 'motor_stall', 'wifi_burst'] },
+          description: 'Optional power-budget scenarios to evaluate',
+        },
+      },
+      additionalProperties: false,
+    },
+    schema: z.object({
+      faultIds: z
+        .array(
+          z.enum([
+            'open_ground',
+            'power_ground_short',
+            'floating_sensor_net',
+            'missing_led_resistor',
+            'reversed_overvoltage_supply',
+            'regulator_overload',
+            'brownout_battery_sag',
+          ]),
+        )
+        .optional(),
+      scenarios: z.array(z.enum(['idle', 'motor_start', 'motor_stall', 'wifi_burst'])).optional(),
+    }),
+    kind: 'inspect',
+    mutates: false,
+    parallelSafe: true,
+    handler: (ctx, args) => {
+      const report = runFmeaMatrix(ctx.shadow.doc, ctx.catalog, {
+        ...(args.faultIds && args.faultIds.length > 0 ? { faultIds: args.faultIds as FaultId[] } : {}),
+        ...(args.scenarios && args.scenarios.length > 0 ? { scenarios: args.scenarios } : {}),
+      });
+      const summary = buildFmeaJsonSummary(report);
+      const markdown = formatFmeaMarkdown(report);
+      return ok(
+        { summary, report, markdown },
+        `FMEA ${summary.detectedScenarios}/${summary.applicableScenarios} detected (${summary.detectionCoveragePct.toFixed(1)}%), max RPN ${summary.maxRpn}`,
       );
     },
   },

@@ -9,6 +9,7 @@ import type {
 } from '@breadbox/schema';
 
 import { EXTRA_PARTS } from './parts-extra.js';
+import { WAVE3_PARTS } from './parts-wave3.js';
 
 const Q0: [number, number, number, number] = [0, 0, 0, 1];
 const V = (x: number, y: number, z: number): Vec3 => [x, y, z];
@@ -1048,6 +1049,6 @@ const BASE_PARTS: ComponentPackage[] = [
   },
 ];
 
-/** Full 100-part IoT catalog: 29 curated baseline parts + 71 global top-100 additions. */
-export const PARTS: ComponentPackage[] = [...BASE_PARTS, ...EXTRA_PARTS];
+/** Full 400-part IoT catalog: curated baseline + wave-2 (90) + wave-3 (300 researched additions). */
+export const PARTS: ComponentPackage[] = [...BASE_PARTS, ...EXTRA_PARTS, ...WAVE3_PARTS];
 

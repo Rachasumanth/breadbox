@@ -1,8 +1,10 @@
 import type { ArenaSpec, DigitalTwinManifest } from '@breadbox/digital-twin';
+import type { InstrumentChannelInput, InstrumentLogicInput } from '../ui/sim/InstrumentsPanel';
 import {
   STEP_HZ,
   type ControllerMode,
   type FromWorker,
+  type PinEdge,
   type PolicySpec,
   type SimEnvKey,
   type SimFaultSpec,
@@ -67,7 +69,197 @@ export interface BrownoutEvent {
 }
 
 const MAX_TELEMETRY = 900;
+export const MAX_LOGIC_EDGES_PER_CHANNEL = 900;
 const MAX_SERIAL = 300;
+
+function toLogicEdges(edges: readonly PinEdge[] | undefined): Array<{ t: number; v: 0 | 1 }> {
+  if (!edges || edges.length === 0) return [];
+  return edges.map((e) => ({ t: e.t, v: e.level }));
+}
+
+/**
+ * Generates synthetic digital PWM edge transitions from a normalized duty cycle (0..1)
+ * when raw MCU pin transitions aren't emitted (e.g., policy mode or idle frames).
+ */
+export function buildPwmFallbackEdges(
+  duty: number,
+  options: { endTimeS?: number; freqHz?: number; cycles?: number } = {},
+): Array<{ t: number; v: 0 | 1 }> {
+  const d = Math.max(0, Math.min(1, Number.isFinite(duty) ? duty : 0));
+  if (d <= 0.005 || d >= 0.995) return [];
+  const freqHz = Math.max(1, options.freqHz ?? 490);
+  const cycles = Math.max(2, Math.floor(options.cycles ?? 8));
+  const period = 1 / freqHz;
+  const endT = Number.isFinite(options.endTimeS) ? (options.endTimeS as number) : cycles * period;
+  const startT = Math.max(0, endT - cycles * period);
+  const edges: Array<{ t: number; v: 0 | 1 }> = [];
+  for (let i = 0; i < cycles; i++) {
+    const t0 = startT + i * period;
+    edges.push({ t: t0, v: 1 });
+    edges.push({ t: t0 + period * d, v: 0 });
+  }
+  edges.push({ t: startT + cycles * period, v: 1 });
+  return edges;
+}
+
+/** Maps simulation telemetry samples into oscilloscope channels. */
+export function deriveInstrumentChannels(telemetry: readonly TelemetrySample[]): InstrumentChannelInput[] {
+  return [
+    {
+      id: 'railV',
+      label: 'Rail V',
+      color: '#F5C542',
+      unit: 'V',
+      enabled: true,
+      samples: telemetry.map((s) => ({ t: s.t, v: s.railV })),
+    },
+    {
+      id: 'batteryV',
+      label: 'Batt V',
+      color: '#34D399',
+      unit: 'V',
+      enabled: true,
+      samples: telemetry.map((s) => ({ t: s.t, v: s.batteryV })),
+    },
+    {
+      id: 'batteryA',
+      label: 'Batt A',
+      color: '#38BDF8',
+      unit: 'A',
+      enabled: false,
+      samples: telemetry.map((s) => ({ t: s.t, v: s.batteryA })),
+    },
+    {
+      id: 'motorA',
+      label: 'Motor A',
+      color: '#FB7185',
+      unit: 'A',
+      enabled: false,
+      samples: telemetry.map((s) => ({ t: s.t, v: s.motorA })),
+    },
+    {
+      id: 'ultrasonicM',
+      label: 'Sonar m',
+      color: '#A78BFA',
+      unit: 'm',
+      enabled: false,
+      samples: telemetry.map((s) => ({ t: s.t, v: s.ultrasonicM })),
+    },
+  ];
+}
+
+/**
+ * Maps buffered pin transition edges (with motor-duty PWM fallback) into
+ * `InstrumentLogicInput` for protocol decoding.
+ */
+export function deriveInstrumentLogic(
+  logicEdges: Readonly<Record<string, readonly PinEdge[]>>,
+  frame: SimFrame | null,
+  telemetry: readonly TelemetrySample[],
+  manifest: DigitalTwinManifest | null,
+  options: { uartBaud?: number; pwmFreqHz?: number } = {},
+): InstrumentLogicInput {
+  const out: InstrumentLogicInput = {};
+
+  // UART: prefer TX (D1), else RX (D0)
+  const tx = logicEdges.D1;
+  const rx = logicEdges.D0;
+  if (tx && tx.length > 0) {
+    out.uart = { edges: toLogicEdges(tx), config: { baudRate: options.uartBaud ?? 9600 }, label: 'D1 (TX)' };
+  } else if (rx && rx.length > 0) {
+    out.uart = { edges: toLogicEdges(rx), config: { baudRate: options.uartBaud ?? 9600 }, label: 'D0 (RX)' };
+  }
+
+  // I2C: A4 (SDA), A5 (SCL)
+  const sda = logicEdges.A4;
+  const scl = logicEdges.A5;
+  if ((sda && sda.length > 0) || (scl && scl.length > 0)) {
+    out.i2c = { sda: toLogicEdges(sda), scl: toLogicEdges(scl), label: 'A4/A5' };
+  }
+
+  // SPI: D13 (SCK), D11 (MOSI), D12 (MISO), D10 (CS)
+  const sck = logicEdges.D13;
+  if (sck && sck.length > 0) {
+    out.spi = {
+      sck: toLogicEdges(sck),
+      ...(logicEdges.D11?.length ? { mosi: toLogicEdges(logicEdges.D11) } : {}),
+      ...(logicEdges.D12?.length ? { miso: toLogicEdges(logicEdges.D12) } : {}),
+      ...(logicEdges.D10?.length ? { cs: toLogicEdges(logicEdges.D10) } : {}),
+      config: { mode: 0, bitOrder: 'MSB' },
+      label: 'D10-D13',
+    };
+  }
+
+  // PWM: prefer raw pin edges from manifest actuator pins or standard Uno/Nano PWM pins
+  const pwmCandidates: string[] = [];
+  if (manifest) {
+    for (const m of manifest.robot.motors) {
+      if (m.pins.en) pwmCandidates.push(m.pins.en);
+    }
+    for (const s of manifest.robot.servos) {
+      if (s.signalPin) pwmCandidates.push(s.signalPin);
+    }
+  }
+  pwmCandidates.push('D5', 'D6', 'D9', 'D10', 'D11', 'D3');
+
+  const seen = new Set<string>();
+  for (const pin of pwmCandidates) {
+    if (seen.has(pin)) continue;
+    seen.add(pin);
+    const raw = logicEdges[pin];
+    if (raw && raw.length >= 3) {
+      out.pwm = { edges: toLogicEdges(raw), label: `Pin ${pin}` };
+      break;
+    }
+  }
+
+  // Fallback: derive PWM waveform from live motor duty or telemetry motor current
+  if (!out.pwm) {
+    let duty = 0;
+    let sourceLabel = '';
+    const elecMotors = frame?.electrical?.motors;
+    if (elecMotors) {
+      for (const [id, m] of Object.entries(elecMotors)) {
+        const d = Math.abs(m.duty);
+        if (d > 0.01) {
+          duty = Math.min(0.99, d);
+          sourceLabel = id;
+          break;
+        }
+      }
+    }
+    if (duty <= 0 && frame?.mcu?.motors) {
+      for (const [id, m] of Object.entries(frame.mcu.motors)) {
+        const d = Math.abs(m.duty);
+        if (d > 0.01) {
+          duty = Math.min(0.99, d);
+          sourceLabel = id;
+          break;
+        }
+      }
+    }
+    if (duty <= 0 && telemetry.length > 0) {
+      const last = telemetry[telemetry.length - 1];
+      const maxMotorA = Math.max(Math.abs(last.motorA), Math.abs(last.motorA2));
+      if (maxMotorA > 0.02) {
+        duty = Math.max(0.05, Math.min(0.95, maxMotorA / 1.0));
+        sourceLabel = 'telemetry';
+      }
+    }
+    if (duty > 0.005) {
+      const endTimeS = frame?.simTime ?? (telemetry.length > 0 ? telemetry[telemetry.length - 1].t : undefined);
+      const edges = buildPwmFallbackEdges(duty, { endTimeS, freqHz: options.pwmFreqHz ?? 490 });
+      if (edges.length >= 3) {
+        out.pwm = {
+          edges,
+          label: `Derived from ${sourceLabel} (${Math.round(duty * 100)}% duty)`,
+        };
+      }
+    }
+  }
+
+  return out;
+}
 
 function envClamp(key: SimEnvKey, raw: number): number {
   const v = Number.isFinite(raw) ? raw : 0;
@@ -119,6 +311,7 @@ export class SimEngineClient {
 
   latestFrame: SimFrame | null = null;
   telemetry: TelemetrySample[] = [];
+  logicEdges: Record<string, PinEdge[]> = {};
   serial: SerialEntry[] = [];
   brownoutEvents: BrownoutEvent[] = [];
   goal = { x: 1.5, y: 0 };
@@ -165,6 +358,14 @@ export class SimEngineClient {
   getTick = (): number => this.tick;
   getStateVersion = (): number => this.stateVersion;
 
+  getInstrumentChannels(): InstrumentChannelInput[] {
+    return deriveInstrumentChannels(this.telemetry);
+  }
+
+  getInstrumentLogic(options?: { uartBaud?: number; pwmFreqHz?: number }): InstrumentLogicInput {
+    return deriveInstrumentLogic(this.logicEdges, this.latestFrame, this.telemetry, this.state.manifest, options);
+  }
+
   private emitTick(): void {
     this.tick++;
     for (const fn of this.tickListeners) fn();
@@ -207,6 +408,7 @@ export class SimEngineClient {
     const lowPower = options.lowPower ?? this.state.lowPower;
     this.latestFrame = null;
     this.telemetry = [];
+    this.logicEdges = {};
     this.serial = [];
     this.brownoutEvents = [];
     this.prevBrownout = false;
@@ -240,6 +442,7 @@ export class SimEngineClient {
   }
 
   loadTwin(manifest: DigitalTwinManifest, doc: any, catalogParts: any[], keepArena: boolean): void {
+    this.logicEdges = {};
     this.setState({ status: 'loading', manifest, baseManifest: manifest, ...(keepArena ? {} : { arena: manifest.arena }) });
     this.post({ type: 'loadTwin', manifest, doc, catalogParts, keepArena });
   }
@@ -332,6 +535,7 @@ export class SimEngineClient {
 
   reset(opts: { initialSoc?: number; seed?: number } = {}): void {
     this.telemetry = [];
+    this.logicEdges = {};
     this.brownoutEvents = [];
     this.prevBrownout = false;
     this.prevResetCount = 0;
@@ -523,6 +727,20 @@ export class SimEngineClient {
         if (f.telemetry.length) {
           for (const s of f.telemetry) this.telemetry.push(s);
           if (this.telemetry.length > MAX_TELEMETRY) this.telemetry.splice(0, this.telemetry.length - MAX_TELEMETRY);
+        }
+        if (f.pinEdges) {
+          for (const [pin, edges] of Object.entries(f.pinEdges)) {
+            if (!edges || edges.length === 0) continue;
+            let buf = this.logicEdges[pin];
+            if (!buf) {
+              buf = [];
+              this.logicEdges[pin] = buf;
+            }
+            for (const e of edges) buf.push(e);
+            if (buf.length > MAX_LOGIC_EDGES_PER_CHANNEL) {
+              buf.splice(0, buf.length - MAX_LOGIC_EDGES_PER_CHANNEL);
+            }
+          }
         }
         if (f.serial.length) {
           for (const line of f.serial) {

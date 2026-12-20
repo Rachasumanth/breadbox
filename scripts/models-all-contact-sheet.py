@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: AGPL-3.0-only
-"""Compose a 10x10 contact sheet of all 100 working IoT models from their iso renders."""
+"""Compose a 20x20 contact sheet of all 400 working IoT models from their iso renders."""
 import json
 import os
 import urllib.request
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-OUT = os.path.join(ROOT, 'assets/models3d/_qa/all-100-contact-sheet.png')
+OUT = os.path.join(ROOT, 'assets/models3d/_qa/all-400-contact-sheet.png')
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
 
 # catalog from the running API, fallback to stats folders
@@ -16,7 +16,9 @@ try:
 except Exception:
     parts = [{'id': d, 'name': d} for d in sorted(os.listdir(os.path.join(ROOT, 'assets/models3d'))) if os.path.exists(os.path.join(ROOT, 'assets/models3d', d, 'model.glb'))]
 
-cols, rows = 10, 10
+total = len(parts)
+cols = 20
+rows = max(1, (total + cols - 1) // cols)
 cw, ch = 250, 220
 pad, head = 16, 88
 W = cols * cw + (cols + 1) * pad
@@ -31,10 +33,10 @@ try:
 except Exception:
     f_title = f_sub = f_id = f_name = ImageFont.load_default()
 
-d.text((pad, 18), 'Breadbox — 100 working IoT components', font=f_title, fill='#1A1A1A')
-d.text((pad, 62), 'Global top-100 catalog · 100 GLB models · simulation-bound animation nodes · QA renders from re-imported GLBs', font=f_sub, fill='#66665F')
+d.text((pad, 18), f'Breadbox — {total} working IoT components', font=f_title, fill='#1A1A1A')
+d.text((pad, 62), f'Catalog · {total} GLB models · simulation-bound animation nodes · QA renders from re-imported GLBs', font=f_sub, fill='#66665F')
 
-for idx, p in enumerate(parts[:100]):
+for idx, p in enumerate(parts):
     pid = p['id']
     col, row = idx % cols, idx // cols
     x = pad + col * (cw + pad)

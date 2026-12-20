@@ -438,11 +438,21 @@ export function AssemblyPanel({
         </div>
 
         <div style={S.controlsRow}>
-          <div style={{ flex: 1 }}>
+          <div
+            style={{
+              flex: 1,
+              opacity: disabled || !state.cutaway.enabled ? 0.45 : 1,
+              pointerEvents: disabled || !state.cutaway.enabled ? 'none' : 'auto',
+            }}
+            aria-disabled={disabled || !state.cutaway.enabled}
+          >
             <Segmented<CutawayAxis>
               options={CUTAWAY_AXES}
               value={state.cutaway.axis}
-              onChange={(axis) => handleCutawayPatch({ axis })}
+              onChange={(axis) => {
+                if (disabled || !state.cutaway.enabled) return;
+                handleCutawayPatch({ axis });
+              }}
               size="sm"
               ariaLabel="Cutaway axis"
             />

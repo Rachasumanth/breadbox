@@ -16,10 +16,10 @@ function freshDoc() {
 }
 
 describe('tool-registry schema integrity', () => {
-  it('defines 21 unique tools with strict object JSON schemas', () => {
-    expect(TOOLS).toHaveLength(21);
+  it('defines 22 unique tools with strict object JSON schemas', () => {
+    expect(TOOLS).toHaveLength(22);
     const names = new Set(TOOLS.map((t) => t.name));
-    expect(names.size).toBe(21);
+    expect(names.size).toBe(22);
 
     for (const tool of TOOLS) {
       expect(tool.description.length, `${tool.name} description`).toBeGreaterThan(10);
@@ -36,7 +36,7 @@ describe('tool-registry schema integrity', () => {
     }
 
     const openAi = toOpenAITools(TOOLS);
-    expect(openAi).toHaveLength(21);
+    expect(openAi).toHaveLength(22);
     expect(openAi[0].type).toBe('function');
   });
 
@@ -86,7 +86,14 @@ describe('tool-registry <-> agent-sdk overlap alignment', () => {
       'generate_chassis',
       'generate_enclosure',
       'place_component',
+      'run_fmea',
     ]);
+
+    const fmeaDiff = diffToolSchemas(TOOL_MAP['run_fmea'], TOOL_BY_NAME['run_fmea']);
+    expect(fmeaDiff.missingInLegacy).toEqual([]);
+    expect(fmeaDiff.missingInSdk).toEqual([]);
+    expect(fmeaDiff.requiredOnlyInLegacy).toEqual([]);
+    expect(fmeaDiff.requiredOnlyInSdk).toEqual([]);
 
     const placeDiff = diffToolSchemas(TOOL_MAP['place_component'], TOOL_BY_NAME['place_component']);
     expect(placeDiff.missingInLegacy).toEqual([]);

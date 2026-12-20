@@ -1,5 +1,5 @@
 import type { Diagnostic, Net, PinRef, ProjectDoc } from '@breadbox/schema';
-import { verifyProject, simulatePowerBudget, buildNetlist, pinKey } from '@breadbox/verifiers';
+import { verifyProject, simulatePowerBudget, buildNetlist, pinKey, runFmeaMatrix, buildFmeaJsonSummary, formatFmeaMarkdown, type FaultId } from '@breadbox/verifiers';
 import { compileFirmware, detectQemu, mergeEsp32FlashImage, Esp32QemuRuntime } from '@breadbox/sim';
 import { AvrSimulator } from '@breadbox/sim/runtime';
 import { Rp2040Simulator } from '@breadbox/sim';
@@ -1503,12 +1503,62 @@ const runPrintabilityCheckTool: ToolDefinition = {
   },
 };
 
+const FMEA_FAULT_IDS = [
+  'open_ground',
+  'power_ground_short',
+  'floating_sensor_net',
+  'missing_led_resistor',
+  'reversed_overvoltage_supply',
+  'regulator_overload',
+  'brownout_battery_sag',
+] as const;
+
+const FMEA_SCENARIOS = ['idle', 'motor_start', 'motor_stall', 'wifi_burst'] as const;
+
+const runFmeaTool: ToolDefinition = {
+  name: 'run_fmea',
+  description: 'Run a deterministic, non-mutating fault-injection FMEA matrix (7 standard faults) against the project using ERC and power-budget verifiers. Returns summary KPIs (detectionCoveragePct, maxRpn, meanRpn), full report rows, and Markdown report.',
+  parameters: {
+    type: 'object',
+    properties: {
+      faultIds: {
+        type: 'array',
+        items: { type: 'string', enum: [...FMEA_FAULT_IDS] },
+        description: 'Optional subset of fault IDs to inject (defaults to all 7 standard faults)',
+      },
+      scenarios: {
+        type: 'array',
+        items: { type: 'string', enum: [...FMEA_SCENARIOS] },
+        description: 'Optional power-budget scenarios to evaluate',
+      },
+    },
+    additionalProperties: false,
+  },
+  mutates: false,
+  handler: (ctx, args) => {
+    const faultIds = Array.isArray(args?.faultIds)
+      ? (args.faultIds.filter((id: unknown) => typeof id === 'string' && (FMEA_FAULT_IDS as readonly string[]).includes(id)) as FaultId[])
+      : undefined;
+    const scenarios = Array.isArray(args?.scenarios)
+      ? (args.scenarios.filter((s: unknown) => typeof s === 'string' && (FMEA_SCENARIOS as readonly string[]).includes(s)) as Array<typeof FMEA_SCENARIOS[number]>)
+      : undefined;
+    const report = runFmeaMatrix(ctx.doc, ctx.catalog, {
+      ...(faultIds && faultIds.length > 0 ? { faultIds } : {}),
+      ...(scenarios && scenarios.length > 0 ? { scenarios } : {}),
+    });
+    const summary = buildFmeaJsonSummary(report);
+    const markdown = formatFmeaMarkdown(report);
+    return { ok: true, data: { summary, report, markdown } };
+  },
+};
+
 export const TOOLS: ToolDefinition[] = [
   getSceneSummary,
   listCatalog,
   getComponentSpec,
   runErcTool,
   simulatePowerTool,
+  runFmeaTool,
   readFirmwareTool,
   getBomTool,
   placeComponent,
