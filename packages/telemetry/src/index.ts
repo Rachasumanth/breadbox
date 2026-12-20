@@ -142,7 +142,10 @@ export interface TelemetryLogSummary {
 
 /** Summarize a recorded serial log (e.g. from a pilot bench session or WebSerial capture). */
 export function summarizeTelemetryLog(log: string): TelemetryLogSummary {
-  const parsed = parseTelemetryChunk(log);
+  // Recorded logs are complete documents: flush a final line even when the user
+  // pasted or uploaded a log without a trailing newline.
+  const complete = /[\r\n]$/.test(log) ? log : `${log}\n`;
+  const parsed = parseTelemetryChunk(complete);
   const frames = parsed.events.filter((e) => e.type === 'frame').map((e) => (e as { type: 'frame'; frame: TelemetryFrame }).frame);
   const latest = parsed.latest;
   const first = frames[0] ?? null;
@@ -159,5 +162,227 @@ export function summarizeTelemetryLog(log: string): TelemetryLogSummary {
     adcChannels: [...adcSet].sort(),
     firstPinValues: first?.pins ?? {},
     latestPinValues: latest?.pins ?? {},
+  };
+}
+
+export type FrameChannelKind = 'pin' | 'adc';
+export type FrameChannelStatus = 'match' | 'close' | 'mismatch' | 'sim-only' | 'real-only';
+
+export interface FrameCalibrationThresholds {
+  /** Allowed absolute delta for digital pins (0 = exact logic match). */
+  pinTolerance: number;
+  /** Allowed absolute delta for ADC counts (0..1023). */
+  adcTolerance: number;
+}
+
+export interface FrameChannelComparison {
+  key: string;
+  kind: FrameChannelKind;
+  sim: number | null;
+  real: number | null;
+  /** real - sim when both sides are present. */
+  delta: number | null;
+  status: FrameChannelStatus;
+}
+
+export interface FrameCalibrationReport {
+  rows: FrameChannelComparison[];
+  thresholds: FrameCalibrationThresholds;
+  recommendedThresholds: FrameCalibrationThresholds;
+  compared: number;
+  matched: number;
+  mismatched: number;
+  passed: boolean;
+  notes: string[];
+}
+
+export interface FrameCalibrationOptions {
+  thresholds?: Partial<FrameCalibrationThresholds>;
+  pinTolerance?: number;
+  adcTolerance?: number;
+}
+
+const DEFAULT_FRAME_PIN_TOLERANCE = 0;
+const DEFAULT_FRAME_ADC_TOLERANCE = 25;
+
+function finiteFrameNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Compare the latest simulated MCU pins/ADC snapshot against a real HIL telemetry frame.
+ * Digital pins default to exact matching; ADC channels default to a small count tolerance.
+ * Channels present on only one side are shown for visibility but do not fail the comparison.
+ */
+export function compareTelemetryFrames(
+  sim: { pins?: Record<string, number>; adc?: Record<string, number> } | null | undefined,
+  real: TelemetryFrame | null | undefined,
+  options: FrameCalibrationOptions = {},
+): FrameCalibrationReport {
+  const pinTolerance = Math.max(
+    0,
+    finiteFrameNumber(options.thresholds?.pinTolerance ?? options.pinTolerance) ?? DEFAULT_FRAME_PIN_TOLERANCE,
+  );
+  const adcTolerance = Math.max(
+    0,
+    finiteFrameNumber(options.thresholds?.adcTolerance ?? options.adcTolerance) ?? DEFAULT_FRAME_ADC_TOLERANCE,
+  );
+  const thresholds: FrameCalibrationThresholds = { pinTolerance, adcTolerance };
+
+  const rows: FrameChannelComparison[] = [];
+  const compareGroup = (
+    kind: FrameChannelKind,
+    simMap: Record<string, number> | undefined,
+    realMap: Record<string, number> | undefined,
+  ) => {
+    const keys = new Set<string>([...Object.keys(simMap ?? {}), ...Object.keys(realMap ?? {})]);
+    const tolerance = kind === 'pin' ? pinTolerance : adcTolerance;
+    for (const key of keys) {
+      const simValue = finiteFrameNumber(simMap?.[key]);
+      const realValue = finiteFrameNumber(realMap?.[key]);
+      if (simValue === null && realValue === null) continue;
+      if (simValue === null) {
+        rows.push({ key, kind, sim: null, real: realValue, delta: null, status: 'real-only' });
+        continue;
+      }
+      if (realValue === null) {
+        rows.push({ key, kind, sim: simValue, real: null, delta: null, status: 'sim-only' });
+        continue;
+      }
+      const delta = realValue - simValue;
+      const absDelta = Math.abs(delta);
+      const status: FrameChannelStatus =
+        absDelta <= 1e-9 ? 'match' : absDelta <= tolerance + 1e-9 ? 'close' : 'mismatch';
+      rows.push({ key, kind, sim: simValue, real: realValue, delta, status });
+    }
+  };
+
+  compareGroup('pin', sim?.pins, real?.pins);
+  compareGroup('adc', sim?.adc, real?.adc);
+
+  const statusRank: Record<FrameChannelStatus, number> = {
+    mismatch: 0,
+    close: 1,
+    match: 2,
+    'real-only': 3,
+    'sim-only': 4,
+  };
+  rows.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === 'pin' ? -1 : 1;
+    const rank = statusRank[a.status] - statusRank[b.status];
+    if (rank !== 0) return rank;
+    return a.key.localeCompare(b.key, undefined, { numeric: true });
+  });
+
+  const comparedRows = rows.filter((r) => r.status !== 'sim-only' && r.status !== 'real-only');
+  const compared = comparedRows.length;
+  const matched = comparedRows.filter((r) => r.status === 'match' || r.status === 'close').length;
+  const mismatched = comparedRows.filter((r) => r.status === 'mismatch').length;
+  const passed = compared > 0 && mismatched === 0;
+
+  const adcDeltas = rows
+    .filter((r) => r.kind === 'adc' && r.delta !== null)
+    .map((r) => Math.abs(r.delta as number));
+  const maxAdcDelta = adcDeltas.length ? Math.max(...adcDeltas) : 0;
+  const recommendedAdcTolerance = adcDeltas.length
+    ? Math.min(64, Math.max(10, Math.ceil((maxAdcDelta * 1.5) / 5) * 5))
+    : DEFAULT_FRAME_ADC_TOLERANCE;
+  const recommendedThresholds: FrameCalibrationThresholds = {
+    pinTolerance: 0,
+    adcTolerance: recommendedAdcTolerance,
+  };
+
+  const notes: string[] = [];
+  if (compared === 0) {
+    notes.push('No shared pins or ADC channels between the simulated MCU and the HIL frame yet.');
+  } else if (mismatched > 0) {
+    notes.push(`${mismatched} channel(s) exceed the current tolerance.`);
+  } else {
+    notes.push(`All ${compared} shared channel(s) are within tolerance.`);
+  }
+  if (adcDeltas.length > 0) {
+    notes.push(`Observed max ADC delta is ${maxAdcDelta} counts; recommended ±${recommendedAdcTolerance} counts.`);
+  }
+
+  return {
+    rows,
+    thresholds,
+    recommendedThresholds,
+    compared,
+    matched,
+    mismatched,
+    passed,
+    notes,
+  };
+}
+
+export interface TelemetryReplayResult {
+  summary: TelemetryLogSummary;
+  expected: Record<string, number> | null;
+  comparison: TelemetryComparison | null;
+  passed: boolean;
+  error: string | null;
+}
+
+/**
+ * Replay a recorded HIL serial log, optionally asserting the latest frame against expected pin values.
+ * Mirrors `scripts/hil-replay.ts` so the CLI and the in-app runner agree on PASS/FAIL.
+ */
+export function replayTelemetryLog(
+  log: string,
+  expected?: Record<string, number> | string | null,
+): TelemetryReplayResult {
+  const summary = summarizeTelemetryLog(log ?? '');
+  let expectedPins: Record<string, number> | null = null;
+  let error: string | null = null;
+
+  if (typeof expected === 'string') {
+    const trimmed = expected.trim();
+    if (trimmed) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          expectedPins = {};
+          for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+            const n = Number(value);
+            if (!Number.isFinite(n)) {
+              error = `Expected value for "${key}" must be a number.`;
+              expectedPins = null;
+              break;
+            }
+            expectedPins[key] = n;
+          }
+        } else {
+          error = 'Expected JSON must be an object like {"D2":1,"D13":1}.';
+        }
+      } catch {
+        error = 'Expected JSON could not be parsed.';
+      }
+    }
+  } else if (expected) {
+    expectedPins = { ...expected };
+  }
+
+  if (summary.frames === 0) {
+    return {
+      summary,
+      expected: expectedPins,
+      comparison: null,
+      passed: false,
+      error:
+        error ??
+        'No @B: telemetry frames found. Make sure the firmware includes breadbox_telemetry.h and Serial is at 115200 baud.',
+    };
+  }
+  if (error) {
+    return { summary, expected: expectedPins, comparison: null, passed: false, error };
+  }
+  const comparison = expectedPins ? compareTelemetry(expectedPins, summary.latest) : null;
+  return {
+    summary,
+    expected: expectedPins,
+    comparison,
+    passed: comparison ? comparison.matches : true,
+    error: null,
   };
 }

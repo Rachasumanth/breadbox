@@ -446,3 +446,100 @@ export const createCommit = (projectId: string, body: { message: string; tag?: s
   api<{ commit: CommitSummary }>(`/api/projects/${encodeURIComponent(projectId)}/commits`, { body });
 export const getCommit = (commitId: string) => api<{ commit: CommitSummary & { snapshot: ProjectDoc; fullDiff: any } }>(`/api/commits/${encodeURIComponent(commitId)}`);
 export const restoreCommit = (commitId: string) => api<{ commit: CommitSummary; project: ProjectDoc }>(`/api/commits/${encodeURIComponent(commitId)}/restore`, { body: {} });
+
+
+export interface SpiceExportResponse {
+  ok: boolean;
+  netlist: string;
+  nodes: string[];
+  nodeMap: Record<string, string>;
+  elementCount: number;
+  models: string[];
+  warnings: string[];
+  errors: string[];
+  filename: string;
+}
+
+export const exportSpiceNetlist = (doc: ProjectDoc, options: Record<string, unknown> = {}, opts?: RequestOpts) =>
+  api<SpiceExportResponse>('/spice/export', { body: { doc, options }, timeoutMs: HEAVY_TIMEOUT_MS, ...opts });
+
+
+export interface PackPartsResponse {
+  ok: boolean;
+  bedSizeMm: [number, number, number];
+  totalPartsRequested: number;
+  totalPartsPlaced: number;
+  plateCount: number;
+  plates: Array<{ index: number; placements: Array<{ id: string; name?: string; xMm: number; yMm: number; widthMm: number; depthMm: number; rotated: boolean }>; usedAreaMm2: number; utilizationPct: number }>;
+  rejected: Array<{ id: string; name?: string; reason: string }>;
+  diagnostics: Array<{ code: string; severity: string; message: string }>;
+}
+
+export const packPartsOnBedApi = (parts: Array<{ id: string; name?: string; sizeMm: [number, number, number]; quantity?: number }>, options: Record<string, unknown> = {}) =>
+  api<PackPartsResponse>('/cad/pack', { body: { parts, options } });
+
+export interface OrientationAdviceResponse {
+  recommended: { id: string; label: string; score: number; footprintMm: [number, number]; zHeightMm: number; overhangAreaPct: number; stabilityRatio: number; fitsBed: boolean };
+  orientations: Array<{ id: string; label: string; score: number; fitsBed: boolean }>;
+  warnings: string[];
+}
+
+export const adviseOrientationApi = (stlBase64: string, options: Record<string, unknown> = {}) =>
+  api<OrientationAdviceResponse>('/cad/orientation', { body: { stlBase64, options } });
+
+export interface EnclosurePlanResponse {
+  validation: { valid: boolean; errors: Array<{ code: string; message: string; severity?: string }>; warnings: Array<{ code: string; message: string; severity?: string }> };
+  plan: {
+    valid: boolean;
+    errors: Array<{ code: string; message: string }>;
+    warnings: Array<{ code: string; message: string }>;
+    geometry: { outerMm?: [number, number, number]; innerMm?: [number, number, number]; volumeMm3?: number; [k: string]: unknown };
+    billOfFasteners?: Array<{ name?: string; quantity?: number; size?: string }>;
+  };
+}
+
+export const buildEnclosurePlanApi = (spec: Record<string, unknown>) =>
+  api<EnclosurePlanResponse>('/cad/enclosure-plan', { body: { spec } });
+
+export interface DfmHeatmapResponse {
+  summary: {
+    triangleCount: number;
+    bedContactAreaMm2: number;
+    stabilityRatio: number;
+    maxOverhangAngleDeg: number;
+    minMeasuredWallMm: number | null;
+    overhangFaces: number;
+    thinWallFaces: number;
+    sharpCornerFaces: number;
+    bedIssueFaces: number;
+    criticalFaces: number;
+    warningFaces: number;
+    cautionFaces: number;
+    okFaces: number;
+  };
+  fixes: Array<{ code?: string; message?: string; [k: string]: unknown }>;
+  thresholds?: Record<string, number>;
+}
+
+export const dfmHeatmapApi = (stlBase64: string, options: Record<string, unknown> = {}) =>
+  api<DfmHeatmapResponse>('/cad/dfm-heatmap', { body: { stlBase64, options } });
+
+export interface OtaBundleResponse {
+  ok: boolean;
+  code?: string;
+  error?: string;
+  manifest?: {
+    version?: string;
+    board?: string;
+    artifacts?: Array<{ path: string; sizeBytes: number; sha256: string }>;
+    [k: string]: unknown;
+  };
+  payloads?: Record<string, string>;
+}
+
+export const buildOtaBundleApi = (input: {
+  version: string;
+  board: string;
+  framework?: string;
+  artifacts: Array<{ path: string; contentBase64?: string; content?: string; contentType?: string }>;
+}) => api<OtaBundleResponse>('/ota/bundle', { body: input });

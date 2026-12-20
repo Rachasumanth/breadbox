@@ -85,7 +85,18 @@ export type SimEnvKey =
   | 'rain'
   | 'waterLevel'
   | 'pressureHpa'
-  | 'distanceM';
+  | 'distanceM'
+  | 'gas'
+  | 'smoke'
+  | 'motion'
+  | 'flame'
+  | 'sound'
+  | 'tilt'
+  | 'vibration'
+  | 'currentA'
+  | 'voltageV'
+  | 'co2Ppm'
+  | 'pm25';
 
 export type Vec3 = [number, number, number];
 export type Quat = [number, number, number, number];
@@ -202,6 +213,8 @@ export interface SimFrame {
   pinEdges?: Record<string, PinEdge[]>;
   mcu?: {
     pins?: Record<string, number>;
+    /** Simulated ADC channel readings (A0..A5, 10-bit counts 0..1023). */
+    adc?: Record<string, number>;
     leds?: Record<string, number>;
     /** Per-channel 0..1 PWM duties for RGB LED modules from AvrSimulator. */
     rgbLeds?: Record<string, { r: number; g: number; b: number }>;
@@ -314,6 +327,7 @@ export type ToWorker =
   | { type: 'setSensorValue'; sensorId: string; normalized: number }
   | { type: 'clearSensorOverride'; componentId: string }
   | { type: 'setEnvKey'; key: SimEnvKey; value: number }
+  | { type: 'serialToMcu'; text: string }
   | { type: 'setFault'; componentId: string; fault: SimFaultSpec | null }
   | { type: 'setGoal'; x: number; y: number }
   | { type: 'setSpawnPose'; spawn: { x: number; y: number; yaw: number; z?: number; pitch?: number; roll?: number }; teleport?: boolean };

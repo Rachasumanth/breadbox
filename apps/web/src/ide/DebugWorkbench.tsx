@@ -223,15 +223,27 @@ export function DebugWorkbench(props: Props) {
       });
   }, [doc, catalog, board, simEngine, rev]);
 
-  const serialToShow = serialSource === 'sim' ? simSerialEntries.map((s) => ({ t: s.t, text: s.text, dir: 'rx' as const })) : localSerial;
+  const serialToShow =
+    serialSource === 'sim'
+      ? [
+          ...simSerialEntries.map((s) => ({ t: s.t, text: s.text, dir: 'rx' as const })),
+          ...(simEngine?.serialTx ?? []).map((s) => ({ t: s.t, text: s.text, dir: 'tx' as const })),
+        ].sort((a, b) => a.t - b.t)
+      : localSerial;
   const filteredSerial = serialToShow.filter((l) => !serialFilter || l.text.toLowerCase().includes(serialFilter.toLowerCase()));
 
   const sendSerial = () => {
-    if (!serialInput.trim()) return;
-    const msg =
-      serialSource === 'sim'
-        ? 'Serial TX to the simulated MCU is not supported yet.'
-        : 'Use the Hardware USB panel (right sidebar) to send serial data over WebSerial.';
+    const text = serialInput.trim();
+    if (!text) return;
+    if (serialSource === 'sim') {
+      if (!simEngine) {
+        onToast('Simulation is not running.');
+        return;
+      }
+      if (simEngine.sendSerialToMcu(text)) setSerialInput('');
+      return;
+    }
+    const msg = 'Use the Hardware USB panel (right sidebar) to send serial data over WebSerial.';
     setLocalSerial((prev) => [...prev.slice(-200), { t: Date.now(), text: `[not sent] ${msg}`, dir: 'sys' }]);
     onToast(msg);
   };
@@ -331,8 +343,10 @@ export function DebugWorkbench(props: Props) {
           type="button"
           className="mini-btn"
           onClick={() => {
-            if (serialSource === 'sim') setSimClearOffset(rawSimSerial.length);
-            else setLocalSerial([]);
+            if (serialSource === 'sim') {
+              setSimClearOffset(rawSimSerial.length);
+              if (simEngine) simEngine.serialTx.splice(0, simEngine.serialTx.length);
+            } else setLocalSerial([]);
             onToast('Serial buffer cleared.');
           }}
         >
@@ -361,10 +375,10 @@ export function DebugWorkbench(props: Props) {
           value={serialInput}
           onChange={(e) => setSerialInput(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && sendSerial()}
-          placeholder={serialSource === 'sim' ? 'Serial TX to simulated MCU not yet supported' : 'Use Hardware USB panel to transmit over WebSerial'}
+          placeholder={serialSource === 'sim' ? 'Send to simulated MCU (e.g. PING)…' : 'Use Hardware USB panel to transmit over WebSerial'}
           aria-label="Serial send box"
         />
-        <button type="button" className="btn btn-primary btn-xs" onClick={sendSerial} title={serialSource === 'sim' ? 'Not yet supported in simulation' : 'Use Hardware USB panel for USB TX'}><Icon name="send" size={12} /> Send</button>
+        <button type="button" className="btn btn-primary btn-xs" onClick={sendSerial} title={serialSource === 'sim' ? 'Send to simulated MCU UART RX' : 'Use Hardware USB panel for USB TX'}><Icon name="send" size={12} /> Send</button>
       </div>
     </div>
   );

@@ -6,7 +6,10 @@ import { AvrSimulator, compileFirmware } from '@breadbox/sim';
 import {
   bodyPhysicalDims,
   buildEnvironmentInput,
+  envKeysForSensor,
   resolveAnalogEnvSensor,
+  resolveDigitalEnvSensor,
+  sensorMatchesEnvKey,
   waterForceForBody,
   windDragForBody,
 } from './environmentModel';
@@ -29,6 +32,87 @@ describe('virtual environment sensor + physics helpers', () => {
     expect(resolveAnalogEnvSensor({ sun: { altitudeDeg: 45, azimuthDeg: 120, irradianceWm2: 800, lux: 50_000 } }, 'ldr')).toBeCloseTo(0.5, 5);
     expect(resolveAnalogEnvSensor({ light: 0.7, water: { enabled: true, levelM: 0.3, rain: 0.5, flowX: 0, flowY: 0 } }, 'rain')).toBe(0.5);
     expect(resolveAnalogEnvSensor({ light: 0.7, temperatureC: 30 }, 'lm35')).toBeCloseTo((30 + 10) / 60, 5);
+  });
+
+  it('normalizeEnvironment preserves gas, motion, power and air-quality fields', () => {
+    const env = normalizeEnvironment({
+      gas: 0.7,
+      smoke: 0.4,
+      motion: 0.9,
+      flame: 0.6,
+      sound: 0.3,
+      tilt: 0.2,
+      vibration: 0.5,
+      currentA: 12,
+      voltageV: 18,
+      co2Ppm: 2700,
+      pm25: 125,
+      humidity: 60,
+      pressureHpa: 1008,
+      distanceM: 1.5,
+    });
+    expect(env.gas).toBe(0.7);
+    expect(env.smoke).toBe(0.4);
+    expect(env.motion).toBe(0.9);
+    expect(env.flame).toBe(0.6);
+    expect(env.sound).toBe(0.3);
+    expect(env.tilt).toBe(0.2);
+    expect(env.vibration).toBe(0.5);
+    expect(env.currentA).toBe(12);
+    expect(env.voltageV).toBe(18);
+    expect(env.co2Ppm).toBe(2700);
+    expect(env.pm25).toBe(125);
+    expect(env.humidity).toBe(60);
+    expect(env.pressureHpa).toBe(1008);
+    expect(env.distanceM).toBe(1.5);
+  });
+
+  it('MQ135 gas sensor reading changes when env.gas changes', () => {
+    expect(resolveAnalogEnvSensor({ gas: 0.12 }, 'mq135')).toBeCloseTo(0.12, 5);
+    expect(resolveAnalogEnvSensor({ gas: 0.86 }, 'mq135')).toBeCloseTo(0.86, 5);
+    expect(resolveAnalogEnvSensor({ gas: 0.55 }, 'mq2')).toBeCloseTo(0.55, 5);
+    expect(resolveAnalogEnvSensor({ smoke: 0.63 }, 'mq2')).toBeCloseTo(0.63, 5);
+    expect(sensorMatchesEnvKey({ type: 'analog_env', params: { sensor: 'mq135' } }, 'gas')).toBe(true);
+    expect(envKeysForSensor('mq135')).toContain('gas');
+  });
+
+  it('PIR motion and other digital sensors resolve to boolean thresholds', () => {
+    expect(resolveAnalogEnvSensor({ motion: 0.8 }, 'pir')).toBeCloseTo(0.8, 5);
+    expect(resolveDigitalEnvSensor({ motion: 0.8 }, 'pir')).toBe(1);
+    expect(resolveDigitalEnvSensor({ motion: 0.2 }, 'pir')).toBe(0);
+    expect(resolveDigitalEnvSensor({ flame: 0.9 }, 'flame')).toBe(0);
+    expect(resolveDigitalEnvSensor({ tilt: 0.9 }, 'tilt')).toBe(1);
+    expect(sensorMatchesEnvKey({ type: 'digital_env', params: { sensor: 'pir' } }, 'motion')).toBe(true);
+  });
+
+  it('ACS712 current and ZMPT101B voltage scale from physical units into 0..1', () => {
+    expect(resolveAnalogEnvSensor({ currentA: 5 }, 'acs712')).toBeCloseTo(0.5, 5);
+    expect(resolveAnalogEnvSensor({ currentA: 12 }, 'ina219')).toBe(1);
+    expect(resolveAnalogEnvSensor({ currentA: 30 }, 'sct-013-030')).toBe(1);
+    expect(resolveAnalogEnvSensor({ voltageV: 12 }, 'zmpt101b')).toBeCloseTo(0.5, 5);
+    expect(sensorMatchesEnvKey({ type: 'analog_env', params: { sensor: 'acs712' } }, 'currentA')).toBe(true);
+  });
+
+  it('SCD30/MH-Z19 CO2 and PMS/SDS PM2.5 sensors use their physical ranges', () => {
+    expect(resolveAnalogEnvSensor({ co2Ppm: 2700 }, 'scd30')).toBeCloseTo(0.5, 5);
+    expect(resolveAnalogEnvSensor({ co2Ppm: 400 }, 'mhz19b')).toBe(0);
+    expect(resolveAnalogEnvSensor({ co2Ppm: 5000 }, 'ccs811')).toBe(1);
+    expect(resolveAnalogEnvSensor({ pm25: 250 }, 'pms5003')).toBeCloseTo(0.5, 5);
+    expect(sensorMatchesEnvKey({ type: 'analog_env', params: { sensor: 'scd30' } }, 'co2Ppm')).toBe(true);
+    expect(sensorMatchesEnvKey({ type: 'analog_env', params: { sensor: 'pms5003' } }, 'pm25')).toBe(true);
+  });
+
+  it('sound, tilt, vibration, smoke and water-quality families map to the right keys', () => {
+    expect(resolveAnalogEnvSensor({ sound: 0.7 }, 'max9814')).toBeCloseTo(0.7, 5);
+    expect(resolveAnalogEnvSensor({ tilt: 0.4 }, 'adxl345')).toBeCloseTo(0.4, 5);
+    expect(resolveAnalogEnvSensor({ vibration: 0.6 }, 'sw420')).toBeCloseTo(0.6, 5);
+    const wet = { water: { enabled: true, levelM: 0.6, rain: 0, flowX: 0, flowY: 0 } };
+    expect(resolveAnalogEnvSensor(wet, 'soil_capacitive')).toBeCloseTo(0.6, 5);
+    expect(resolveAnalogEnvSensor(wet, 'water_level')).toBeCloseTo(1, 5);
+    expect(resolveAnalogEnvSensor(wet, 'tds')).toBeCloseTo(0.6, 5);
+    expect(resolveAnalogEnvSensor({ water: { enabled: true, levelM: 0.3, rain: 0.5, flowX: 0, flowY: 0 } }, 'rain')).toBe(0.5);
+    expect(sensorMatchesEnvKey({ type: 'analog_env', params: { sensor: 'ph' } }, 'waterLevel')).toBe(true);
+    expect(sensorMatchesEnvKey({ type: 'analog_env', params: { sensor: 'photo' } }, 'waterLevel')).toBe(false);
   });
 
   it('builds wind, solar and water inputs from the arena environment', () => {
@@ -97,7 +181,7 @@ describe('SimEngineClient environment state', () => {
     globalThis.Worker = originalWorker;
   });
 
-  function makeClient() {
+  function makeClient(extraSensors: any[] = []) {
     const posted: any[] = [];
     globalThis.Worker = class FakeWorker {
       onmessage: ((ev: MessageEvent) => void) | null = null;
@@ -107,11 +191,24 @@ describe('SimEngineClient environment state', () => {
       terminate = vi.fn();
     } as unknown as typeof Worker;
     const doc = getTemplate('light-traffic-system')!;
-    const manifest = compileDigitalTwin(doc, catalog as any);
+    const base = compileDigitalTwin(doc, catalog as any);
+    const manifest = extraSensors.length ? { ...base, sensors: [...base.sensors, ...extraSensors] } : base;
     const client = new SimEngineClient();
     client.init(manifest, doc, catalog as any);
     return { client, posted, manifest };
   }
+
+  const envSensor = (id: string, type: 'analog_env' | 'digital_env', sensor: string) => ({
+    id,
+    componentId: id,
+    type,
+    bodyId: 'root',
+    siteName: `site_${id}`,
+    pos: [0, 0, 0] as [number, number, number],
+    quat: [1, 0, 0, 0] as [number, number, number, number],
+    params: { sensor },
+    pins: { signal: 'A0' },
+  });
 
   it('default arena carries a complete environment block', () => {
     const { client, manifest } = makeClient();
@@ -142,6 +239,48 @@ describe('SimEngineClient environment state', () => {
     expect(client.state.sensorValues.ldr).toBeUndefined();
     expect(posted.at(-1)?.type).toBe('setEnvironment');
     expect(posted.at(-1)?.environment?.wind?.speedMps).toBe(12);
+    client.dispose();
+  });
+
+  it('setEnvKey(gas) updates arena/envValues and clears MQ135 manual override', () => {
+    const { client, posted } = makeClient([envSensor('mq135', 'analog_env', 'mq135')]);
+    client.applySensorValues({ mq135: 0.1 });
+    client.setEnvKey('gas', 0.72);
+    expect(client.state.arena?.environment?.gas).toBeCloseTo(0.72, 5);
+    expect(client.state.envValues.gas).toBeCloseTo(0.72, 5);
+    expect(client.state.sensorValues.mq135).toBeUndefined();
+    expect(posted.at(-1)).toMatchObject({ type: 'setEnvKey', key: 'gas', value: 0.72 });
+    client.dispose();
+  });
+
+  it('setEnvironment forwards new sensor families and clears matching overrides', () => {
+    const { client, posted } = makeClient([
+      envSensor('mq135', 'analog_env', 'mq135'),
+      envSensor('pir', 'digital_env', 'pir'),
+      envSensor('acs', 'analog_env', 'acs712'),
+      envSensor('co2', 'analog_env', 'scd30'),
+    ]);
+    client.applySensorValues({ mq135: 0.1, pir: 0.2, acs: 0.3, co2: 0.4 });
+    client.setEnvironment({ gas: 0.8, motion: 0.9, currentA: 5, co2Ppm: 2700, pm25: 125, voltageV: 12 });
+    const env = client.state.arena?.environment;
+    expect(env?.gas).toBeCloseTo(0.8, 5);
+    expect(env?.motion).toBeCloseTo(0.9, 5);
+    expect(env?.currentA).toBe(5);
+    expect(env?.co2Ppm).toBe(2700);
+    expect(env?.pm25).toBe(125);
+    expect(env?.voltageV).toBe(12);
+    expect(client.state.envValues.gas).toBeCloseTo(0.8, 5);
+    expect(client.state.envValues.motion).toBeCloseTo(0.9, 5);
+    expect(client.state.envValues.currentA).toBe(5);
+    expect(client.state.envValues.co2Ppm).toBe(2700);
+    expect(client.state.sensorValues.mq135).toBeUndefined();
+    expect(client.state.sensorValues.pir).toBeUndefined();
+    expect(client.state.sensorValues.acs).toBeUndefined();
+    expect(client.state.sensorValues.co2).toBeUndefined();
+    const last = posted.at(-1);
+    expect(last?.type).toBe('setEnvironment');
+    expect(last?.environment?.gas).toBeCloseTo(0.8, 5);
+    expect(last?.environment?.currentA).toBe(5);
     client.dispose();
   });
 

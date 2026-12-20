@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BomItem, Part, ProjectDoc, VerifyResponse } from '../types';
-import { buildHarness, generateDxf, type CadResponse, type CadKind, type HarnessResponse } from '../api';
+import { buildHarness, buildOtaBundleApi, generateCad, generateDxf, type CadResponse, type CadKind, type HarnessResponse, exportSpiceNetlist } from '../api';
 import { Scene3D } from '../Scene3D';
 import { sanitizeDownloadFilename } from '../zip';
 import { downloadText } from '../serial';
@@ -8,6 +8,7 @@ import { Icon, type IconName } from './icons';
 import { Spinner } from './controls';
 import { TemplateArt } from './glyphs';
 import { useIsMobile } from './hooks';
+import { CadStudio } from './CadStudio';
 import {
   boardLabel,
   buildAssemblySteps,
@@ -186,6 +187,9 @@ export function ExportKit({
   const [xray, setXray] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [dxfBusy, setDxfBusy] = useState(false);
+  const [spiceBusy, setSpiceBusy] = useState(false);
+  const [stepBusy, setStepBusy] = useState<string | null>(null);
+  const [otaBusy, setOtaBusy] = useState(false);
   const [harnessBusy, setHarnessBusy] = useState(false);
   const dxfInFlightRef = useRef(false);
   const harnessInFlightRef = useRef(false);
@@ -255,6 +259,75 @@ export function ExportKit({
     } finally {
       harnessInFlightRef.current = false;
       setHarnessBusy(false);
+    }
+  };
+
+  const handleDownloadSpice = async () => {
+    if (spiceBusy) return;
+    setSpiceBusy(true);
+    setExportError(null);
+    try {
+      const res = await exportSpiceNetlist(doc);
+      const filename = sanitizeDownloadFilename(res.filename || `${slugName}_spice.cir`, `${slugName}_spice.cir`);
+      downloadText(filename, res.netlist, 'text/plain;charset=utf-8');
+      onToast(`Downloaded SPICE netlist (${res.elementCount} elements, ${res.nodes.length} nodes).`);
+    } catch (e) {
+      reportDownloadError(`SPICE export failed: ${(e as Error).message}`);
+    } finally {
+      setSpiceBusy(false);
+    }
+  };
+
+  const handleDownloadStep = async (item: CadItemState) => {
+    if (stepBusy) return;
+    const key = cadItemKey(item);
+    setStepBusy(key);
+    setExportError(null);
+    try {
+      const res = await generateCad(doc, item.kind, { ...(item.options ?? {}), step: true });
+      if (res.stepBase64) {
+        const customName = item.kind === 'custom' ? String(item.options?.name ?? 'custom') : undefined;
+        const stem = cadFileName(item.kind, customName);
+        triggerBase64Download(`${slugName}_${stem}.step`, res.stepBase64, 'application/step');
+        onToast('Downloaded exact STEP (B-rep) from build123d.');
+      } else {
+        reportDownloadError((res as any).stepUnavailableReason || res.error || 'STEP export unavailable.');
+      }
+    } catch (e) {
+      reportDownloadError(`STEP export failed: ${(e as Error).message}`);
+    } finally {
+      setStepBusy(null);
+    }
+  };
+
+  const handleDownloadOta = async () => {
+    if (otaBusy) return;
+    const b64 = compileRes?.binBase64 || compileRes?.uf2Base64 || compileRes?.hexBase64;
+    if (!b64) {
+      reportDownloadError('Compile firmware first to build an OTA bundle.');
+      return;
+    }
+    setOtaBusy(true);
+    setExportError(null);
+    try {
+      const ext = compileRes?.binBase64 ? 'bin' : compileRes?.uf2Base64 ? 'uf2' : 'hex';
+      const res = await buildOtaBundleApi({
+        version: '1.0.0',
+        board: doc.firmware.board,
+        framework: 'arduino',
+        artifacts: [{ path: `firmware.${ext}`, contentBase64: b64 }],
+      });
+      if (!res.ok || !res.manifest) {
+        reportDownloadError(res.error || 'OTA bundle failed.');
+        return;
+      }
+      const filename = sanitizeDownloadFilename(`${slugName}_ota_bundle.json`, `${slugName}_ota_bundle.json`);
+      downloadText(filename, JSON.stringify(res, null, 2), 'application/json');
+      onToast(`Downloaded OTA bundle (${res.manifest.artifacts?.length ?? 0} artifact(s)).`);
+    } catch (e) {
+      reportDownloadError(`OTA bundle failed: ${(e as Error).message}`);
+    } finally {
+      setOtaBusy(false);
     }
   };
 
@@ -416,6 +489,17 @@ export function ExportKit({
                 >
                   <Icon name="download" size={13} /> 3MF
                 </button>
+                {(item.kind === 'plate' || item.kind === 'enclosure') && item.status === 'done' && (
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={stepBusy === itemKey}
+                    onClick={() => void handleDownloadStep(item)}
+                    data-testid={`export-step-btn-${itemKey}`}
+                  >
+                    <Icon name="download" size={13} /> {stepBusy === itemKey ? 'Building STEP…' : 'STEP (B-rep)'}
+                  </button>
+                )}
                 <button type="button" className="btn btn-outline btn-sm" onClick={() => setMeshView((m) => ({ ...m, [itemKey]: !m[itemKey] }))}>
                   <Icon name="cube" size={13} /> {expanded ? 'Hide Mesh' : 'View Mesh'}
                 </button>
@@ -577,6 +661,26 @@ export function ExportKit({
             {dxfBusy ? <Spinner small /> : <Icon name="download" size={13} />}
             {dxfBusy ? 'Generating DXF…' : 'Download DXF R12 (Laser/CNC)'}
           </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => void handleDownloadSpice()}
+            disabled={spiceBusy}
+            data-testid="export-spice-btn"
+          >
+            {spiceBusy ? <Spinner small /> : <Icon name="download" size={13} />}
+            {spiceBusy ? 'Building SPICE…' : 'Download SPICE (.cir)'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => void handleDownloadOta()}
+            disabled={otaBusy}
+            data-testid="export-ota-btn"
+          >
+            {otaBusy ? <Spinner small /> : <Icon name="download" size={13} />}
+            {otaBusy ? 'Building OTA…' : 'Download OTA Bundle'}
+          </button>
           <button type="button" className="btn btn-outline btn-sm" onClick={onGenerateCad} disabled={cadBusy}>
             <Icon name="refresh" size={13} /> {cadBusy ? 'Generating…' : 'Regenerate STLs'}
           </button>
@@ -595,6 +699,7 @@ export function ExportKit({
           <Spinner small /> build123d + trimesh are generating watertight meshes and checking wall thickness &amp; overhangs…
         </div>
       )}
+      <CadStudio cadItems={cadItems as any} onToast={onToast} />
     </div>
   );
 

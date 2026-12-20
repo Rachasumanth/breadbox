@@ -3,6 +3,7 @@ import type { Part, ProjectDoc } from '../../types';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
 import { useSimState, useSimTick } from '../../sim/useSimEngine';
 import { Icon } from '../icons';
+import { compareTelemetryFrames, replayTelemetryLog, type TelemetryFrame } from '@breadbox/telemetry';
 import {
   extractRgbFromPins,
   formatRgbCss,
@@ -71,6 +72,7 @@ export function TelemetryPanel({
   hilConnected,
   onHilConnect,
   hilLines = [],
+  hilFrame,
   hilPortInfo = null,
   onHilSend,
   onHilClear,
@@ -84,6 +86,7 @@ export function TelemetryPanel({
   hilConnected: boolean;
   onHilConnect: () => void;
   hilLines?: Array<{ t: number; dir: 'rx' | 'tx' | 'sys'; text: string; count?: number }>;
+  hilFrame?: TelemetryFrame | null;
   hilPortInfo?: { vendorId?: number; productId?: number } | null;
   onHilSend?: (text: string) => void;
   onHilClear?: () => void;
@@ -99,6 +102,10 @@ export function TelemetryPanel({
   const [tab, setTab] = useState<TeleTab>('power');
   const [serialFilter, setSerialFilter] = useState('');
   const [hilCmd, setHilCmd] = useState('');
+  const [simCmd, setSimCmd] = useState('');
+  const [replayLog, setReplayLog] = useState('');
+  const [replayExpect, setReplayExpect] = useState('');
+  const [replayResult, setReplayResult] = useState<ReturnType<typeof replayTelemetryLog> | null>(null);
   const hilLogRef = useRef<HTMLDivElement | null>(null);
   const webSerialAvailable = typeof navigator !== 'undefined' && !!(navigator as any).serial;
 
@@ -154,11 +161,29 @@ export function TelemetryPanel({
   const maxDeviceMa = Math.max(10, ...deviceCurrentEntries.map(([, ma]) => ma));
 
   const serialLines = useMemo(() => {
-    const all = engine.serial;
+    const all = [
+      ...engine.serial.map((l) => ({ ...l, dir: 'rx' as const })),
+      ...engine.serialTx.map((l) => ({ ...l, dir: 'tx' as const })),
+    ].sort((a, b) => a.t - b.t);
     const f = serialFilter.trim().toLowerCase();
     const filtered = f ? all.filter((l) => l.text.toLowerCase().includes(f)) : all;
     return filtered.slice(-40);
-  }, [engine.serial.length, engine.tick, serialFilter]);
+  }, [engine.serial.length, engine.serialTx.length, engine.tick, serialFilter]);
+
+  const simCalibrationFrame = useMemo(
+    () => ({ pins: frame?.mcu?.pins ?? {}, adc: frame?.mcu?.adc ?? {} }),
+    [frame?.mcu?.pins, frame?.mcu?.adc],
+  );
+  const hilCalibration = useMemo(
+    () => (hilConnected || hilFrame ? compareTelemetryFrames(simCalibrationFrame, hilFrame) : null),
+    [simCalibrationFrame, hilFrame, hilConnected],
+  );
+
+  const sendSimSerial = () => {
+    const text = simCmd.trim();
+    if (!text) return;
+    if (engine.sendSerialToMcu(text)) setSimCmd('');
+  };
 
   const pinEntries = useMemo(() => {
     return Object.entries(frame?.mcu?.pins ?? {}).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
@@ -428,7 +453,10 @@ export function TelemetryPanel({
       )}
 
       {effectiveTab === 'serial' && (
-        <div className="sim-serial-stack">
+        <div
+          className="sim-serial-stack"
+          style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 'min(58vh, 520px)', overflowY: 'auto' }}
+        >
           <section className="tele-card serial-card sim-serial-full" data-testid="hil-serial-console">
             <div className="tele-card-head">
               <span className="tele-card-title">
@@ -513,27 +541,248 @@ export function TelemetryPanel({
             </form>
           </section>
 
-          <section className="tele-card serial-card sim-serial-full">
+          {((hilConnected && hilFrame !== undefined) || hilFrame) && (
+            <section className="tele-card serial-card sim-serial-full" data-testid="hil-calibration-card">
+              <div className="tele-card-head">
+                <span className="tele-card-title">HIL Calibration · Sim vs Real</span>
+                {hilCalibration && (
+                  <span
+                    className={`sim-chip ${
+                      hilCalibration.passed ? 'is-ok' : hilCalibration.compared === 0 ? '' : 'is-warn'
+                    }`}
+                  >
+                    {hilCalibration.compared === 0
+                      ? 'waiting for shared channels'
+                      : hilCalibration.passed
+                        ? `${hilCalibration.matched}/${hilCalibration.compared} match`
+                        : `${hilCalibration.mismatched} mismatch${hilCalibration.mismatched === 1 ? '' : 'es'}`}
+                  </span>
+                )}
+              </div>
+              {!hilFrame ? (
+                <div className="serial-line dim">
+                  Waiting for a @B: telemetry frame from the board (100 ms cadence)…
+                </div>
+              ) : !hilCalibration || hilCalibration.rows.length === 0 ? (
+                <div className="serial-line dim">Latest HIL frame has no pins or ADC channels to compare.</div>
+              ) : (
+                <>
+                  <div style={{ maxHeight: 132, overflowY: 'auto', marginTop: 4 }}>
+                    <table
+                      className="bom-table compact-table mono"
+                      style={{ width: '100%', fontSize: 10 }}
+                      data-testid="hil-calibration-table"
+                    >
+                      <thead>
+                        <tr>
+                          <th>Channel</th>
+                          <th>Sim</th>
+                          <th>Real</th>
+                          <th>Δ</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {hilCalibration.rows.map((r) => (
+                          <tr key={`${r.kind}-${r.key}`}>
+                            <td>{r.key}</td>
+                            <td>{r.sim === null ? '—' : r.sim}</td>
+                            <td>{r.real === null ? '—' : r.real}</td>
+                            <td>{r.delta === null ? '—' : `${r.delta > 0 ? '+' : ''}${r.delta}`}</td>
+                            <td
+                              className={
+                                r.status === 'match'
+                                  ? 'ok-text'
+                                  : r.status === 'mismatch'
+                                    ? 'bad-text'
+                                    : r.status === 'close'
+                                      ? 'warn-text'
+                                      : ''
+                              }
+                            >
+                              {r.status}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="serial-line dim" style={{ marginTop: 4 }}>
+                    Recommended thresholds: digital ±{hilCalibration.recommendedThresholds.pinTolerance}, ADC ±
+                    {hilCalibration.recommendedThresholds.adcTolerance} counts (
+                    {((hilCalibration.recommendedThresholds.adcTolerance / 1023) * 100).toFixed(1)}% FS)
+                    {hilCalibration.notes.length > 0 ? ` · ${hilCalibration.notes[hilCalibration.notes.length - 1]}` : ''}
+                  </div>
+                </>
+              )}
+            </section>
+          )}
+
+          <section className="tele-card serial-card sim-serial-full" data-testid="hil-replay-card">
             <div className="tele-card-head">
-              <span className="tele-card-title">Serial Monitor · MCU UART (simulated)</span>
+              <span className="tele-card-title">HIL Replay &amp; Assertions</span>
+              <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                {hilLines.length > 0 && (
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => {
+                      setReplayLog(hilLines.map((l) => l.text).join('\n'));
+                      setReplayResult(null);
+                    }}
+                    title="Copy the current live HIL serial log into the replay box"
+                  >
+                    Use live log
+                  </button>
+                )}
+                <label className="mini-btn" style={{ cursor: 'pointer', margin: 0 }} title="Upload a recorded serial log (.log/.txt)">
+                  Upload
+                  <input
+                    type="file"
+                    accept=".log,.txt,text/plain"
+                    style={{ display: 'none' }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      void file.text().then((text) => {
+                        setReplayLog(text);
+                        setReplayResult(null);
+                      });
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </span>
+            </div>
+            <textarea
+              className="mono"
+              value={replayLog}
+              onChange={(e) => setReplayLog(e.target.value)}
+              placeholder={'Paste a serial log with @B: telemetry frames…\n@B:{"t":100,"pins":{"D2":1,"D13":0}}'}
+              rows={3}
+              style={{
+                width: '100%',
+                marginTop: 6,
+                fontSize: 10,
+                borderRadius: 6,
+                border: '1px solid var(--border)',
+                padding: 6,
+                resize: 'vertical',
+              }}
+              aria-label="HIL replay serial log"
+              data-testid="hil-replay-log"
+            />
+            <div style={{ display: 'flex', gap: 6, marginTop: 6, alignItems: 'center' }}>
               <input
                 type="text"
                 className="sim-serial-filter mono"
-                placeholder="Filter output…"
-                value={serialFilter}
-                onChange={(e) => setSerialFilter(e.target.value)}
-                aria-label="Filter serial output"
+                style={{ flex: 1, width: 'auto' }}
+                value={replayExpect}
+                onChange={(e) => setReplayExpect(e.target.value)}
+                placeholder='Optional expected pins JSON, e.g. {"D2":1,"D13":1}'
+                aria-label="Expected pins JSON"
+                data-testid="hil-replay-expect"
               />
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => setReplayResult(replayTelemetryLog(replayLog, replayExpect))}
+                disabled={!replayLog.trim()}
+                data-testid="hil-replay-run"
+              >
+                Run replay
+              </button>
+              {(replayLog || replayResult) && (
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={() => {
+                    setReplayLog('');
+                    setReplayExpect('');
+                    setReplayResult(null);
+                  }}
+                >
+                  Clear
+                </button>
+              )}
             </div>
-            <div className="serial-well sim-serial-tall" ref={serialRef}>
+            {replayResult && (
+              <div className="mono" style={{ marginTop: 6, fontSize: 10 }} data-testid="hil-replay-result">
+                <span className={`sim-chip ${replayResult.passed ? 'is-ok' : 'is-bad'}`}>
+                  {replayResult.passed ? 'PASS' : 'FAIL'}
+                </span>{' '}
+                <span>frames {replayResult.summary.frames}</span>
+                <span> · text {replayResult.summary.textLines}</span>
+                {replayResult.summary.durationMs !== null && <span> · {replayResult.summary.durationMs} ms</span>}
+                {replayResult.summary.adcChannels.length > 0 && (
+                  <span> · ADC {replayResult.summary.adcChannels.join(', ')}</span>
+                )}
+                {replayResult.error && (
+                  <div className="serial-line is-err" style={{ whiteSpace: 'normal' }}>
+                    {replayResult.error}
+                  </div>
+                )}
+                {replayResult.comparison && !replayResult.comparison.matches && (
+                  <div className="serial-line is-err" style={{ whiteSpace: 'normal' }}>
+                    {replayResult.comparison.diffs.map((d) => `${d.key}: expected ${d.sim}, observed ${d.real}`).join(' · ')}
+                  </div>
+                )}
+                {replayResult.summary.latest && (
+                  <div className="serial-line dim" style={{ whiteSpace: 'normal' }}>
+                    latest: {JSON.stringify(replayResult.summary.latest)}
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          <section className="tele-card serial-card sim-serial-full">
+            <div className="tele-card-head">
+              <span className="tele-card-title">Serial Monitor · MCU UART (simulated)</span>
+              <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  type="text"
+                  className="sim-serial-filter mono"
+                  placeholder={frame?.controller.firmwareLoaded ? 'Send to MCU (e.g. PING)…' : 'Run firmware to send serial…'}
+                  value={simCmd}
+                  onChange={(e) => setSimCmd(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      sendSimSerial();
+                    }
+                  }}
+                  aria-label="Simulated MCU serial input"
+                  data-testid="sim-serial-input"
+                />
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={sendSimSerial}
+                  disabled={!simCmd.trim()}
+                  data-testid="sim-serial-send"
+                >
+                  Send
+                </button>
+                <input
+                  type="text"
+                  className="sim-serial-filter mono"
+                  placeholder="Filter output…"
+                  value={serialFilter}
+                  onChange={(e) => setSerialFilter(e.target.value)}
+                  aria-label="Filter serial output"
+                />
+              </span>
+            </div>
+            <div className="serial-well sim-serial-tall" ref={serialRef} data-testid="sim-serial-log">
               {serialLines.length === 0 && (
                 <div className="serial-line dim">
                   [sandbox] waiting for serial output from {frame?.controller.firmwareLoaded ? 'firmware' : 'the controller'}…
                 </div>
               )}
               {serialLines.map((l, i) => (
-                <div key={`${i}-${l.t}`} className={`serial-line ${l.tone ? `is-${l.tone}` : ''}`}>
-                  <span className="serial-time">[{l.t.toFixed(2)}s]</span> {l.text}
+                <div key={`${l.dir}-${i}-${l.t}`} className={`serial-line ${l.dir === 'tx' ? 'is-warn' : l.tone ? `is-${l.tone}` : ''}`}>
+                  <span className="serial-time">[{l.t.toFixed(2)}s]</span> {l.dir === 'tx' ? '→ ' : ''}{l.text}
                 </div>
               ))}
             </div>

@@ -29,7 +29,7 @@ import { readRigTypeFromDoc } from './render3d/proceduralRigs';
 import { downloadBase64, downloadText, flashHexViaWebSerial } from './serial';
 import { CollabClient, type CollabStatus } from './collab';
 import { connectHil, getGrantedHilPorts, hilSupported, type HilConnection } from './hil';
-import { instrumentFirmware } from '@breadbox/telemetry';
+import { instrumentFirmware, type TelemetryFrame } from '@breadbox/telemetry';
 import { compileDigitalTwin, defaultArena, arenaSpecSchema, arenaEnvironmentSchema, type ArenaSpec, type DigitalTwinManifest } from '@breadbox/digital-twin';
 import type { PeerInfo } from '@breadbox/collab';
 import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, Vec3, VerifyResponse } from './types';
@@ -424,7 +424,7 @@ export default function App() {
   const [telemetryOpen, setTelemetryOpen] = useState(true);
   const [flashStatus, setFlashStatus] = useState<string | null>(null);
   const [hilStatus, setHilStatus] = useState<string>('not connected');
-  const [hilFrame, setHilFrame] = useState<any>(null);
+  const [hilFrame, setHilFrame] = useState<TelemetryFrame | null>(null);
   const [hilConnected, setHilConnected] = useState(false);
   const [hilLines, setHilLines] = useState<Array<{ t: number; dir: 'rx' | 'tx' | 'sys'; text: string; count?: number }>>([]);
   const [hilPortInfo, setHilPortInfo] = useState<{ vendorId?: number; productId?: number } | null>(null);
@@ -1811,6 +1811,7 @@ export default function App() {
       hilConnRef.current.close();
       hilConnRef.current = null;
       setHilConnected(false);
+      setHilFrame(null);
       setHilStatus('disconnected');
       return;
     }
@@ -1838,12 +1839,13 @@ export default function App() {
         (ev, latest) => {
           if (latest) setHilFrame(latest);
           if (ev.type === 'text') pushHilLine('rx', ev.text);
-          else if (ev.type === 'frame') pushHilLine('rx', `@B: frame t=${ev.frame.t}ms`);
+          else if (ev.type === 'frame') pushHilLine('rx', `@B:${JSON.stringify(ev.frame)}`);
         },
         (st) => {
           setHilStatus(st);
           if (st === 'disconnected') {
             setHilConnected(false);
+            setHilFrame(null);
             pushHilLine('sys', 'Serial port disconnected.');
           }
         },
@@ -1860,6 +1862,7 @@ export default function App() {
       const msg = (e as Error).message || String(e);
       setHilStatus(`error: ${msg}`);
       setHilConnected(false);
+      setHilFrame(null);
       pushHilLine('sys', `Connect failed: ${msg}`);
       toast('HIL connect failed: ' + msg);
     }
@@ -4873,6 +4876,7 @@ export default function App() {
                     hilConnected={hilConnected}
                     onHilConnect={() => void hilConnectAction()}
                     hilLines={hilLines}
+                    hilFrame={hilFrame}
                     hilPortInfo={hilPortInfo}
                     onHilSend={(text) => void hilSendAction(text)}
                     onHilClear={() => setHilLines([])}

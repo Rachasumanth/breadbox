@@ -1,5 +1,11 @@
 import { normalizeEnvironment, type ArenaSpec, type DigitalTwinManifest } from '@breadbox/digital-twin';
 import { computeSunState, type SolarClockInput } from '@breadbox/physics/sun';
+import {
+  applyEnvKeyToEnvironment,
+  envKeyClamp,
+  SCALAR_ENV_KEYS,
+  sensorMatchesEnvKey,
+} from './environmentModel';
 import type { InstrumentChannelInput, InstrumentLogicInput } from '../ui/sim/InstrumentsPanel';
 import {
   STEP_HZ,
@@ -271,43 +277,16 @@ export function deriveInstrumentLogic(
   return out;
 }
 
-function envClamp(key: SimEnvKey, raw: number): number {
-  const v = Number.isFinite(raw) ? raw : 0;
-  switch (key) {
-    case 'light':
-    case 'rain':
-      return Math.max(0, Math.min(1, v));
-    case 'humidity':
-      return Math.max(0, Math.min(100, v));
-    case 'temperatureC':
-      return Math.max(-40, Math.min(85, v));
-    case 'waterLevel':
-      return Math.max(0, Math.min(5, v));
-    case 'pressureHpa':
-      return Math.max(300, Math.min(1100, v));
-    case 'distanceM':
-      return Math.max(0, Math.min(10, v));
+function envValuesFromArena(env: ArenaSpec['environment'] | undefined): Partial<Record<SimEnvKey, number>> {
+  const out: Partial<Record<SimEnvKey, number>> = {};
+  if (!env) return out;
+  for (const key of SCALAR_ENV_KEYS) {
+    const value = env[key];
+    if (typeof value === 'number' && Number.isFinite(value)) out[key] = value;
   }
-}
-
-function sensorMatchesEnvKey(sensor: DigitalTwinManifest['sensors'][number], key: SimEnvKey): boolean {
-  const name = String(sensor.params?.sensor ?? '').toLowerCase();
-  switch (key) {
-    case 'light':
-      return /light|ldr|photo|lux|solar|sun|uv|bh1750/.test(name);
-    case 'temperatureC':
-      return /temp|dht|lm35|ds18|bme|bmp|therm|mpu/.test(name);
-    case 'humidity':
-      return /humid|dht|bme280|moisture|soil/.test(name);
-    case 'rain':
-      return /rain|water|flood|wet|moisture|soil/.test(name);
-    case 'waterLevel':
-      return /water|flood|level|submerg|liquid|soil|moisture/.test(name);
-    case 'pressureHpa':
-      return /press|bmp|bme|baro/.test(name);
-    case 'distanceM':
-      return sensor.type === 'ultrasonic' || /ultra|hc-sr04|vl53|tof|dist|lidar|range/.test(name);
-  }
+  if (typeof env.water?.rain === 'number' && Number.isFinite(env.water.rain)) out.rain = env.water.rain;
+  if (typeof env.water?.levelM === 'number' && Number.isFinite(env.water.levelM)) out.waterLevel = env.water.levelM;
+  return out;
 }
 
 /**
@@ -323,7 +302,10 @@ export class SimEngineClient {
   telemetry: TelemetrySample[] = [];
   logicEdges: Record<string, PinEdge[]> = {};
   manualControl: ManualControlState = createEmptyManualControl();
+  /** UART output emitted by the simulated MCU (RX in the serial monitor). */
   serial: SerialEntry[] = [];
+  /** Lines sent from the UI into the simulated MCU UART RX buffer (TX in the serial monitor). */
+  serialTx: SerialEntry[] = [];
   brownoutEvents: BrownoutEvent[] = [];
   goal = { x: 1.5, y: 0 };
   tick = 0;
@@ -441,6 +423,7 @@ export class SimEngineClient {
     this.logicEdges = {};
     this.manualControl = createEmptyManualControl();
     this.serial = [];
+    this.serialTx = [];
     this.brownoutEvents = [];
     this.prevBrownout = false;
     this.prevResetCount = 0;
@@ -455,7 +438,7 @@ export class SimEngineClient {
       lowPower,
       arena: normalizedArena,
       sensorValues: {},
-      envValues: {},
+      envValues: envValuesFromArena(normalizedArena.environment),
       injectedFaults: {},
       manifest,
       baseManifest: manifest,
@@ -521,7 +504,7 @@ export class SimEngineClient {
 
   /** Update a single global environment variable and clear conflicting sensor overrides so Auto coupling takes effect. */
   setEnvKey(key: SimEnvKey, value: number): void {
-    const v = envClamp(key, value);
+    const v = envKeyClamp(key, value);
     const nextEnvValues = { ...this.state.envValues, [key]: v };
     const nextSensorValues = { ...this.state.sensorValues };
     for (const s of this.state.manifest?.sensors ?? []) {
@@ -531,25 +514,10 @@ export class SimEngineClient {
       }
     }
     let nextArena = this.state.arena;
-    if (nextArena && (key === 'light' || key === 'temperatureC' || key === 'rain' || key === 'waterLevel')) {
+    if (nextArena) {
       nextArena = structuredClone(nextArena);
       const env = normalizeEnvironment(nextArena.environment);
-      if (key === 'light') {
-        env.light = v;
-        // Manual light overrides the solar clock until the sun control is moved again.
-        delete env.solar;
-        delete env.sun;
-      } else if (key === 'temperatureC') env.temperatureC = v;
-      else if (key === 'rain' || key === 'waterLevel') {
-        const w = env.water ? { ...env.water } : { enabled: false, levelM: 0.12, rain: 0, flowX: 0, flowY: 0 };
-        if (key === 'rain') w.rain = v;
-        if (key === 'waterLevel') {
-          w.levelM = v;
-          if (v > 0) w.enabled = true;
-        }
-        env.water = w;
-      }
-      nextArena.environment = env;
+      nextArena.environment = applyEnvKeyToEnvironment(env, key, v);
     }
     this.setState({ envValues: nextEnvValues, sensorValues: nextSensorValues, ...(nextArena ? { arena: nextArena } : {}) });
     this.post({ type: 'setEnvKey', key, value: v });
@@ -576,6 +544,7 @@ export class SimEngineClient {
   reset(opts: { initialSoc?: number; seed?: number } = {}): void {
     this.telemetry = [];
     this.logicEdges = {};
+    this.serialTx = [];
     const emptyManual = createEmptyManualControl();
     this.manualControl = emptyManual;
     this.brownoutEvents = [];
@@ -617,6 +586,23 @@ export class SimEngineClient {
 
   stepOnce(steps = 4): void {
     this.post({ type: 'stepOnce', steps });
+  }
+
+  /**
+   * Send a line to the simulated MCU UART RX buffer so firmware `Serial.available()` /
+   * `Serial.read()` receives it. A trailing newline is appended when missing, matching
+   * the HIL WebSerial send path and line-based `readStringUntil('\n')` parsers.
+   */
+  sendSerialToMcu(text: string): boolean {
+    const raw = String(text ?? '').replace(/[\r\n]+$/g, '');
+    if (!raw.trim()) return false;
+    const payload = `${raw}\n`;
+    const t = this.latestFrame?.simTime ?? 0;
+    this.serialTx.push({ t, text: raw, tone: 'info' });
+    if (this.serialTx.length > MAX_SERIAL) this.serialTx.splice(0, this.serialTx.length - MAX_SERIAL);
+    this.post({ type: 'serialToMcu', text: payload });
+    this.emitTick();
+    return true;
   }
 
   setTimeScale(scale: number): void {
@@ -820,11 +806,12 @@ export class SimEngineClient {
     }
   }
 
-  /** Update physical environment effects (light, water, rain, wind, temperature) on the live arena. */
+  /** Update physical environment effects (light, water, rain, wind, temperature, sensors) on the live arena. */
   setEnvironment(patch: NonNullable<ArenaSpec['environment']>): void {
     const arena = this.state.arena;
     if (!arena) return;
     const prev = normalizeEnvironment(arena.environment);
+    const patchRecord = patch as Record<string, unknown>;
     const nextEnv: NonNullable<ArenaSpec['environment']> = {
       ...prev,
       ...patch,
@@ -849,6 +836,17 @@ export class SimEngineClient {
           }
         : {}),
     };
+    // Clamp every scalar key that was explicitly supplied in this patch.
+    for (const key of SCALAR_ENV_KEYS) {
+      const raw = patchRecord[key];
+      if (typeof raw === 'number' && Number.isFinite(raw)) {
+        (nextEnv as Record<string, unknown>)[key] = envKeyClamp(key, raw);
+      }
+    }
+    if (nextEnv.water) {
+      nextEnv.water.rain = envKeyClamp('rain', nextEnv.water.rain ?? 0);
+      nextEnv.water.levelM = envKeyClamp('waterLevel', nextEnv.water.levelM ?? 0.12);
+    }
     // Manual light (no solar config) clears the solar snapshot so the slider wins.
     if (patch.light !== undefined && patch.solar === undefined && patch.sun === undefined) {
       delete nextEnv.solar;
@@ -865,14 +863,34 @@ export class SimEngineClient {
     // Clear conflicting manual sensor overrides so global environment sliders always take effect.
     const nextSensorValues = { ...this.state.sensorValues };
     const nextEnvValues = { ...this.state.envValues };
-    const clearKeys: SimEnvKey[] = [];
-    if (nextEnv.light !== undefined && nextEnv.light !== prev.light) { clearKeys.push('light'); nextEnvValues.light = nextEnv.light; }
-    if (patch.temperatureC !== undefined) { clearKeys.push('temperatureC'); nextEnvValues.temperatureC = patch.temperatureC; }
-    if (patch.water?.rain !== undefined) { clearKeys.push('rain'); nextEnvValues.rain = patch.water.rain; }
-    if (patch.water?.levelM !== undefined) { clearKeys.push('waterLevel'); nextEnvValues.waterLevel = patch.water.levelM; }
-    if (clearKeys.length > 0) {
+    const clearKeys = new Set<SimEnvKey>();
+    for (const key of SCALAR_ENV_KEYS) {
+      const raw = patchRecord[key];
+      if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
+      const nextVal = nextEnv[key];
+      if (nextVal !== undefined && nextVal !== prev[key]) {
+        clearKeys.add(key);
+        nextEnvValues[key] = nextVal;
+      }
+    }
+    if (patch.solar && !patch.sun) {
+      clearKeys.add('light');
+      if (nextEnv.light !== undefined) nextEnvValues.light = nextEnv.light;
+    }
+    if (patch.water?.rain !== undefined && nextEnv.water?.rain !== prev.water?.rain) {
+      clearKeys.add('rain');
+      if (nextEnv.water?.rain !== undefined) nextEnvValues.rain = nextEnv.water.rain;
+    }
+    if (patch.water?.levelM !== undefined && nextEnv.water?.levelM !== prev.water?.levelM) {
+      clearKeys.add('waterLevel');
+      if (nextEnv.water?.levelM !== undefined) nextEnvValues.waterLevel = nextEnv.water.levelM;
+    }
+    if (patch.water?.enabled !== undefined && nextEnv.water?.enabled !== prev.water?.enabled) {
+      clearKeys.add('waterLevel');
+    }
+    if (clearKeys.size > 0) {
       for (const s of this.state.manifest?.sensors ?? []) {
-        if (clearKeys.some((k) => sensorMatchesEnvKey(s, k))) {
+        if ([...clearKeys].some((k) => sensorMatchesEnvKey(s, k))) {
           delete nextSensorValues[s.id];
           delete nextSensorValues[s.componentId];
         }
@@ -940,6 +958,7 @@ export class SimEngineClient {
           error: null,
           arena: msg.arena,
           manifest: msg.manifest,
+          envValues: envValuesFromArena(msg.arena.environment),
           physics: 'mujoco-wasm',
           stepHz: msg.stepHz,
         });

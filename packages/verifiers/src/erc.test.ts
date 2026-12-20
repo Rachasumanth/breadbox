@@ -155,4 +155,46 @@ describe('ERC rule accuracy and board honesty', () => {
   it('rejects non-array input passed to applyPatch', () => {
     expect(() => applyPatch({ ok: true }, 'not-an-array' as any)).toThrow(JsonPatchError);
   });
+
+  it('reports an I2C bus without external pull-ups and clears once pull-ups are added', () => {
+    const doc = structuredClone(getTemplate('smart-dustbin')!);
+    const before = runErc(doc, catalog);
+    expect(before.some((d) => d.code === 'ERC_I2C_MISSING_PULLUP' && d.severity === 'info')).toBe(true);
+
+    // Add 10k pull-ups from SDA and SCL to the 5V rail
+    doc.components['pu-sda'] = {
+      ...doc.components['res-green'],
+      id: 'pu-sda',
+      partId: 'resistor-10k',
+      label: 'SDA Pull-up',
+    } as any;
+    doc.components['pu-scl'] = {
+      ...doc.components['res-green'],
+      id: 'pu-scl',
+      partId: 'resistor-10k',
+      label: 'SCL Pull-up',
+    } as any;
+    doc.nets['i2c-sda'].connections.push({ componentId: 'pu-sda', pinId: '1' });
+    doc.nets['rail-5v'].connections.push({ componentId: 'pu-sda', pinId: '2' });
+    doc.nets['i2c-scl'].connections.push({ componentId: 'pu-scl', pinId: '1' });
+    doc.nets['rail-5v'].connections.push({ componentId: 'pu-scl', pinId: '2' });
+    doc.wires = {};
+
+    const after = runErc(doc, catalog);
+    expect(after.some((d) => d.code === 'ERC_I2C_MISSING_PULLUP')).toBe(false);
+  });
+
+  it('flags an analog sensor whose output is not connected and an analogRead on an unconnected pin', () => {
+    const doc = structuredClone(getTemplate('plant-waterer')!);
+    // Disconnect the soil sensor output
+    doc.nets['soil-ao'].connections = doc.nets['soil-ao'].connections.filter(
+      (c) => !(c.componentId === 'soil' && c.pinId === 'AO'),
+    );
+    doc.wires = {};
+    // Firmware reads an unconnected ADC pin A3
+    doc.firmware.files[doc.firmware.entry] += '\nvoid _extra() { (void)analogRead(A3); }\n';
+
+    const diags = runErc(doc, catalog);
+    expect(diags.some((d) => d.code === 'ERC_FLOATING_ANALOG_INPUT' && d.severity === 'warning')).toBe(true);
+  });
 });

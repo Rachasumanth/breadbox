@@ -13,9 +13,9 @@ import { compileFirmware, detectQemu } from '@breadbox/sim';
 import { TOOL_MAP } from '@breadbox/tool-registry';
 import { runAgent, loadEnv, loadFireworksConfig, type AgentProposal } from '@breadbox/agent-service';
 import { TEMPLATES } from '@breadbox/projects';
-import { buildGuideMarkdown, buildWiringTable, wiringToCsv, buildBom, bomToCsv, buildAssemblyGuide, buildHarnessSchedule, harnessToCsv, buildBenchQrUri, recommendAwg, type HarnessOptions } from '@breadbox/artifacts';
-import { generateCad, exportMountingPlateToDxf, validateDxf, DXF_LAYER_NAMES, DXF_MAX_ABS_COORD_MM, type DxfEntity } from '@breadbox/cad';
-import { runCoSim } from '@breadbox/physics';
+import { buildGuideMarkdown, buildWiringTable, wiringToCsv, buildBom, bomToCsv, buildAssemblyGuide, buildHarnessSchedule, harnessToCsv, buildBenchQrUri, recommendAwg, buildOtaBundle, OtaBundleError, type HarnessOptions } from '@breadbox/artifacts';
+import { generateCad, runCad, buildCadRequest, exportMountingPlateToDxf, validateDxf, DXF_LAYER_NAMES, DXF_MAX_ABS_COORD_MM, packPartsOnBed, advisePartOrientation, buildEnclosurePlan, validateEnclosureSpec, analyzeDfmHeatmap, parseBinaryStl, type DxfEntity } from '@breadbox/cad';
+import { runCoSim, buildSpiceNetlistFromProject } from '@breadbox/physics';
 import { attachCollab } from './collab.js';
 import { attachRlProxy, checkRlBackend } from './rlProxy.js';
 import { registerAuthRoutes, authUserFromRequest, parseCookies, SESSION_COOKIE, requireSession, requireVerified } from './auth.js';
@@ -807,7 +807,107 @@ app.post('/cad/generate', async (req, reply) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc; kind?: string; options?: Record<string, any> };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
   const kind = body.kind && CAD_KINDS.has(body.kind) ? (body.kind as any) : 'enclosure';
-  return generateCad(body.doc, activeCatalog, kind, body.options ?? {});
+  const options = body.options ?? {};
+  const result = generateCad(body.doc, activeCatalog, kind, options);
+  // Optional exact B-rep STEP export via the Python build123d worker (plate/enclosure only).
+  if (result.ok && options.step === true && (kind === 'plate' || kind === 'enclosure')) {
+    try {
+      const py = runCad(buildCadRequest(body.doc, activeCatalog, kind, options));
+      if (py.ok && py.stepBase64) {
+        result.stepBase64 = py.stepBase64;
+        result.stepUnavailableReason = undefined;
+        result.diagnostics = [
+          ...(result.diagnostics ?? []).filter((d) => d.code !== 'STEP_UNAVAILABLE'),
+          ...(py.diagnostics ?? []),
+        ];
+      } else {
+        result.stepUnavailableReason = py.error ?? 'STEP worker did not return a STEP payload.';
+      }
+    } catch (e) {
+      result.stepUnavailableReason = (e as Error).message;
+    }
+  }
+  return result;
+});
+
+app.post('/cad/pack', async (req, reply) => {
+  if (!apiLimiter.allow(`cad-pack:${req.ip}`, 60)) return reply.code(429).send({ error: 'Too many CAD packing requests — try again shortly.' });
+  const body = (req.body ?? {}) as { parts?: any[]; options?: Record<string, unknown> };
+  if (!Array.isArray(body.parts) || body.parts.length === 0) return reply.code(400).send({ error: 'Missing parts' });
+  return packPartsOnBed(body.parts as any, (body.options ?? {}) as any);
+});
+
+app.post('/cad/orientation', async (req, reply) => {
+  if (!apiLimiter.allow(`cad-orient:${req.ip}`, 60)) return reply.code(429).send({ error: 'Too many orientation requests — try again shortly.' });
+  const body = (req.body ?? {}) as { stlBase64?: string; options?: Record<string, unknown> };
+  if (!body.stlBase64) return reply.code(400).send({ error: 'Missing stlBase64' });
+  try {
+    const mesh = parseBinaryStl(body.stlBase64);
+    return advisePartOrientation(mesh, (body.options ?? {}) as any);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+
+app.post('/cad/enclosure-plan', async (req, reply) => {
+  if (!apiLimiter.allow(`cad-enclosure:${req.ip}`, 60)) return reply.code(429).send({ error: 'Too many enclosure requests — try again shortly.' });
+  const body = (req.body ?? {}) as { spec?: Record<string, unknown> };
+  if (!body.spec) return reply.code(400).send({ error: 'Missing spec' });
+  const validation = validateEnclosureSpec(body.spec as any);
+  const plan = buildEnclosurePlan(body.spec as any);
+  return { validation, plan };
+});
+
+app.post('/cad/dfm-heatmap', async (req, reply) => {
+  if (!apiLimiter.allow(`cad-heatmap:${req.ip}`, 60)) return reply.code(429).send({ error: 'Too many DFM heatmap requests — try again shortly.' });
+  const body = (req.body ?? {}) as { stlBase64?: string; options?: Record<string, unknown> };
+  if (!body.stlBase64) return reply.code(400).send({ error: 'Missing stlBase64' });
+  try {
+    const mesh = parseBinaryStl(body.stlBase64);
+    return analyzeDfmHeatmap(mesh, (body.options ?? {}) as any);
+  } catch (e) {
+    return reply.code(400).send({ error: (e as Error).message });
+  }
+});
+
+app.post('/ota/bundle', async (req, reply) => {
+  if (!apiLimiter.allow(`ota-bundle:${req.ip}`, 60)) return reply.code(429).send({ error: 'Too many OTA bundle requests — try again shortly.' });
+  const body = (req.body ?? {}) as {
+    version?: string;
+    board?: string;
+    artifacts?: Array<{ path?: string; contentBase64?: string; content?: string; contentType?: string }>;
+    framework?: string;
+    rollback?: { version: string; path?: string };
+    minBatteryPct?: number;
+    flashHeadroomBytes?: number;
+    boardFlashBytes?: number;
+    metadata?: Record<string, string | number | boolean>;
+  };
+  if (!body.version || !body.board || !Array.isArray(body.artifacts) || body.artifacts.length === 0) {
+    return reply.code(400).send({ ok: false, error: 'version, board and at least one artifact are required' });
+  }
+  try {
+    const artifacts = body.artifacts.map((a) => {
+      if (!a.path) throw new OtaBundleError('INVALID_PATH', 'Artifact path is required');
+      const data = a.contentBase64 !== undefined ? Buffer.from(a.contentBase64, 'base64') : Buffer.from(a.content ?? '', 'utf8');
+      return { path: a.path, data, contentType: a.contentType };
+    });
+    const bundle = buildOtaBundle({
+      version: body.version,
+      board: body.board,
+      artifacts,
+      framework: body.framework,
+      rollback: body.rollback as any,
+      minBatteryPct: body.minBatteryPct,
+      flashHeadroomBytes: body.flashHeadroomBytes,
+      boardFlashBytes: body.boardFlashBytes,
+      metadata: body.metadata,
+    });
+    return { ok: true, ...bundle };
+  } catch (e) {
+    if (e instanceof OtaBundleError) return reply.code(400).send({ ok: false, code: e.code, error: e.message });
+    return reply.code(400).send({ ok: false, error: (e as Error).message });
+  }
 });
 
 app.post('/api/sim/cloud', async (req, reply) => {
@@ -838,6 +938,15 @@ app.post('/cosim', async (req, reply) => {
   const body = (req.body ?? {}) as { doc?: ProjectDoc; options?: Record<string, unknown> };
   if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
   return runCoSim(body.doc, activeCatalog, body.options ?? {});
+});
+
+app.post('/spice/export', async (req, reply) => {
+  if (!apiLimiter.allow(`spice:${req.ip}`, 60)) return reply.code(429).send({ error: 'Too many SPICE export requests — try again shortly.' });
+  const body = (req.body ?? {}) as { doc?: ProjectDoc; options?: Record<string, unknown> };
+  if (!body.doc) return reply.code(400).send({ error: 'Missing doc' });
+  const res = buildSpiceNetlistFromProject(body.doc, activeCatalog, (body.options ?? {}) as any);
+  const slug = String(body.doc.meta?.name ?? 'breadbox').replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toLowerCase() || 'breadbox';
+  return { ...res, filename: `${slug}_spice.cir` };
 });
 
 app.post('/fix', async (req, reply) => {

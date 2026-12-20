@@ -647,6 +647,98 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
     }
   }
 
+  // ── 4b. I2C pull-up advisory & floating analog inputs ─────────────────────
+  if (board && rules) {
+    const sdaBoardPin = [...netlist.pins.values()].find((p) => p.boardRules && p.pin.id === rules.i2c.sda);
+    const sclBoardPin = [...netlist.pins.values()].find((p) => p.boardRules && p.pin.id === rules.i2c.scl);
+    const sdaNet = sdaBoardPin?.netId ? netlist.nets.find((n) => n.id === sdaBoardPin.netId) : undefined;
+    const sclNet = sclBoardPin?.netId ? netlist.nets.find((n) => n.id === sclBoardPin.netId) : undefined;
+    const i2cUsed =
+      (sdaNet?.pins.some((p) => !p.boardRules) ?? false) || (sclNet?.pins.some((p) => !p.boardRules) ?? false);
+    if (i2cUsed) {
+      const hasPullup = (net?: ResolvedNet): boolean => {
+        if (!net) return false;
+        return net.pins.some((p) => {
+          if (p.part.behavioral?.kind !== 'resistor') return false;
+          const otherPin = p.part.electrical.pins.find((pp) => pp.id !== p.pin.id);
+          if (!otherPin) return false;
+          const otherRp = netlist.pins.get(pinKey({ componentId: p.componentId, pinId: otherPin.id }));
+          if (!otherRp?.netId || otherRp.netId === net.id) return false;
+          const otherNet = netlist.nets.find((n) => n.id === otherRp.netId);
+          if (!otherNet) return false;
+          return otherNet.pins.some(
+            (q) => (q.boardRules && q.pin.role === 'power') || q.part.behavioral?.kind === 'power_source',
+          );
+        });
+      };
+      const missing: string[] = [];
+      if (!hasPullup(sdaNet)) missing.push('SDA');
+      if (!hasPullup(sclNet)) missing.push('SCL');
+      if (missing.length > 0) {
+        const anchors = [...(sdaNet?.pins ?? []), ...(sclNet?.pins ?? [])]
+          .filter((p) => !p.boardRules)
+          .slice(0, 2)
+          .map(pinAnchor);
+        out.push(
+          d(
+            'ERC_I2C_MISSING_PULLUP',
+            'info',
+            'I2C bus has no external pull-up resistors',
+            `Add 4.7 kΩ–10 kΩ pull-ups from ${missing.join(' and ')} to the logic rail (many breakout modules include them onboard).`,
+            anchors,
+            { why: 'I2C uses open-drain lines that need pull-ups to reach a logic high; without them the bus can stay low or float.' },
+          ),
+        );
+      }
+    }
+  }
+
+  // 4c. Floating analog inputs: analogRead() on an unconnected ADC pin, or an analog sensor with no output wire
+  if (board) {
+    const fw = opts.firmware ?? doc.firmware;
+    const fwSource = Object.values(fw.files).join('\n');
+    const adcPins = new Set<string>();
+    for (const m of fwSource.matchAll(/\banalogRead\s*\(\s*([A-Za-z_]*\d+)\s*\)/g)) {
+      const raw = m[1];
+      const num = /^(?:A|a)?(\d+)$/.exec(raw);
+      if (num) adcPins.add(`A${num[1]}`);
+    }
+    for (const pinId of adcPins) {
+      const rp = [...netlist.pins.values()].find((p) => p.boardRules && p.pin.id === pinId);
+      if (rp && !rp.netId) {
+        out.push(
+          d(
+            'ERC_FLOATING_ANALOG_INPUT',
+            'warning',
+            `Analog pin ${pinId} is read but not connected`,
+            `Firmware calls analogRead(${pinId}) but ${pinId} has no wire, so the reading will float randomly.`,
+            [pinAnchor(rp)],
+            { why: 'Unconnected ADC inputs pick up noise and return random values. Wire the sensor or tie the pin to GND through a resistor.' },
+          ),
+        );
+      }
+    }
+    for (const [componentId, comp] of Object.entries(doc.components)) {
+      const part = catalog.get(comp.partId);
+      if (!part || part.behavioral?.kind !== 'analog_sensor') continue;
+      const outPin = part.electrical.pins.find((p) => p.role === 'analog_out' || p.id === 'AO' || p.id === 'OUT');
+      if (!outPin) continue;
+      const rp = netlist.pins.get(pinKey({ componentId, pinId: outPin.id }));
+      if (rp && !rp.netId) {
+        out.push(
+          d(
+            'ERC_FLOATING_ANALOG_INPUT',
+            'warning',
+            `${part.name} output is not connected`,
+            `${part.name}.${outPin.id} is floating — wire it to an ADC pin or remove the component.`,
+            [pinAnchor(rp)],
+            { why: 'An analog sensor whose output pin is unconnected cannot be read and may pick up noise.' },
+          ),
+        );
+      }
+    }
+  }
+
   // ── 5. Driver presence & power source presence ────────────────────────────
   const kinds = Object.values(doc.components)
     .map((c) => catalog.get(c.partId)?.behavioral?.kind)

@@ -1,18 +1,11 @@
 import type { DigitalTwinManifest } from '@breadbox/digital-twin';
 import type { Part, ProjectDoc } from '../../types';
-import type { SimFrame } from '../../sim/protocol';
+import type { SimEnvKey, SimFrame } from '../../sim/protocol';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
 
+export type { SimEnvKey };
 export type SimFault = 'open' | 'short_gnd' | 'stuck' | 'rail_sag' | 'stall';
 export type SimFaultSpec = { type: SimFault; value?: number };
-export type SimEnvKey =
-  | 'light'
-  | 'temperatureC'
-  | 'humidity'
-  | 'rain'
-  | 'waterLevel'
-  | 'pressureHpa'
-  | 'distanceM';
 
 export type SimSubMode = 'sandbox' | 'scenarios' | 'rl';
 
@@ -268,7 +261,21 @@ export function applyEnvKeyCompat(engine: SimEngineExt, key: SimEnvKey, value: n
         },
       });
       break;
-    default:
+    case 'humidity':
+    case 'pressureHpa':
+    case 'distanceM':
+    case 'gas':
+    case 'smoke':
+    case 'motion':
+    case 'flame':
+    case 'sound':
+    case 'tilt':
+    case 'vibration':
+    case 'currentA':
+    case 'voltageV':
+    case 'co2Ppm':
+    case 'pm25':
+      engine.setEnvironment({ [key]: value } as any);
       break;
   }
 }
@@ -392,6 +399,17 @@ export const ENV_KEYS: Array<{ id: SimEnvKey; label: string; unit: string; min: 
   { id: 'waterLevel', label: 'Water', unit: 'm', min: 0, max: 1, step: 0.01 },
   { id: 'pressureHpa', label: 'Pressure', unit: 'hPa', min: 850, max: 1100, step: 1 },
   { id: 'distanceM', label: 'Distance', unit: 'm', min: 0.02, max: 4, step: 0.02 },
+  { id: 'gas', label: 'Gas', unit: '%', min: 0, max: 1, step: 0.01 },
+  { id: 'smoke', label: 'Smoke', unit: '%', min: 0, max: 1, step: 0.01 },
+  { id: 'motion', label: 'Motion', unit: '%', min: 0, max: 1, step: 0.01 },
+  { id: 'flame', label: 'Flame', unit: '%', min: 0, max: 1, step: 0.01 },
+  { id: 'sound', label: 'Sound', unit: '%', min: 0, max: 1, step: 0.01 },
+  { id: 'tilt', label: 'Tilt', unit: '%', min: 0, max: 1, step: 0.01 },
+  { id: 'vibration', label: 'Vibration', unit: '%', min: 0, max: 1, step: 0.01 },
+  { id: 'currentA', label: 'Current', unit: 'A', min: 0, max: 30, step: 0.1 },
+  { id: 'voltageV', label: 'Voltage', unit: 'V', min: 0, max: 24, step: 0.1 },
+  { id: 'co2Ppm', label: 'CO2', unit: 'ppm', min: 400, max: 5000, step: 10 },
+  { id: 'pm25', label: 'PM2.5', unit: 'µg/m³', min: 0, max: 500, step: 1 },
 ];
 
 export const FAULT_OPTIONS: Array<{ id: SimFault; label: string; hint: string }> = [

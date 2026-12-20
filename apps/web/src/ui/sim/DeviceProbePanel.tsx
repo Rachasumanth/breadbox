@@ -487,11 +487,22 @@ export function DeviceProbePanel({
   const sunTimeH = arena?.environment?.solar?.timeOfDayH ?? sun?.timeOfDayH ?? 12;
   const cloudCoverPct = Math.round((1 - (arena?.environment?.solar?.cloudTransmission ?? 1)) * 100);
   const tempVal = eng.state.envValues?.temperatureC ?? arena?.environment?.temperatureC ?? 24;
-  const humidityVal = eng.state.envValues?.humidity ?? 55;
+  const humidityVal = eng.state.envValues?.humidity ?? arena?.environment?.humidity ?? 55;
   const rainVal = eng.state.envValues?.rain ?? arena?.environment?.water?.rain ?? 0;
   const windVal = arena?.environment?.wind?.speedMps ?? 0;
   const waterOn = !!arena?.environment?.water?.enabled;
   const waterLevel = eng.state.envValues?.waterLevel ?? arena?.environment?.water?.levelM ?? 0.14;
+  const gasVal = eng.state.envValues?.gas ?? arena?.environment?.gas ?? 0;
+  const smokeVal = eng.state.envValues?.smoke ?? arena?.environment?.smoke ?? 0;
+  const motionVal = eng.state.envValues?.motion ?? arena?.environment?.motion ?? 0;
+  const flameVal = eng.state.envValues?.flame ?? arena?.environment?.flame ?? 0;
+  const soundVal = eng.state.envValues?.sound ?? arena?.environment?.sound ?? 0;
+  const tiltVal = eng.state.envValues?.tilt ?? arena?.environment?.tilt ?? 0;
+  const vibrationVal = eng.state.envValues?.vibration ?? arena?.environment?.vibration ?? 0;
+  const currentVal = eng.state.envValues?.currentA ?? arena?.environment?.currentA ?? 0;
+  const voltageVal = eng.state.envValues?.voltageV ?? arena?.environment?.voltageV ?? 5;
+  const co2Val = eng.state.envValues?.co2Ppm ?? arena?.environment?.co2Ppm ?? 420;
+  const pm25Val = eng.state.envValues?.pm25 ?? arena?.environment?.pm25 ?? 10;
 
   const activePresets = caps.hasSoilOrWaterSensor
     ? ENV_PRESETS
@@ -690,6 +701,163 @@ export function DeviceProbePanel({
         <button type="button" className="sim-link-btn" onClick={() => setMoreEnv((v) => !v)}>
           {moreEnv ? 'Fewer controls' : 'More (wind, rain, water, humidity)…'}
         </button>
+
+        {/* Compact environment controls for the remaining sensor families */}
+        <div className="sim-sensor-sub" data-testid="sim-fx-more-sensors">
+          <div className="arena-panel-head" style={{ marginTop: 4 }}>
+            <b style={{ fontSize: 11 }}>More sensors</b>
+            <span className="mono">air · motion · power</span>
+          </div>
+          <div className="arena-env-list">
+            <label className="arena-env-row" title="Gas concentration (MQ/MICS sensors)">
+              <span className="arena-env-name">Gas</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(gasVal * 100)}
+                data-testid="sim-fx-gas"
+                aria-label="Gas concentration"
+                onChange={(e) => applyEnvKeyCompat(eng, 'gas', Number(e.target.value) / 100)}
+              />
+              <b className="mono">{Math.round(gasVal * 100)}%</b>
+            </label>
+            <label className="arena-env-row" title="Smoke concentration (MQ/smoke sensors)">
+              <span className="arena-env-name">Smoke</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(smokeVal * 100)}
+                data-testid="sim-fx-smoke"
+                aria-label="Smoke concentration"
+                onChange={(e) => applyEnvKeyCompat(eng, 'smoke', Number(e.target.value) / 100)}
+              />
+              <b className="mono">{Math.round(smokeVal * 100)}%</b>
+            </label>
+            <label className="arena-env-row" title="Motion / presence stimulus (PIR, mmWave, ultrasonic presence)">
+              <span className="arena-env-name">Motion</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(motionVal * 100)}
+                data-testid="sim-fx-motion"
+                aria-label="Motion stimulus"
+                onChange={(e) => applyEnvKeyCompat(eng, 'motion', Number(e.target.value) / 100)}
+              />
+              <b className="mono">{Math.round(motionVal * 100)}%</b>
+            </label>
+            <label className="arena-env-row" title="Flame intensity (IR flame sensors)">
+              <span className="arena-env-name">Flame</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(flameVal * 100)}
+                data-testid="sim-fx-flame"
+                aria-label="Flame intensity"
+                onChange={(e) => applyEnvKeyCompat(eng, 'flame', Number(e.target.value) / 100)}
+              />
+              <b className="mono">{Math.round(flameVal * 100)}%</b>
+            </label>
+            <label className="arena-env-row" title="Ambient sound level (microphone / sound sensors)">
+              <span className="arena-env-name">Sound</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(soundVal * 100)}
+                data-testid="sim-fx-sound"
+                aria-label="Ambient sound level"
+                onChange={(e) => applyEnvKeyCompat(eng, 'sound', Number(e.target.value) / 100)}
+              />
+              <b className="mono">{Math.round(soundVal * 100)}%</b>
+            </label>
+            <label className="arena-env-row" title="Tilt stimulus (tilt switch / accelerometer tilt)">
+              <span className="arena-env-name">Tilt</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(tiltVal * 100)}
+                data-testid="sim-fx-tilt"
+                aria-label="Tilt stimulus"
+                onChange={(e) => applyEnvKeyCompat(eng, 'tilt', Number(e.target.value) / 100)}
+              />
+              <b className="mono">{Math.round(tiltVal * 100)}%</b>
+            </label>
+            <label className="arena-env-row" title="Vibration stimulus (SW-420 / HB100)">
+              <span className="arena-env-name">Vibration</span>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                value={Math.round(vibrationVal * 100)}
+                data-testid="sim-fx-vibration"
+                aria-label="Vibration stimulus"
+                onChange={(e) => applyEnvKeyCompat(eng, 'vibration', Number(e.target.value) / 100)}
+              />
+              <b className="mono">{Math.round(vibrationVal * 100)}%</b>
+            </label>
+            <label className="arena-env-row" title="Load current (ACS712 / INA219 / SCT-013)">
+              <span className="arena-env-name">Current</span>
+              <input
+                type="range"
+                min={0}
+                max={30}
+                step={0.1}
+                value={currentVal}
+                data-testid="sim-fx-current"
+                aria-label="Load current amperes"
+                onChange={(e) => applyEnvKeyCompat(eng, 'currentA', Number(e.target.value))}
+              />
+              <b className="mono">{currentVal.toFixed(1)}A</b>
+            </label>
+            <label className="arena-env-row" title="Line voltage (ZMPT101B / voltage sensors)">
+              <span className="arena-env-name">Voltage</span>
+              <input
+                type="range"
+                min={0}
+                max={24}
+                step={0.1}
+                value={voltageVal}
+                data-testid="sim-fx-voltage"
+                aria-label="Line voltage"
+                onChange={(e) => applyEnvKeyCompat(eng, 'voltageV', Number(e.target.value))}
+              />
+              <b className="mono">{voltageVal.toFixed(1)}V</b>
+            </label>
+            <label className="arena-env-row" title="CO2 concentration (SCD30 / MH-Z19 / SGP / CCS811)">
+              <span className="arena-env-name">CO2</span>
+              <input
+                type="range"
+                min={400}
+                max={5000}
+                step={10}
+                value={Math.round(co2Val)}
+                data-testid="sim-fx-co2"
+                aria-label="CO2 concentration ppm"
+                onChange={(e) => applyEnvKeyCompat(eng, 'co2Ppm', Number(e.target.value))}
+              />
+              <b className="mono">{Math.round(co2Val)}ppm</b>
+            </label>
+            <label className="arena-env-row" title="PM2.5 particulate matter (PMS5003 / SDS011 / SPS30)">
+              <span className="arena-env-name">PM2.5</span>
+              <input
+                type="range"
+                min={0}
+                max={500}
+                step={1}
+                value={Math.round(pm25Val)}
+                data-testid="sim-fx-pm25"
+                aria-label="PM2.5 concentration"
+                onChange={(e) => applyEnvKeyCompat(eng, 'pm25', Number(e.target.value))}
+              />
+              <b className="mono">{Math.round(pm25Val)}µg/m³</b>
+            </label>
+          </div>
+        </div>
 
         {/* Per-sensor synced sliders */}
         {envSensors.length > 0 && (

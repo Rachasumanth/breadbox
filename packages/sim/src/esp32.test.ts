@@ -22,7 +22,7 @@ describe('ESP32 support (M2)', () => {
 
   it('ESP32 weather station template passes ERC + power with zero diagnostics', () => {
     const r = verifyProject(doc, catalog);
-    expect(r.diagnostics.map((d) => `${d.code}: ${d.message}`)).toEqual([]);
+    expect(r.diagnostics.filter((d) => d.severity !== 'info').map((d) => `${d.code}: ${d.message}`)).toEqual([]);
     const burst = r.power!.results.find((x) => x.scenario === 'wifi_burst')!;
     expect(burst.rail5V!.railId).toBe('3V3');
     expect(burst.rail5V!.currentMa).toBe(422); // 400 mA Wi-Fi burst + DHT22 + OLED

@@ -92,6 +92,34 @@ export const arenaEnvironmentSchema = z.object({
   solar: arenaSolarConfigSchema.optional(),
   /** Ambient temperature in Celsius. Feeds temperature sensors. */
   temperatureC: z.number().min(-40).max(85).optional(),
+  /** Relative humidity in percent (0..100). Feeds humidity-aware sensors. */
+  humidity: z.number().min(0).max(100).optional(),
+  /** Barometric pressure in hPa (300..1100). Feeds pressure sensors. */
+  pressureHpa: z.number().min(300).max(1100).optional(),
+  /** Global distance stimulus in metres (0..10) for range/ultrasonic sensors. */
+  distanceM: z.number().min(0).max(10).optional(),
+  /** Generic gas concentration 0 (clean air) .. 1 (high). Feeds MQ/MICS gas sensors. */
+  gas: z.number().min(0).max(1).optional(),
+  /** Smoke concentration 0..1. Feeds smoke/MQ sensors. */
+  smoke: z.number().min(0).max(1).optional(),
+  /** Motion/presence stimulus 0..1. Feeds PIR, mmWave and presence sensors. */
+  motion: z.number().min(0).max(1).optional(),
+  /** Flame intensity 0..1. Feeds flame/IR flame sensors. */
+  flame: z.number().min(0).max(1).optional(),
+  /** Ambient sound level 0..1. Feeds microphone/sound-level sensors. */
+  sound: z.number().min(0).max(1).optional(),
+  /** Tilt stimulus 0..1. Feeds tilt switches and accelerometer-based tilt sensors. */
+  tilt: z.number().min(0).max(1).optional(),
+  /** Vibration stimulus 0..1. Feeds vibration switches and vibration sensors. */
+  vibration: z.number().min(0).max(1).optional(),
+  /** Ambient/load current in amperes (0..30 A). Feeds ACS712/INA/SCT current sensors. */
+  currentA: z.number().min(0).max(30).optional(),
+  /** Ambient/line voltage in volts (0..24 V). Feeds ZMPT101B/voltage sensors. */
+  voltageV: z.number().min(0).max(24).optional(),
+  /** CO2 concentration in ppm (400..5000). Feeds SCD30/MH-Z19/SGP/CCS811 sensors. */
+  co2Ppm: z.number().min(400).max(5000).optional(),
+  /** Fine particulate matter PM2.5 in µg/m³ (0..500). Feeds PMS/SDS/SPS sensors. */
+  pm25: z.number().min(0).max(500).optional(),
   /** Wind vector & gustiness applied to the robot body in physics and shown as airflow streaks. */
   wind: z
     .object({
