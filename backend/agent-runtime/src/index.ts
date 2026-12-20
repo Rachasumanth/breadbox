@@ -859,6 +859,9 @@ export function registerAgentRuntime(
       }
       run.events.push(event);
       if (run.events.length > 400) run.events.shift();
+      // The runtime seeds the replay log with the opening session frame so a
+      // client always has it; skip the SDK's duplicate copy on the wire.
+      if (event.type === 'session' && event.sessionId === sessionId) return;
       appendStreamEvent(event);
     };
 
