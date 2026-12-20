@@ -37,3 +37,4 @@ export function verifyProject(doc: ProjectDoc, catalog: PartLookup, opts: Verify
 }
 
 export { applyPatch };
+export * from './fmea.js';

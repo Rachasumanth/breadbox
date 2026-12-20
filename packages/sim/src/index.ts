@@ -16,3 +16,4 @@ export * from './qemu.js';
 export * from './rp2040-runtime.js';
 export * from './net/index.js';
 export * from './pythonRuntime.js';
+export * from './calibration.js';
