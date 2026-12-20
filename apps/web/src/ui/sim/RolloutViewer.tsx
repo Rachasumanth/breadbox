@@ -16,6 +16,7 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
   const mountRef = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(true);
   const [frameIdx, setFrameIdx] = useState(0);
+  const [webglError, setWebglError] = useState<string | null>(null);
   const frameRef = useRef(0);
   const playRef = useRef(true);
   const robotRef = useRef<THREE.Group | null>(null);
@@ -23,10 +24,28 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
   framesRef.current = rollout.frames;
   playRef.current = playing;
 
+  // Clamp frame index if the incoming rollout has fewer frames.
+  useEffect(() => {
+    const maxIdx = Math.max(0, rollout.frames.length - 1);
+    if (frameRef.current > maxIdx) {
+      frameRef.current = maxIdx;
+      setFrameIdx(maxIdx);
+    }
+  }, [rollout.job_id, rollout.frames.length]);
+
   // Build the mini scene once per rollout/arena change
   useEffect(() => {
     const mount = mountRef.current;
     if (!mount) return;
+    setWebglError(null);
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+    } catch {
+      setWebglError('3D rollout preview unavailable (WebGL failed to initialize).');
+      return;
+    }
+
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xf4f4f1);
     const w = Math.max(1, mount.clientWidth);
@@ -34,7 +53,6 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
     const camera = new THREE.PerspectiveCamera(42, w / h, 0.05, 40);
     camera.position.set(1.0, 1.55, 1.15);
     camera.lookAt(0.55, 0, 0.0);
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h);
     mount.appendChild(renderer.domElement);
@@ -42,6 +60,19 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
     const sun = new THREE.DirectionalLight(0xffffff, 1.8);
     sun.position.set(2, 4, 2);
     scene.add(sun);
+
+    let contextLost = false;
+    const onContextLost = (ev: Event) => {
+      ev.preventDefault();
+      contextLost = true;
+      setWebglError('3D rollout preview paused (WebGL context lost).');
+    };
+    const onContextRestored = () => {
+      contextLost = false;
+      setWebglError(null);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
 
     // ground
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(7, 7), new THREE.MeshStandardMaterial({ color: 0xecece7, roughness: 0.95 }));
@@ -53,7 +84,7 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
     grid.position.y = 0.002;
     scene.add(grid);
 
-    const ar = arena ?? { obstacles: [], patches: [] } as any;
+    const ar = arena ?? ({ obstacles: [], patches: [] } as any);
     for (const p of ar.patches ?? []) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(p.size[0], 0.002, p.size[1]), new THREE.MeshStandardMaterial({ color: new THREE.Color(p.color ?? '#ccc'), roughness: 0.95 }));
       m.position.set(p.position[0], 0.002, -p.position[1]);
@@ -95,7 +126,9 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
 
     // path line (all frames)
     const frames = rollout.frames ?? [];
-    const pts = frames.map((f) => new THREE.Vector3(f.q[0], 0.012, -f.q[1]));
+    const pts = frames
+      .filter((f) => Array.isArray(f?.q) && f.q.length >= 2 && Number.isFinite(f.q[0]) && Number.isFinite(f.q[1]))
+      .map((f) => new THREE.Vector3(f.q[0], 0.012, -f.q[1]));
     if (pts.length > 1) {
       const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: 0xff8a1a, transparent: true, opacity: 0.85 }));
       scene.add(line);
@@ -103,9 +136,11 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
 
     const applyFrame = (i: number) => {
       const f = frames[Math.min(frames.length - 1, Math.max(0, i))];
-      if (!f) return;
-      robot.position.set(f.q[0], 0, -f.q[1]);
-      robot.rotation.y = yawFromQuat(f.q[3], f.q[4], f.q[5], f.q[6]);
+      if (!f || !Array.isArray(f.q) || f.q.length < 7) return;
+      const [x, y, , qw, qx, qy, qz] = f.q;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      robot.position.set(x, 0, -y);
+      robot.rotation.y = yawFromQuat(qw, qx, qy, qz);
     };
     applyFrame(frameRef.current);
 
@@ -118,10 +153,12 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
     });
     ro.observe(mount);
 
+    let active = true;
     let raf = 0;
     let last = performance.now();
     let acc = 0;
     const loop = () => {
+      if (!active) return;
       raf = requestAnimationFrame(loop);
       const now = performance.now();
       const dt = Math.min(0.1, (now - last) / 1000);
@@ -130,27 +167,39 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
       if (playRef.current && frames2.length > 1) {
         acc += dt;
         const stepDur = 0.09;
+        let nextIdx = frameRef.current;
         while (acc >= stepDur) {
           acc -= stepDur;
-          frameRef.current = (frameRef.current + 1) % frames2.length;
-          setFrameIdx(frameRef.current);
+          nextIdx = (nextIdx + 1) % frames2.length;
         }
-        applyFrame(frameRef.current);
+        if (nextIdx !== frameRef.current) {
+          frameRef.current = nextIdx;
+          setFrameIdx(nextIdx);
+          applyFrame(nextIdx);
+        }
       }
-      renderer.render(scene, camera);
+      if (!contextLost) renderer.render(scene, camera);
     };
     loop();
 
     return () => {
+      active = false;
       cancelAnimationFrame(raf);
       ro.disconnect();
-      renderer.dispose();
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
       scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        const mat = (mesh as any).material as THREE.Material | undefined;
-        mat?.dispose?.();
+        mesh.geometry?.dispose?.();
+        const mat = (mesh as { material?: THREE.Material | THREE.Material[] }).material;
+        if (Array.isArray(mat)) {
+          for (const m of mat) m?.dispose?.();
+        } else {
+          mat?.dispose?.();
+        }
       });
+      scene.clear();
+      renderer.dispose();
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
       robotRef.current = null;
     };
@@ -160,9 +209,11 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
   useEffect(() => {
     if (playing || !robotRef.current) return;
     const f = rollout.frames[frameIdx];
-    if (!f) return;
-    robotRef.current.position.set(f.q[0], 0, -f.q[1]);
-    robotRef.current.rotation.y = yawFromQuat(f.q[3], f.q[4], f.q[5], f.q[6]);
+    if (!f || !Array.isArray(f.q) || f.q.length < 7) return;
+    const [x, y, , qw, qx, qy, qz] = f.q;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    robotRef.current.position.set(x, 0, -y);
+    robotRef.current.rotation.y = yawFromQuat(qw, qx, qy, qz);
   }, [frameIdx, playing, rollout]);
 
   const meta = rollout.meta;
@@ -174,6 +225,9 @@ export function RolloutViewer({ rollout, arena }: { rollout: RlRollout; arena: A
           reward {meta?.reward ?? '—'} · goal {meta?.goal_dist ?? '—'} m · {meta?.success ? 'SUCCESS' : 'not reached'}
         </span>
       </div>
+      {webglError ? (
+        <div className="rl-note is-warn" role="status">{webglError}</div>
+      ) : null}
       <div className="rollout-canvas" ref={mountRef} />
       <div className="rollout-controls">
         <button type="button" className="mini-btn" onClick={() => setPlaying((p) => !p)} title={playing ? 'Pause rollout' : 'Play rollout'}>

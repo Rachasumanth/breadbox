@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Part, ProjectDoc } from '../../types';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
 import type { CameraMode } from '../../sim/render/SimRenderer';
@@ -50,6 +50,24 @@ export function SimSubBar({
 }) {
   const state = useSimState(engine);
   const [infoOpen, setInfoOpen] = useState(false);
+  const popWrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!infoOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setInfoOpen(false);
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (popWrapRef.current && !popWrapRef.current.contains(e.target as Node)) {
+        setInfoOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onPointerDown);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onPointerDown);
+    };
+  }, [infoOpen]);
   const clientBadge = state.clientBackend === 'webgpu' ? 'WebGPU' : state.clientBackend === 'webgl2' ? 'WebGL2' : 'Loading…';
   const sabUnavailable = typeof SharedArrayBuffer === 'undefined';
 
@@ -89,11 +107,12 @@ export function SimSubBar({
         )}
       </div>
 
-      <div className="sim-status-pop-wrap">
+      <div className="sim-status-pop-wrap" ref={popWrapRef}>
         <button
           type="button"
           className={`sim-badge sim-status-btn ${cloudSim?.status === 'err' ? 'is-warn' : state.clientBackend === 'webgpu' ? 'is-gpu' : ''}`}
           onClick={() => setInfoOpen((v) => !v)}
+          aria-expanded={infoOpen}
           data-testid="sim-engine-popover-btn"
           title="Physics engine & cloud sim options"
         >
@@ -279,7 +298,17 @@ export function ArenaPanel({
   const state = useSimState(engine);
   const ui = useArenaUi();
   const arena = state.arena;
-  if (!arena) return null;
+  if (!arena) {
+    const empty = (
+      <div className="arena-empty" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <span>Arena environment is not initialized yet.</span>
+        <button type="button" className="mini-btn" onClick={() => engine.setArena(defaultArena(), { keepState: true })}>
+          Load default arena
+        </button>
+      </div>
+    );
+    return embedded ? <div className="arena-embedded">{empty}</div> : <aside className="arena-panel" aria-label="Arena environment builder">{empty}</aside>;
+  }
   const selectedObstacle = ui.selectedId ? arena.obstacles.find((o) => o.id === ui.selectedId) : undefined;
   const selectedPatch = ui.selectedId ? arena.patches.find((p) => p.id === ui.selectedId) : undefined;
   const toolDef = ARENA_TOOLS.find((t) => t.id === ui.tool);
@@ -461,7 +490,7 @@ export function ArenaPanel({
               <b className="mono">{(arena.spawn.z ?? 0).toFixed(2)}m</b>
             </label>
             <label className="arena-env-row">
-              <span className="arena-env-name">X / Y</span>
+              <span className="arena-env-name">Spawn X</span>
               <input
                 type="range"
                 min={-200}
@@ -471,6 +500,18 @@ export function ArenaPanel({
                 onChange={(e) => engine.setSpawnPose({ ...arena.spawn, x: Number(e.target.value) / 100 }, true)}
               />
               <b className="mono">{arena.spawn.x.toFixed(1)}m</b>
+            </label>
+            <label className="arena-env-row">
+              <span className="arena-env-name">Spawn Y</span>
+              <input
+                type="range"
+                min={-200}
+                max={200}
+                value={Math.round(arena.spawn.y * 100)}
+                aria-label="Robot spawn Y"
+                onChange={(e) => engine.setSpawnPose({ ...arena.spawn, y: Number(e.target.value) / 100 }, true)}
+              />
+              <b className="mono">{arena.spawn.y.toFixed(1)}m</b>
             </label>
             <label className="arena-env-row">
               <span className="arena-env-name">Yaw</span>
@@ -576,9 +617,20 @@ export function SimulateLayer({
   const [leftTab, setLeftTab] = useState<'devices' | 'arena'>('devices');
   const [arenaAccordionOpen, setArenaAccordionOpen] = useState(false);
   const [cloudSim, setCloudSim] = useState<{ status: 'idle' | 'busy' | 'ok' | 'err'; label: string }>({ status: 'idle', label: 'Cloud Sim offload' });
+  const docIdRef = useRef<string | undefined>(doc?.id);
+
+  useEffect(() => {
+    if (docIdRef.current !== doc?.id) {
+      docIdRef.current = doc?.id;
+      setCloudSim({ status: 'idle', label: 'Cloud Sim offload' });
+    }
+  }, [doc?.id]);
 
   const componentCount = Object.keys(doc?.components ?? {}).length;
-  const isBlank = componentCount === 0 || (!state.manifest && state.status !== 'loading');
+  const isBlank = componentCount === 0;
+  const isInitializing = componentCount > 0 && !state.manifest && state.status === 'loading';
+  const hasBootError = componentCount > 0 && !state.manifest && state.status === 'error';
+  const isAwaitingManifest = componentCount > 0 && !state.manifest && !isInitializing && !hasBootError;
   const caps = useMemo(() => getSimCapabilities(state.manifest, doc, catalog), [state.manifest, doc, catalog]);
   const selId = onSelectComponent ? selectedComponentId : localSelectedId;
   const setSelId = (id: string | null) => {
@@ -590,16 +642,37 @@ export function SimulateLayer({
   const effectiveSubMode: SimSubMode = subMode === 'rl' && !caps.hasRl ? 'sandbox' : subMode;
 
   const runCloudSim = async () => {
-    if (!doc) return;
+    if (!doc || cloudSim.status === 'busy') return;
+    const reqDocId = doc.id;
     setCloudSim({ status: 'busy', label: 'Cloud Sim…' });
     try {
-      const res = await fetch('/api/sim/cloud', { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc }) });
-      const j = await res.json();
-      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
-      const label = j.ok ? `Cloud Sim: OK (${j.durationMs} ms)` : `Cloud Sim: ${j.errors} fault(s)`;
+      const res = await fetch('/api/sim/cloud', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ doc }),
+      });
+      const text = await res.text();
+      let j: any = null;
+      try {
+        j = text ? JSON.parse(text) : null;
+      } catch {
+        /* non-JSON response handled below */
+      }
+      if (!res.ok) throw new Error(j?.error ?? `HTTP ${res.status}`);
+      if (!j || typeof j.ok !== 'boolean') throw new Error('Invalid response from Cloud Sim service.');
+      if (docIdRef.current !== reqDocId) return;
+      const durationMs = typeof j.durationMs === 'number' ? j.durationMs : 0;
+      const errCount = typeof j.errors === 'number' ? j.errors : 0;
+      const label = j.ok ? `Cloud Sim: OK (${durationMs} ms)` : `Cloud Sim: ${errCount} fault(s)`;
       setCloudSim({ status: j.ok ? 'ok' : 'err', label });
-      onToast(j.ok ? `Cloud Sim offload passed in ${j.durationMs} ms — server power/ERC rollout clean.` : `Cloud Sim found ${j.errors} fault(s): ${j.diagnostics?.[0]?.title ?? 'check diagnostics'}`);
+      onToast(
+        j.ok
+          ? `Cloud Sim offload passed in ${durationMs} ms — server power/ERC rollout clean.`
+          : `Cloud Sim found ${errCount} fault(s): ${j.diagnostics?.[0]?.title ?? 'check diagnostics'}`,
+      );
     } catch (e) {
+      if (docIdRef.current !== reqDocId) return;
       setCloudSim({ status: 'err', label: 'Cloud Sim unavailable' });
       onToast(`Cloud Sim failed: ${(e as Error).message}`);
     }
@@ -639,6 +712,60 @@ export function SimulateLayer({
     );
   }
 
+  if (hasBootError) {
+    return (
+      <div className="sim-layer sim-blank-layer">
+        <div className="sim-blank-card" role="alert" data-testid="sim-error-card">
+          <div className="sim-blank-icon">
+            <Icon name="warning" size={26} />
+          </div>
+          <h2>Simulation Failed to Start</h2>
+          <p>{state.error || 'The physics engine could not initialize this project. Check wiring and part definitions, then retry.'}</p>
+          <div className="sim-blank-actions">
+            <button type="button" className="btn btn-primary" onClick={() => engine.reset()}>
+              Retry Simulation
+            </button>
+            {onOpenDesign && (
+              <button type="button" className="btn" onClick={onOpenDesign}>
+                Back to Design
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isInitializing || isAwaitingManifest) {
+    return (
+      <div className="sim-layer sim-blank-layer">
+        <div className="sim-blank-card" role="status" data-testid="sim-loading-card">
+          <div className="sim-blank-icon">
+            <Icon name="simulate" size={26} />
+          </div>
+          <h2>{isInitializing ? 'Starting Simulation Engine…' : 'Preparing Virtual Bench…'}</h2>
+          <p>
+            {isInitializing
+              ? 'Loading the physics worker and compiling your digital twin model.'
+              : 'Waiting for the project digital twin manifest before starting physics.'}
+          </p>
+          {isAwaitingManifest && (
+            <div className="sim-blank-actions">
+              <button type="button" className="btn btn-primary" onClick={() => engine.reset()}>
+                Initialize Simulation
+              </button>
+              {onOpenDesign && (
+                <button type="button" className="btn" onClick={onOpenDesign}>
+                  Open Design
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="sim-layer">
       <SimSubBar
@@ -650,7 +777,14 @@ export function SimulateLayer({
         cloudSim={cloudSim}
         onCloudSim={() => void runCloudSim()}
       />
-      {state.status === 'error' && <div className="sim-error-banner">Simulation error: {state.error}</div>}
+      {state.status === 'error' && (
+        <div className="sim-error-banner" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+          <span>Simulation error: {state.error || 'Unknown error'}</span>
+          <button type="button" className="mini-btn" onClick={() => engine.reset()}>
+            Retry
+          </button>
+        </div>
+      )}
 
       {effectiveSubMode === 'rl' ? (
         <div className="rl-studio-wrap">

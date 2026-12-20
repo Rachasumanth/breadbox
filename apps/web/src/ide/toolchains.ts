@@ -74,7 +74,7 @@ export const BOARD_PROFILES: BoardProfile[] = [
     sramBytes: 2048,
     fqbn: 'arduino:avr:nano',
     toolchains: [ARDUINO_AVR],
-  } as unknown as BoardProfile,
+  },
   {
     id: 'arduino-mega-2560',
     family: 'avr',
@@ -171,16 +171,18 @@ export const EXTRA_BOARD_FAMILIES: Array<{ family: string; targets: string; lang
 export function profileFor(boardId: string): BoardProfile {
   const found = BOARD_PROFILES.find((b) => b.id === boardId);
   if (found) return found;
-  const flash = boardId.includes('esp32') ? 1310720 : boardId.includes('pico') ? 2097152 : boardId.includes('mega') ? 253952 : 32256;
-  const sram = boardId.includes('esp32') ? 327680 : boardId.includes('pico') ? 264192 : boardId.includes('mega') ? 8192 : 2048;
+  const isEsp = boardId.includes('esp');
+  const isRp = boardId.includes('pico') || boardId.includes('rp2040');
+  const flash = boardId.includes('esp32') ? 1310720 : isRp ? 2097152 : boardId.includes('mega') ? 253952 : 32256;
+  const sram = boardId.includes('esp32') ? 327680 : isRp ? 264192 : boardId.includes('mega') ? 8192 : 2048;
   return {
     id: boardId,
-    family: boardId.includes('esp') ? 'espressif' : boardId.includes('pico') ? 'rp2040' : 'avr',
+    family: isEsp ? 'espressif' : isRp ? 'rp2040' : 'avr',
     label: boardId,
     mcu: boardId,
     flashBytes: flash,
     sramBytes: sram,
-    toolchains: boardId.includes('esp') || boardId.includes('pico') ? [MICROPYTHON, CIRCUITPYTHON] : [ARDUINO_AVR],
+    toolchains: isEsp || isRp ? [MICROPYTHON, CIRCUITPYTHON] : [ARDUINO_AVR],
   };
 }
 

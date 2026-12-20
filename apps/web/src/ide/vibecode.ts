@@ -1,7 +1,7 @@
 import type { Part, ProjectDoc } from '../types';
-import { activeBoardInstance, mainFilePath, pinsHeaderPath } from './vfs';
+import { activeBoardInstance, languageOfPath, sanitizeVfsSegment } from './vfs';
+import { listBoardInstances } from './toolchains';
 import { generatePinsHeader } from './pinsHeader';
-import { languageOfPath } from './vfs';
 
 export interface VibecodeFileDiff {
   path: string;
@@ -301,8 +301,9 @@ while True:
 
 /** Deterministic local multi-file vibecoder (instant, offline-safe, verifier-friendly). */
 export function localVibecode(doc: ProjectDoc, catalog: Part[], boardId: string | undefined, prompt: string): VibecodeResult {
-  const inst = activeBoardInstance(doc, catalog);
-  const id = boardId ?? inst.id;
+  const boards = listBoardInstances(doc, catalog);
+  const inst = (boardId ? boards.find((b) => b.id === boardId) : undefined) ?? activeBoardInstance(doc, catalog);
+  const id = sanitizeVfsSegment(boardId ?? inst.id, inst.id);
   const p = prompt.toLowerCase();
   const plan = [
     'Inspect placed hardware + canonical WIRE netlist',

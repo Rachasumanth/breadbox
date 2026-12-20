@@ -1,28 +1,35 @@
 import type { BomItem, CadKind, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, VerifyResponse } from './types';
 export type { CadKind } from './types';
-import { ApiError, isAuthGateError, isClientGuestMode, localProjectDelete, localProjectGet, localProjectPut, localProjectsList, makeLocalProject } from './auth';
+import {
+  ApiError,
+  DEFAULT_API_TIMEOUT_MS,
+  fetchJsonWithTimeout,
+  isAbortError,
+  isAuthGateError,
+  isClientGuestMode,
+  localProjectDelete,
+  localProjectGet,
+  localProjectPut,
+  localProjectsList,
+  makeLocalProject,
+  type FetchJsonOptions,
+} from './auth';
 
-async function api<T>(path: string, opts: { method?: string; body?: unknown } = {}): Promise<T> {
-  const res = await fetch(path, {
-    method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
-    credentials: 'include',
-    headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  });
-  const text = await res.text();
-  let json: any;
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    throw new ApiError(`API ${path} returned non-JSON (${res.status}): ${text.slice(0, 200)}`, res.status);
-  }
-  if (!res.ok) throw new ApiError(json.error ?? `API ${path} failed (${res.status})`, res.status, json.code);
-  return json as T;
+export interface RequestOpts {
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
-export const getHealth = () => api<any>('/health');
-export const getCatalog = () => api<{ version: string; parts: Part[] }>('/catalog');
-export const getTemplates = () => api<{ templates: TemplateSummary[] }>('/templates');
+const FAST_TIMEOUT_MS = 15_000;
+const HEAVY_TIMEOUT_MS = 120_000;
+
+async function api<T>(path: string, opts: FetchJsonOptions = {}): Promise<T> {
+  return fetchJsonWithTimeout<T>(path, { timeoutMs: DEFAULT_API_TIMEOUT_MS, ...opts });
+}
+
+export const getHealth = (opts?: RequestOpts) => api<any>('/health', { timeoutMs: FAST_TIMEOUT_MS, ...opts });
+export const getCatalog = (opts?: RequestOpts) => api<{ version: string; parts: Part[] }>('/catalog', { timeoutMs: FAST_TIMEOUT_MS, ...opts });
+export const getTemplates = (opts?: RequestOpts) => api<{ templates: TemplateSummary[] }>('/templates', { timeoutMs: FAST_TIMEOUT_MS, ...opts });
 async function localListResponse() {
   const local = await localProjectsList();
   return {
@@ -40,33 +47,34 @@ async function localCreate(body: { name?: string; templateId?: string }) {
   await localProjectPut(doc);
   return { project: doc };
 }
-export const getProjects = async () => {
+export const getProjects = async (opts?: RequestOpts) => {
   if (isClientGuestMode()) return localListResponse();
   try {
-    return await api<{ projects: Array<{ id: string; name: string; updatedAt: string; rev: number; components: number; role?: string }> }>('/projects');
+    return await api<{ projects: Array<{ id: string; name: string; updatedAt: string; rev: number; components: number; role?: string }> }>('/projects', { timeoutMs: FAST_TIMEOUT_MS, ...opts });
   } catch (e) {
-    if (!isAuthGateError(e)) throw e;
+    if (isAbortError(e) || !isAuthGateError(e)) throw e;
     return localListResponse();
   }
 };
-export const createProject = async (body: { name?: string; templateId?: string }) => {
+export const createProject = async (body: { name?: string; templateId?: string }, opts?: RequestOpts) => {
   if (isClientGuestMode()) return localCreate(body);
   try {
-    return await api<{ project: ProjectDoc }>('/projects', { body });
+    return await api<{ project: ProjectDoc }>('/projects', { body, ...opts });
   } catch (e) {
-    if (!isAuthGateError(e)) throw e;
+    if (isAbortError(e) || !isAuthGateError(e)) throw e;
     return localCreate(body);
   }
 };
-export const getProject = async (id: string) => {
+export const getProject = async (id: string, opts?: RequestOpts) => {
   if (isClientGuestMode()) {
     const local = await localProjectGet(id);
     if (local) return { project: local };
     throw new Error('Local project not found');
   }
   try {
-    return await api<{ project: ProjectDoc }>(`/projects/${id}`);
+    return await api<{ project: ProjectDoc }>(`/projects/${encodeURIComponent(id)}`, opts);
   } catch (e) {
+    if (isAbortError(e)) throw e;
     if (isAuthGateError(e) || (e instanceof ApiError && e.status === 404)) {
       const local = await localProjectGet(id);
       if (local) return { project: local };
@@ -74,7 +82,7 @@ export const getProject = async (id: string) => {
     throw e;
   }
 };
-export const saveProject = async (id: string, doc: ProjectDoc) => {
+export const saveProject = async (id: string, doc: ProjectDoc, opts?: RequestOpts) => {
   if (isClientGuestMode()) {
     const next = structuredClone(doc);
     next.meta.rev = (doc.meta.rev ?? 0) + 1;
@@ -83,8 +91,9 @@ export const saveProject = async (id: string, doc: ProjectDoc) => {
     return { project: next };
   }
   try {
-    return await api<{ project: ProjectDoc }>(`/projects/${id}`, { method: 'PUT', body: { doc, rev: doc.meta.rev } });
+    return await api<{ project: ProjectDoc }>(`/projects/${encodeURIComponent(id)}`, { method: 'PUT', body: { doc, rev: doc.meta.rev }, ...opts });
   } catch (e) {
+    if (isAbortError(e)) throw e;
     if (isAuthGateError(e)) {
       const next = structuredClone(doc);
       next.meta.rev = (doc.meta.rev ?? 0) + 1;
@@ -95,23 +104,21 @@ export const saveProject = async (id: string, doc: ProjectDoc) => {
     throw e;
   }
 };
-export const deleteProject = async (id: string) => {
+export const deleteProject = async (id: string, opts?: RequestOpts) => {
   if (isClientGuestMode()) {
     await localProjectDelete(id);
     return { ok: true };
   }
   try {
-    return await api<{ ok: boolean }>(`/projects/${id}`, { method: 'DELETE' });
+    return await api<{ ok: boolean }>(`/projects/${encodeURIComponent(id)}`, { method: 'DELETE', ...opts });
   } catch (e) {
-    if (isAuthGateError(e)) {
-      await localProjectDelete(id);
-      return { ok: true };
-    }
-    throw e;
+    if (isAbortError(e) || !isAuthGateError(e)) throw e;
+    await localProjectDelete(id);
+    return { ok: true };
   }
 };
-export const verify = (doc: ProjectDoc) => api<VerifyResponse>('/verify', { body: { doc } });
-export const compile = (doc: ProjectDoc) =>
+export const verify = (doc: ProjectDoc, opts?: RequestOpts) => api<VerifyResponse>('/verify', { body: { doc }, ...opts });
+export const compile = (doc: ProjectDoc, opts?: RequestOpts) =>
   api<{
     success: boolean;
     sizeBytes?: number;
@@ -128,21 +135,21 @@ export const compile = (doc: ProjectDoc) =>
     framework?: string;
     artifacts?: Array<{ name: string; format: string; sizeBytes: number; base64: string }>;
     buildLog?: string[];
-  }>('/compile', { body: { doc } });
-export const simulate = (doc: ProjectDoc, durationMs: number, inputs: Array<{ atMs: number; componentId: string; pinId: string; value: number }>) =>
-  api<{ ok: boolean; data?: any; error?: string }>('/simulate', { body: { doc, durationMs, inputs } });
-export const getBom = (doc: ProjectDoc) =>
-  api<{ ok: boolean; data: { items: BomItem[]; totalInr: number }; pricing?: { source: string; fetchedAt?: string; status?: Array<{ vendor: string; ok: boolean; matched: number; error?: string }> } }>('/bom', { body: { doc } });
-export const syncSourcing = () => api<{ fetchedAt: string; status: Array<{ vendor: string; ok: boolean; matched: number; error?: string }>; partsWithOffers: number; applied: boolean }>('/sourcing/sync', { body: {} });
-export const applyFix = (doc: ProjectDoc, patch: Array<Record<string, unknown>>) => api<{ doc: ProjectDoc; errors: number; warnings: number; diagnostics: any[] }>('/fix', { body: { doc, patch } });
-export const getGuide = (doc: ProjectDoc) =>
-  api<{ markdown: string; wiringCsv: string; bomCsv: string; steps: Array<{ index: number; title: string; detail: string }> }>('/artifacts/guide', { body: { doc } });
-export const runAgent = (body: { doc: ProjectDoc; projectId?: string; prompt: string; maxTurns?: number; lockedComponents?: string[]; lockedNets?: string[] }) =>
-  api<{ proposal: Proposal }>('/agent', { body });
-export const acceptProposal = (id: string, doc: ProjectDoc) => api<{ ok: boolean; doc?: ProjectDoc }>(`/proposals/${id}/accept`, { body: { doc, rev: doc.meta.rev } });
-export const rejectProposal = (id: string) => api<{ ok: boolean }>(`/proposals/${id}/reject`, { body: {} });
+  }>('/compile', { body: { doc }, timeoutMs: HEAVY_TIMEOUT_MS, ...opts });
+export const simulate = (doc: ProjectDoc, durationMs: number, inputs: Array<{ atMs: number; componentId: string; pinId: string; value: number }>, opts?: RequestOpts) =>
+  api<{ ok: boolean; data?: any; error?: string }>('/simulate', { body: { doc, durationMs, inputs }, timeoutMs: HEAVY_TIMEOUT_MS, ...opts });
+export const getBom = (doc: ProjectDoc, opts?: RequestOpts) =>
+  api<{ ok: boolean; data: { items: BomItem[]; totalInr: number }; pricing?: { source: string; fetchedAt?: string; status?: Array<{ vendor: string; ok: boolean; matched: number; error?: string }> } }>('/bom', { body: { doc }, ...opts });
+export const syncSourcing = (opts?: RequestOpts) => api<{ fetchedAt: string; status: Array<{ vendor: string; ok: boolean; matched: number; error?: string }>; partsWithOffers: number; applied: boolean }>('/sourcing/sync', { body: {}, timeoutMs: HEAVY_TIMEOUT_MS, ...opts });
+export const applyFix = (doc: ProjectDoc, patch: Array<Record<string, unknown>>, opts?: RequestOpts) => api<{ doc: ProjectDoc; errors: number; warnings: number; diagnostics: any[] }>('/fix', { body: { doc, patch }, ...opts });
+export const getGuide = (doc: ProjectDoc, opts?: RequestOpts) =>
+  api<{ markdown: string; wiringCsv: string; bomCsv: string; steps: Array<{ index: number; title: string; detail: string }> }>('/artifacts/guide', { body: { doc }, ...opts });
+export const runAgent = (body: { doc: ProjectDoc; projectId?: string; prompt: string; maxTurns?: number; lockedComponents?: string[]; lockedNets?: string[] }, opts?: RequestOpts) =>
+  api<{ proposal: Proposal }>('/agent', { body, timeoutMs: HEAVY_TIMEOUT_MS, ...opts });
+export const acceptProposal = (id: string, doc: ProjectDoc, opts?: RequestOpts) => api<{ ok: boolean; doc?: ProjectDoc }>(`/proposals/${encodeURIComponent(id)}/accept`, { body: { doc, rev: doc.meta.rev }, ...opts });
+export const rejectProposal = (id: string, opts?: RequestOpts) => api<{ ok: boolean }>(`/proposals/${encodeURIComponent(id)}/reject`, { body: {}, ...opts });
 
-export const generateCad = (doc: ProjectDoc, kind: CadKind, options: Record<string, any> = {}) =>
+export const generateCad = (doc: ProjectDoc, kind: CadKind, options: Record<string, any> = {}, opts?: RequestOpts) =>
   api<{
     ok: boolean;
     error?: string;
@@ -172,7 +179,7 @@ export const generateCad = (doc: ProjectDoc, kind: CadKind, options: Record<stri
     };
     extra?: any;
     diagnostics: Diagnostic[];
-  }>('/cad/generate', { body: { doc, kind, options } });
+  }>('/cad/generate', { body: { doc, kind, options }, timeoutMs: HEAVY_TIMEOUT_MS, ...opts });
 
 export type CadResponse = Awaited<ReturnType<typeof generateCad>>;
 
@@ -188,17 +195,17 @@ export interface ProjectComment {
   createdAt: string;
   anchor?: { componentId?: string };
 }
-export const shareProject = (id: string) => api<ShareResponse>(`/projects/${id}/share`, { body: {} });
-export const getShare = (token: string) =>
-  api<{ token: string; readOnly: boolean; project: ProjectDoc; comments: ProjectComment[] }>(`/share/${encodeURIComponent(token)}`);
-export const getComments = (id: string) => api<{ comments: ProjectComment[] }>(`/projects/${id}/comments`);
-export const addComment = (id: string, body: { author: string; text: string; anchor?: { componentId?: string } }) =>
-  api<{ comment: ProjectComment }>(`/projects/${id}/comments`, { body });
-export const getClassroom = () =>
+export const shareProject = (id: string, opts?: RequestOpts) => api<ShareResponse>(`/projects/${encodeURIComponent(id)}/share`, { body: {}, ...opts });
+export const getShare = (token: string, opts?: RequestOpts) =>
+  api<{ token: string; readOnly: boolean; project: ProjectDoc; comments: ProjectComment[] }>(`/share/${encodeURIComponent(token)}`, opts);
+export const getComments = (id: string, opts?: RequestOpts) => api<{ comments: ProjectComment[] }>(`/projects/${encodeURIComponent(id)}/comments`, opts);
+export const addComment = (id: string, body: { author: string; text: string; anchor?: { componentId?: string } }, opts?: RequestOpts) =>
+  api<{ comment: ProjectComment }>(`/projects/${encodeURIComponent(id)}/comments`, { body, ...opts });
+export const getClassroom = (opts?: RequestOpts) =>
   api<{
     assignments: Array<{ id: string; title: string; templateId: string; dueDate: string; description: string }>;
     projects: Array<{ id: string; name: string; updatedAt: string; rev: number; components: number; errors: number; warnings: number; shareToken?: string; comments: number }>;
-  }>('/classroom/overview');
+  }>('/classroom/overview', opts);
 
 
 // ── Multiplayer invites, members, team chat & commits ────────────────────────

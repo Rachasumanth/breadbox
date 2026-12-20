@@ -153,6 +153,15 @@ export function MobileApp(p: MobileAppProps) {
     if (p.mode !== 'code') setMobilePin(null);
   }, [p.mode]);
 
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
+
   return (
     <div className="m-app">
       <header className="m-header">
@@ -166,7 +175,13 @@ export function MobileApp(p: MobileAppProps) {
             <StatusDot tone={p.saveState === 'saved' ? 'ok' : p.saveState === 'saving' ? 'warn' : 'muted'} />
             {p.saveState === 'saved' ? 'Saved' : p.saveState === 'saving' ? 'Saving' : 'Unsaved'}
           </span>
-          <button type="button" className="mini-icon" onClick={() => setMenuOpen(!menuOpen)} aria-label="Project menu">
+          <button
+            type="button"
+            className="mini-icon"
+            onClick={() => setMenuOpen(!menuOpen)}
+            aria-label="Project menu"
+            aria-expanded={menuOpen}
+          >
             <Icon name="menu" size={20} />
           </button>
         </div>
@@ -175,26 +190,27 @@ export function MobileApp(p: MobileAppProps) {
       {menuOpen && (
         <>
           <div className="m-menu-backdrop" onClick={() => setMenuOpen(false)} />
-          <div className="m-menu-sheet">
+          <div className="m-menu-sheet" role="dialog" aria-modal="true" aria-label="Project menu">
             <div className="m-menu-head">
               <b>{p.doc.meta.name}</b>
               <span className="mono">{p.saveState === 'saved' ? 'All changes saved' : 'Saving…'}</span>
             </div>
             {[
-              { icon: 'plus' as IconName, label: 'New Project', fn: p.menu.onNewProject },
-              { icon: 'folder' as IconName, label: 'Open Project…', fn: p.menu.onOpenProject },
-              { icon: 'copy' as IconName, label: 'Duplicate Project', fn: p.menu.onDuplicate },
-              { icon: 'share' as IconName, label: 'Share Read-Only Link', fn: p.menu.onShare },
-              { icon: 'users' as IconName, label: 'Classroom', fn: p.menu.onClassroom },
-              { icon: 'keyboard' as IconName, label: 'Keyboard Shortcuts', fn: p.menu.onShortcuts },
-              { icon: 'settings' as IconName, label: 'Preferences', fn: p.menu.onPreferences },
-              { icon: 'download' as IconName, label: 'Export Kit', fn: p.onOpenExport },
-              { icon: 'panelLeft' as IconName, label: 'Back to Dashboard', fn: p.menu.onDashboard },
+              { icon: 'plus' as IconName, label: 'New Project', fn: p.menu.onNewProject, disabled: false },
+              { icon: 'folder' as IconName, label: 'Open Project…', fn: p.menu.onOpenProject, disabled: false },
+              { icon: 'copy' as IconName, label: 'Duplicate Project', fn: p.menu.onDuplicate, disabled: p.readOnly },
+              { icon: 'share' as IconName, label: 'Share Read-Only Link', fn: p.menu.onShare, disabled: p.readOnly },
+              { icon: 'users' as IconName, label: 'Classroom', fn: p.menu.onClassroom, disabled: false },
+              { icon: 'keyboard' as IconName, label: 'Keyboard Shortcuts', fn: p.menu.onShortcuts, disabled: false },
+              { icon: 'settings' as IconName, label: 'Preferences', fn: p.menu.onPreferences, disabled: false },
+              { icon: 'download' as IconName, label: 'Export Kit', fn: p.onOpenExport, disabled: false },
+              { icon: 'panelLeft' as IconName, label: 'Back to Dashboard', fn: p.menu.onDashboard, disabled: false },
             ].map((it) => (
               <button
                 key={it.label}
                 type="button"
                 className="m-menu-item"
+                disabled={it.disabled}
                 onClick={() => {
                   setMenuOpen(false);
                   it.fn();
@@ -440,6 +456,8 @@ export function MobileApp(p: MobileAppProps) {
                     className={`m-wire-swatch ${p.wireColorId === c.id ? 'is-active' : ''}`}
                     onClick={() => p.onWireColor(c.id)}
                     title={c.label}
+                    aria-label={c.label}
+                    aria-pressed={p.wireColorId === c.id}
                   >
                     <i style={{ background: c.hex }} />
                   </button>
@@ -664,11 +682,15 @@ function MobileCodeSheet({
   return (
     <div className="m-code">
       <div className="m-code-filebar">
-        {files.map((f) => (
-          <button key={f} type="button" className={`m-file-tab ${f === file ? 'is-active' : ''}`} onClick={() => setActiveFile(f)}>
-            {f}
-          </button>
-        ))}
+        {files.length === 0 ? (
+          <span className="muted" style={{ fontSize: 12 }}>No firmware files yet.</span>
+        ) : (
+          files.map((f) => (
+            <button key={f} type="button" className={`m-file-tab ${f === file ? 'is-active' : ''}`} onClick={() => setActiveFile(f)}>
+              {f}
+            </button>
+          ))
+        )}
         <span className="m-code-board mono">{boardLabel(catalog, board)}</span>
       </div>
       <div className="m-code-actions">
@@ -730,7 +752,7 @@ function MobileCodeSheet({
             </span>
           ) : (
             <span className="bad-text">
-              <Icon name="x" size={13} /> Compile failed
+              <Icon name="x" size={13} /> Compile failed{compileRes.error ? `: ${String(compileRes.error).slice(0, 120)}` : compileRes.stderr ? `: ${String(compileRes.stderr).trim().split('\n')[0].slice(0, 120)}` : ''}
             </span>
           )
         ) : (
@@ -799,7 +821,7 @@ function MobileSimControls({ engine }: { engine: SimEngineClient }) {
       <button type="button" className="sim-tool-btn" onClick={() => engine.stepOnce(4)} disabled={!state.paused}>
         Step
       </button>
-      <button type="button" className="sim-tool-btn" onClick={() => engine.reset()} aria-label="Reset simulation">
+      <button type="button" className="sim-tool-btn" onClick={() => engine.reset()} aria-label="Reset simulation" title="Reset simulation">
         <Icon name="reset" size={13} />
       </button>
       <label className="sim-soc">
@@ -814,7 +836,12 @@ function MobileSimControls({ engine }: { engine: SimEngineClient }) {
         />
         <b className="mono">{Math.round(state.initialSoc * 100)}%</b>
       </label>
-      <button type="button" className={`sim-toggle ${state.randomization ? 'is-on' : ''}`} onClick={() => engine.setRandomization(!state.randomization)}>
+      <button
+        type="button"
+        className={`sim-toggle ${state.randomization ? 'is-on' : ''}`}
+        aria-pressed={state.randomization}
+        onClick={() => engine.setRandomization(!state.randomization)}
+      >
         Rand
       </button>
       <span className="mono m-sim-time">{(frame?.simTime ?? 0).toFixed(1)}s</span>

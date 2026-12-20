@@ -5,6 +5,65 @@ import { LIBRARY_REGISTRY } from './libraries';
 
 export const PROJECT_FILE = 'breadbox.project.json';
 
+const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
+
+/** Validate and return a safe relative POSIX-style VFS path (throws on traversal/invalid names). */
+export function normalizeVfsPath(rawPath: string): string {
+  if (typeof rawPath !== 'string') throw new Error('Invalid VFS path: expected a string.');
+  const trimmed = rawPath.trim();
+  if (!trimmed) throw new Error('Invalid VFS path: path cannot be empty.');
+  if (CONTROL_CHAR_RE.test(trimmed)) throw new Error('Invalid VFS path: control characters are not allowed.');
+  if (trimmed.includes('\\')) throw new Error('Invalid VFS path: backslashes are not allowed.');
+  if (trimmed.startsWith('/')) throw new Error('Invalid VFS path: absolute paths are not allowed.');
+  if (trimmed.endsWith('/')) throw new Error('Invalid VFS path: path cannot end with "/".');
+  const segments = trimmed.split('/');
+  for (const seg of segments) {
+    if (!seg || seg === '.' || seg === '..') {
+      throw new Error(`Invalid VFS path segment "${seg}" in "${trimmed}".`);
+    }
+  }
+  return segments.join('/');
+}
+
+export function isValidVfsPath(rawPath: string): boolean {
+  try {
+    normalizeVfsPath(rawPath);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Sanitize a single VFS directory/file name segment, rejecting traversal names like "." or "..". */
+export function sanitizeVfsSegment(raw: string, fallback = 'item'): string {
+  const cleaned = String(raw ?? '')
+    .replace(/[^a-zA-Z0-9_.-]+/g, '_')
+    .replace(/^\.+/, '')
+    .replace(/\.+$/, '');
+  if (!cleaned || cleaned === '.' || cleaned === '..') return fallback;
+  return cleaned;
+}
+
+function updateProjectConfigLibraries(files: Record<string, string>, libraries: string[]): void {
+  let cfg: Partial<ProjectConfig> = {};
+  try {
+    const parsed = JSON.parse(files[PROJECT_FILE] ?? '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      cfg = parsed as Partial<ProjectConfig>;
+    }
+  } catch {
+    cfg = {};
+  }
+  const next: ProjectConfig = {
+    schemaVersion: '0.1',
+    boards: Array.isArray(cfg.boards) ? cfg.boards : [],
+    activeBoardId: typeof cfg.activeBoardId === 'string' ? cfg.activeBoardId : 'board-1',
+    compilerFlags: Array.isArray(cfg.compilerFlags) ? cfg.compilerFlags : [],
+    libraries,
+  };
+  files[PROJECT_FILE] = JSON.stringify(next, null, 2) + '\n';
+}
+
 export interface ProjectConfig {
   schemaVersion: '0.1';
   boards: Array<{ id: string; board: string; framework: FrameworkId; language: LanguageId; label: string }>;
@@ -222,50 +281,72 @@ export function setBoardToolchain(doc: ProjectDoc, catalog: Part[], boardId: str
 }
 
 export function createVfsFile(doc: ProjectDoc, path: string, content = ''): ProjectDoc {
+  const safePath = normalizeVfsPath(path);
   const next = structuredClone(doc);
-  next.firmware.files[path] = content;
+  next.firmware.files = next.firmware.files ?? {};
+  next.firmware.files[safePath] = content;
   return next;
 }
 
 export function renameVfsPath(doc: ProjectDoc, oldPath: string, newPath: string): ProjectDoc {
+  const safeOld = normalizeVfsPath(oldPath);
+  const safeNew = normalizeVfsPath(newPath);
+  if (safeOld === safeNew) return structuredClone(doc);
+  if (safeNew.startsWith(`${safeOld}/`)) {
+    throw new Error(`Cannot move "${safeOld}" into its own subdirectory "${safeNew}".`);
+  }
   const next = structuredClone(doc);
-  const files = next.firmware.files;
-  if (files[oldPath] !== undefined) {
-    files[newPath] = files[oldPath];
-    delete files[oldPath];
+  const files = next.firmware.files ?? {};
+  if (files[safeOld] !== undefined) {
+    if (files[safeNew] !== undefined) throw new Error(`Target path "${safeNew}" already exists.`);
+    files[safeNew] = files[safeOld];
+    delete files[safeOld];
   } else {
-    const prefix = oldPath.endsWith('/') ? oldPath : `${oldPath}/`;
-    const targetPrefix = newPath.endsWith('/') ? newPath : `${newPath}/`;
-    for (const key of Object.keys(files)) {
-      if (key.startsWith(prefix)) {
-        files[targetPrefix + key.slice(prefix.length)] = files[key];
-        delete files[key];
+    const prefix = `${safeOld}/`;
+    const targetPrefix = `${safeNew}/`;
+    const matches = Object.keys(files).filter((key) => key.startsWith(prefix));
+    for (const key of matches) {
+      const dest = targetPrefix + key.slice(prefix.length);
+      if (files[dest] !== undefined && !dest.startsWith(prefix)) {
+        throw new Error(`Target path "${dest}" already exists.`);
       }
     }
+    for (const key of matches) {
+      files[targetPrefix + key.slice(prefix.length)] = files[key];
+      delete files[key];
+    }
   }
+  next.firmware.files = files;
   return next;
 }
 
 export function deleteVfsPath(doc: ProjectDoc, path: string): ProjectDoc {
+  const safePath = normalizeVfsPath(path);
   const next = structuredClone(doc);
-  const files = next.firmware.files;
-  delete files[path];
-  const prefix = `${path}/`;
+  const files = next.firmware.files ?? {};
+  delete files[safePath];
+  const prefix = `${safePath}/`;
   for (const key of Object.keys(files)) if (key.startsWith(prefix)) delete files[key];
+  next.firmware.files = files;
   return next;
 }
 
 export function duplicateVfsPath(doc: ProjectDoc, path: string): ProjectDoc {
+  const safePath = normalizeVfsPath(path);
   const next = structuredClone(doc);
-  const files = next.firmware.files;
-  if (files[path] === undefined) return next;
-  const dot = path.lastIndexOf('.');
-  const base = dot > 0 ? path.slice(0, dot) : path;
-  const ext = dot > 0 ? path.slice(dot) : '';
+  const files = next.firmware.files ?? {};
+  if (files[safePath] === undefined) return next;
+  const slash = safePath.lastIndexOf('/');
+  const dir = slash >= 0 ? safePath.slice(0, slash + 1) : '';
+  const name = slash >= 0 ? safePath.slice(slash + 1) : safePath;
+  const dot = name.lastIndexOf('.');
+  const base = dot > 0 ? dir + name.slice(0, dot) : safePath;
+  const ext = dot > 0 ? name.slice(dot) : '';
   let i = 1;
   let target = `${base}_copy${ext}`;
   while (files[target] !== undefined) target = `${base}_copy${++i}${ext}`;
-  files[target] = files[path];
+  files[target] = files[safePath];
+  next.firmware.files = files;
   return next;
 }
 
@@ -274,7 +355,9 @@ export function installLibraryInVfs(doc: ProjectDoc, boardId: string, libId: str
   const entry = LIBRARY_REGISTRY.find((l) => l.id === libId);
   const fw = next.firmware as any;
   fw.files = fw.files ?? {};
-  const libDir = `firmware/${boardId}/lib/${libId.replace(/[^a-zA-Z0-9_.-]+/g, '_')}`;
+  const safeBoard = sanitizeVfsSegment(boardId, 'board-1');
+  const safeLib = sanitizeVfsSegment(libId, 'lib');
+  const libDir = `firmware/${safeBoard}/lib/${safeLib}`;
   const marker = {
     name: entry?.name ?? libId,
     version: '1.0.0',
@@ -286,19 +369,14 @@ export function installLibraryInVfs(doc: ProjectDoc, boardId: string, libId: str
   fw.files[`${libDir}/library.json`] = JSON.stringify(marker, null, 2) + '\n';
   if (entry?.platforms.includes('python')) {
     // Python libraries are plain modules copied into lib/ on the board filesystem.
-    fw.files[`${libDir}/${(entry.headers[0] ?? `${entry.id}.py`).replace(/\.py$/, '.py')}`] = `# ${entry.name} — ${entry.description}\n`;
+    const rawHeader = (entry.headers[0] ?? `${entry.id}.py`).split(/[/\\]/).pop() ?? `${safeLib}.py`;
+    const pyName = sanitizeVfsSegment(rawHeader.endsWith('.py') ? rawHeader : `${rawHeader}.py`, `${safeLib}.py`);
+    fw.files[`${libDir}/${pyName}`] = `# ${entry.name} — ${entry.description}\n`;
   }
   const libs = new Set<string>(next.firmware.libraries ?? []);
   libs.add(libId);
   next.firmware.libraries = [...libs].sort();
-  const cfgPath = PROJECT_FILE;
-  try {
-    const cfg = JSON.parse(fw.files[cfgPath] ?? '{}') as ProjectConfig;
-    cfg.libraries = next.firmware.libraries;
-    fw.files[cfgPath] = JSON.stringify(cfg, null, 2) + '\n';
-  } catch {
-    /* ignore */
-  }
+  updateProjectConfigLibraries(fw.files, next.firmware.libraries);
   return next;
 }
 
@@ -306,16 +384,12 @@ export function removeLibraryFromVfs(doc: ProjectDoc, boardId: string, libId: st
   const next = structuredClone(doc);
   const fw = next.firmware as any;
   fw.files = fw.files ?? {};
-  const prefix = `firmware/${boardId}/lib/${libId.replace(/[^a-zA-Z0-9_.-]+/g, '_')}/`;
+  const safeBoard = sanitizeVfsSegment(boardId, 'board-1');
+  const safeLib = sanitizeVfsSegment(libId, 'lib');
+  const prefix = `firmware/${safeBoard}/lib/${safeLib}/`;
   for (const key of Object.keys(fw.files)) if (key.startsWith(prefix)) delete fw.files[key];
   next.firmware.libraries = (next.firmware.libraries ?? []).filter((l) => l !== libId);
-  try {
-    const cfg = JSON.parse(fw.files[PROJECT_FILE] ?? '{}') as ProjectConfig;
-    cfg.libraries = next.firmware.libraries;
-    fw.files[PROJECT_FILE] = JSON.stringify(cfg, null, 2) + '\n';
-  } catch {
-    /* ignore */
-  }
+  updateProjectConfigLibraries(fw.files, next.firmware.libraries);
   return next;
 }
 
@@ -342,8 +416,9 @@ export function buildVfsTree(files: Record<string, string>, extraFiles: string[]
     }
     return cur;
   };
-  const allPaths = [...Object.keys(files), ...extraFiles];
+  const allPaths = [...Object.keys(files ?? {}), ...extraFiles];
   for (const p of allPaths) {
+    if (!isValidVfsPath(p)) continue;
     const parts = p.split('/');
     const fileName = parts.pop()!;
     const dir = ensureDir(parts);

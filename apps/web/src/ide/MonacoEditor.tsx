@@ -114,10 +114,16 @@ export function MonacoEditor({
     });
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => onSaveRef.current?.());
     return () => {
+      bindingRef.current?.destroy();
+      bindingRef.current = null;
+      boundPathRef.current = null;
       sub.dispose();
       cur.dispose();
       down.dispose();
       editor.dispose();
+      if (model && !model.isDisposed()) {
+        model.dispose();
+      }
       editorRef.current = null;
       modelRef.current = null;
     };
@@ -127,7 +133,7 @@ export function MonacoEditor({
   // Switch language when the active file type changes.
   useEffect(() => {
     const model = modelRef.current;
-    if (!model) return;
+    if (!model || model.isDisposed()) return;
     monaco.editor.setModelLanguage(model, language === 'cpp' ? 'cpp' : language === 'python' ? 'python' : 'plaintext');
   }, [language]);
 
@@ -135,7 +141,7 @@ export function MonacoEditor({
   useEffect(() => {
     const editor = editorRef.current;
     const model = modelRef.current;
-    if (!editor || !model || !collab || !filePath) {
+    if (!editor || !model || model.isDisposed() || !collab || !filePath) {
       bindingRef.current?.destroy();
       bindingRef.current = null;
       boundPathRef.current = null;
@@ -157,10 +163,13 @@ export function MonacoEditor({
         ytext.insert(0, model.getValue());
       }
       suppressRef.current = true;
-      const binding = new MonacoBinding(ytext, model, new Set([editor]), collab.awareness);
-      suppressRef.current = false;
-      bindingRef.current = binding;
-      boundPathRef.current = filePath;
+      try {
+        const binding = new MonacoBinding(ytext, model, new Set([editor]), collab.awareness);
+        bindingRef.current = binding;
+        boundPathRef.current = filePath;
+      } finally {
+        suppressRef.current = false;
+      }
     } catch {
       /* binding is best-effort */
     }
@@ -175,15 +184,18 @@ export function MonacoEditor({
   useEffect(() => {
     const editor = editorRef.current;
     const model = modelRef.current;
-    if (!editor || !model) return;
+    if (!editor || !model || model.isDisposed()) return;
     // While y-monaco is bound to the same file, the shared Y.Text is the source of truth.
     if (bindingRef.current && boundPathRef.current === filePath) return;
     if (model.getValue() !== value) {
       suppressRef.current = true;
-      const pos = editor.getPosition();
-      model.setValue(value);
-      if (pos) editor.setPosition(pos);
-      suppressRef.current = false;
+      try {
+        const pos = editor.getPosition();
+        model.setValue(value);
+        if (pos) editor.setPosition(pos);
+      } finally {
+        suppressRef.current = false;
+      }
     }
   }, [value, filePath]);
 
@@ -196,7 +208,7 @@ export function MonacoEditor({
   // Inline compiler / sync diagnostics as Monaco markers.
   useEffect(() => {
     const model = modelRef.current;
-    if (!model) return;
+    if (!model || model.isDisposed()) return;
     const relevant = (markers ?? []).filter((m) => !m.file || m.file === filePath || filePath.endsWith('/' + m.file) || m.file === filePath.split('/').pop());
     monaco.editor.setModelMarkers(
       model,
@@ -216,7 +228,7 @@ export function MonacoEditor({
   useEffect(() => {
     const editor = editorRef.current;
     const model = modelRef.current;
-    if (!editor || !model) return;
+    if (!editor || !model || model.isDisposed()) return;
     const decos = (breakpoints ?? []).map((line) => ({
       range: new monaco.Range(line, 1, line, 1),
       options: {
@@ -241,7 +253,7 @@ export function MonacoEditor({
   useEffect(() => {
     const editor = editorRef.current;
     const model = modelRef.current;
-    if (!editor || !model) return;
+    if (!editor || !model || model.isDisposed()) return;
     const decos = activeLine
       ? [
           {

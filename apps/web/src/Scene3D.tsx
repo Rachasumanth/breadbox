@@ -29,17 +29,122 @@ function netColor(doc: ProjectDoc, netId: string): number {
   return SIGNAL_PALETTE[hashString(netId) % SIGNAL_PALETTE.length];
 }
 
+const TEXTURE_SLOTS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'bumpMap',
+  'alphaMap',
+  'lightMap',
+  'displacementMap',
+  'envMap',
+  'specularMap',
+  'clearcoatMap',
+  'clearcoatNormalMap',
+  'clearcoatRoughnessMap',
+] as const;
+
+/** Recursively dispose geometries, materials, and owned (or all) textures under an Object3D. */
+function disposeObject3D(root: THREE.Object3D, opts?: { disposeAllTextures?: boolean }) {
+  const disposeAllTextures = !!opts?.disposeAllTextures;
+  const disposedGeos = new Set<THREE.BufferGeometry>();
+  const disposedMats = new Set<THREE.Material>();
+  const disposedTex = new Set<THREE.Texture>();
+  root.traverse((obj) => {
+    const anyObj = obj as THREE.Mesh & { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] };
+    const geo = anyObj.geometry;
+    if (geo && !disposedGeos.has(geo)) {
+      disposedGeos.add(geo);
+      geo.dispose();
+    }
+    const matOrList = anyObj.material;
+    if (!matOrList) return;
+    const mats = Array.isArray(matOrList) ? matOrList : [matOrList];
+    for (const mat of mats) {
+      if (!mat || disposedMats.has(mat)) continue;
+      disposedMats.add(mat);
+      const rec = mat as unknown as Record<string, unknown>;
+      for (const slot of TEXTURE_SLOTS) {
+        const tex = rec[slot];
+        if (tex && tex instanceof THREE.Texture && !disposedTex.has(tex)) {
+          if (disposeAllTextures || tex.userData?.ownedByScene === true) {
+            disposedTex.add(tex);
+            tex.dispose();
+            if (disposeAllTextures) {
+              const data = (tex.source as { data?: { close?: () => void } } | undefined)?.data;
+              if (data && typeof data.close === 'function') {
+                try {
+                  data.close();
+                } catch {
+                  /* ignore already-closed ImageBitmap */
+                }
+              }
+            }
+          }
+        }
+      }
+      mat.dispose();
+    }
+  });
+}
+
+function disposeAnimRegistry(anim: AnimRegistry) {
+  for (const entry of anim.values()) {
+    if (entry.screen?.texture) {
+      entry.screen.texture.dispose();
+    }
+  }
+  anim.clear();
+}
+
 const gltfLoader = new GLTFLoader();
 const modelCache = new Map<string, Promise<THREE.Group>>();
+let activeSceneMounts = 0;
+let modelCacheGeneration = 0;
+
+function releaseModelCache() {
+  activeSceneMounts = Math.max(0, activeSceneMounts - 1);
+  if (activeSceneMounts > 0) return;
+  modelCacheGeneration += 1;
+  const entries = [...modelCache.values()];
+  modelCache.clear();
+  for (const pending of entries) {
+    pending
+      .then((group) => {
+        disposeObject3D(group, { disposeAllTextures: true });
+      })
+      .catch(() => {
+        /* failed loads are not retained */
+      });
+  }
+}
 
 /** Load a part GLB once and reuse it for every instance on the workbench. */
 function loadPartModel(url: string): Promise<THREE.Group> {
   let pending = modelCache.get(url);
   if (!pending) {
+    const gen = modelCacheGeneration;
     pending = new Promise<THREE.Group>((resolve, reject) => {
-      gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, (err) => reject(err));
+      gltfLoader.load(
+        url,
+        (gltf) => {
+          if (gen !== modelCacheGeneration) {
+            disposeObject3D(gltf.scene, { disposeAllTextures: true });
+            reject(new Error('Scene unmounted before GLB finished loading'));
+            return;
+          }
+          resolve(gltf.scene);
+        },
+        undefined,
+        (err) => reject(err),
+      );
     });
-    pending.catch(() => modelCache.delete(url));
+    pending.catch(() => {
+      if (modelCache.get(url) === pending) modelCache.delete(url);
+    });
     modelCache.set(url, pending);
   }
   return pending;
@@ -92,12 +197,7 @@ function applySelectionToMaterials(mats: THREE.MeshStandardMaterial[]) {
 }
 
 function refreshSelectionBox(h: SceneHandles, componentId: string) {
-  h.selection.traverse((obj) => {
-    const line = obj as THREE.LineSegments;
-    if (line.geometry) line.geometry.dispose();
-    const mat = (line as any).material as THREE.Material | undefined;
-    if (mat) mat.dispose();
-  });
+  disposeObject3D(h.selection);
   h.selection.clear();
   const target = h.dynamic.children.find((o) => o.userData.componentId === componentId);
   if (target) h.selection.add(new THREE.BoxHelper(target, 0xff5500));
@@ -111,28 +211,31 @@ function makeLabelSprite(text: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
-  const r = 26;
-  ctx.beginPath();
-  ctx.moveTo(r, 8);
-  ctx.arcTo(504, 8, 504, 120, r);
-  ctx.arcTo(504, 120, 8, 120, r);
-  ctx.arcTo(8, 120, 8, 8, r);
-  ctx.arcTo(8, 8, 504, 8, r);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(26, 26, 26, 0.22)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  ctx.fillStyle = '#1a1a1a';
-  ctx.font = '600 42px Inter, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const label = text.length > 24 ? text.slice(0, 23) + '…' : text;
-  ctx.fillText(label, 256, 66);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+    const r = 26;
+    ctx.beginPath();
+    ctx.moveTo(r, 8);
+    ctx.arcTo(504, 8, 504, 120, r);
+    ctx.arcTo(504, 120, 8, 120, r);
+    ctx.arcTo(8, 120, 8, 8, r);
+    ctx.arcTo(8, 8, 504, 8, r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(26, 26, 26, 0.22)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.fillStyle = '#1a1a1a';
+    ctx.font = '600 42px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = text.length > 24 ? text.slice(0, 23) + '…' : text;
+    ctx.fillText(label, 256, 66);
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.ownedByScene = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(6.2, 1.55, 1);
@@ -143,24 +246,27 @@ function makeMeasureSprite(text: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 820;
   canvas.height = 108;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = 'rgba(26,26,26,0.92)';
-  const r = 22;
-  ctx.beginPath();
-  ctx.moveTo(r, 8);
-  ctx.arcTo(812, 8, 812, 100, r);
-  ctx.arcTo(812, 100, 8, 100, r);
-  ctx.arcTo(8, 100, 8, 8, r);
-  ctx.arcTo(8, 8, 812, 8, r);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 29px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 410, 56);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(26,26,26,0.92)';
+    const r = 22;
+    ctx.beginPath();
+    ctx.moveTo(r, 8);
+    ctx.arcTo(812, 8, 812, 100, r);
+    ctx.arcTo(812, 100, 8, 100, r);
+    ctx.arcTo(8, 100, 8, 8, r);
+    ctx.arcTo(8, 8, 812, 8, r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 29px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 410, 56);
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.ownedByScene = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(13.2, 1.74, 1);
@@ -180,27 +286,30 @@ function makePinLabelSprite(text: string, color: string): THREE.Sprite {
   const canvas = document.createElement('canvas');
   canvas.width = 160;
   canvas.height = 56;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = 'rgba(255,255,255,0.96)';
-  const r = 14;
-  ctx.beginPath();
-  ctx.moveTo(r, 4);
-  ctx.arcTo(156, 4, 156, 52, r);
-  ctx.arcTo(156, 52, 4, 52, r);
-  ctx.arcTo(4, 52, 4, 4, r);
-  ctx.arcTo(4, 4, 156, 4, r);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 4;
-  ctx.stroke();
-  ctx.fillStyle = '#1a1a1a';
-  ctx.font = '700 30px "JetBrains Mono", monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text.slice(0, 8), 80, 30);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    const r = 14;
+    ctx.beginPath();
+    ctx.moveTo(r, 4);
+    ctx.arcTo(156, 4, 156, 52, r);
+    ctx.arcTo(156, 52, 4, 52, r);
+    ctx.arcTo(4, 52, 4, 4, r);
+    ctx.arcTo(4, 4, 156, 4, r);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#1a1a1a';
+    ctx.font = '700 30px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text.slice(0, 8), 80, 30);
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.ownedByScene = true;
   const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
   const sprite = new THREE.Sprite(mat);
   sprite.scale.set(1.5, 0.52, 1);
@@ -299,32 +408,57 @@ export function Scene3D({
   const [hud, setHud] = useState<string | null>(null);
   const [measureInfo, setMeasureInfo] = useState<string | null>(null);
   const [sceneStats, setSceneStats] = useState({ wires: 0, components: 0, glb: 0 });
+  const [contextLost, setContextLost] = useState(false);
+  const [contextRestoreNonce, setContextRestoreNonce] = useState(0);
+  const [webglError, setWebglError] = useState<string | null>(null);
   const hudTimer = useRef<number | null>(null);
   const showHud = (text: string, persist = false) => {
     setHud(text);
     if (hudTimer.current) window.clearTimeout(hudTimer.current);
     if (!persist) hudTimer.current = window.setTimeout(() => setHud(null), 900);
   };
+  useEffect(() => {
+    return () => {
+      if (hudTimer.current) {
+        window.clearTimeout(hudTimer.current);
+        hudTimer.current = null;
+      }
+    };
+  }, []);
   const simRef = useRef<SimSnapshot>({ state: null, inputs: {}, running: false });
   simRef.current = { state: simState ?? null, inputs: simInputs ?? {}, running: !!simRunning };
 
   // ── Init once ─────────────────────────────────────────────────────────────
   useEffect(() => {
-    const mount = mountRef.current!;
+    const mount = mountRef.current;
+    if (!mount) return;
+    activeSceneMounts += 1;
+    let disposed = false;
+    let isContextLost = false;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      // preserveDrawingBuffer keeps the framebuffer readable so agent screenshot
+      // capture (canvas.toDataURL / drawImage) never reads a cleared buffer.
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+      setWebglError(null);
+    } catch (e) {
+      setWebglError((e as Error).message || 'WebGL is unavailable in this browser.');
+      releaseModelCache();
+      return;
+    }
+
     const scene = new THREE.Scene();
     // Transparent canvas so the Tactile Hardware dot-grid shows through the 3D viewport.
     scene.background = null;
     scene.fog = null;
 
-    const camera = new THREE.PerspectiveCamera(42, mount.clientWidth / Math.max(1, mount.clientHeight), 0.1, 400);
+    const camera = new THREE.PerspectiveCamera(42, Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight), 0.1, 400);
     camera.position.set(0, 34, 36);
     camera.lookAt(0, 0, 0);
 
-    // preserveDrawingBuffer keeps the framebuffer readable so agent screenshot
-    // capture (canvas.toDataURL / drawImage) never reads a cleared buffer.
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(mount.clientWidth, mount.clientHeight);
+    renderer.setSize(Math.max(1, mount.clientWidth), Math.max(1, mount.clientHeight));
     renderer.shadowMap.enabled = false;
     mount.appendChild(renderer.domElement);
 
@@ -412,7 +546,7 @@ export function Scene3D({
           camera.lookAt(center);
         }
         try {
-          renderer.render(scene, camera);
+          if (!disposed && !isContextLost) renderer.render(scene, camera);
         } catch {
           /* ignore */
         } finally {
@@ -428,11 +562,13 @@ export function Scene3D({
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    const updatePointer = (e: PointerEvent) => {
+    const updatePointer = (e: PointerEvent): boolean => {
       const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
+      return true;
     };
     let downX = 0;
     let downY = 0;
@@ -465,12 +601,7 @@ export function Scene3D({
     const clearMeasure = () => {
       measurePts.length = 0;
       setMeasureInfo(null);
-      measureGroup.traverse((obj) => {
-        const m = obj as THREE.Mesh;
-        if (m.geometry) m.geometry.dispose();
-        const mat = (m as any).material as THREE.Material | undefined;
-        if (mat) mat.dispose();
-      });
+      disposeObject3D(measureGroup);
       measureGroup.clear();
     };
 
@@ -530,7 +661,7 @@ export function Scene3D({
       if (e.button !== 0) return;
       downX = e.clientX;
       downY = e.clientY;
-      updatePointer(e);
+      if (!updatePointer(e)) return;
       const tool = activeToolRef.current;
       if (readOnlyRef.current || ghostRef.current) return;
       if (tool !== 'select' && tool !== 'move' && tool !== 'rotate') return;
@@ -609,7 +740,7 @@ export function Scene3D({
       const group = handles.compGroups.get(d.id);
       if (!group) return;
       if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 3 && !d.moved) return;
-      updatePointer(e);
+      if (!updatePointer(e)) return;
       if (d.mode === 'move') {
         const pt = new THREE.Vector3();
         if (!raycaster.ray.intersectPlane(d.dragPlane, pt)) return;
@@ -691,7 +822,7 @@ export function Scene3D({
         return;
       }
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
-      updatePointer(e);
+      if (!updatePointer(e)) return;
       if (activeToolRef.current === 'measure' && !readOnlyRef.current) {
         const pt = pickSurfacePoint();
         if (pt) addMeasurePoint(pt);
@@ -719,17 +850,22 @@ export function Scene3D({
       onSelectRef.current(null, false);
     };
 
+    const onPointerCancel = () => {
+      if (dragRef.current) {
+        dragRef.current = null;
+        controls.enabled = true;
+        setHud(null);
+      }
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') clearMeasure();
     };
-    renderer.domElement.addEventListener('pointerdown', onPointerDown, true);
-    renderer.domElement.addEventListener('pointermove', onPointerMove);
-    renderer.domElement.addEventListener('pointerup', onPointerUp);
-    window.addEventListener('keydown', onKeyDown);
 
     const resize = () => {
       const w = mount.clientWidth;
-      const h = Math.max(1, mount.clientHeight);
+      const h = mount.clientHeight;
+      if (w <= 0 || h <= 0) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -739,6 +875,10 @@ export function Scene3D({
 
     let raf = 0;
     const loop = () => {
+      if (disposed || isContextLost) {
+        raf = 0;
+        return;
+      }
       const now = performance.now();
       const anim = handles.camAnim;
       if (anim) {
@@ -756,23 +896,69 @@ export function Scene3D({
         controls.update();
       }
       applySimulationAnimations(handles.anim, simRef.current, now);
-      renderer.render(scene, camera);
+      try {
+        renderer.render(scene, camera);
+      } catch {
+        // Guard against transient render errors if the GPU context drops mid-frame.
+      }
       raf = requestAnimationFrame(loop);
     };
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      isContextLost = true;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+      onPointerCancel();
+      setContextLost(true);
+    };
+
+    const onContextRestored = () => {
+      isContextLost = false;
+      setContextLost(false);
+      if (disposed) return;
+      resize();
+      setContextRestoreNonce((n) => n + 1);
+      if (!raf) loop();
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown, true);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
+    window.addEventListener('keydown', onKeyDown);
+
     loop();
 
     return () => {
-      cancelAnimationFrame(raf);
+      disposed = true;
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
       ro.disconnect();
       renderer.domElement.removeEventListener('pointerdown', onPointerDown, true);
       renderer.domElement.removeEventListener('pointermove', onPointerMove);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
       window.removeEventListener('keydown', onKeyDown);
+      disposeAnimRegistry(handles.anim);
+      disposeObject3D(scene);
+      handles.materials.clear();
+      handles.pinDots.clear();
+      handles.compGroups.clear();
       controls.dispose();
       renderer.dispose();
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement);
       handlesRef.current = null;
       delete (window as any).__designRenderer;
+      releaseModelCache();
     };
   }, []);
 
@@ -782,23 +968,16 @@ export function Scene3D({
   useEffect(() => {
     const h = handlesRef.current;
     if (!h) return;
-    // Clear previous dynamic content
-    const disposeGroup = (g: THREE.Group) => {
-      g.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        const mat = (mesh as any).material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else if (mat) mat.dispose();
-      });
-      g.clear();
-    };
-    disposeGroup(h.dynamic);
-    disposeGroup(h.selection);
+    let cancelled = false;
+    // Clear previous dynamic content and per-instance textures
+    disposeAnimRegistry(h.anim);
+    disposeObject3D(h.dynamic);
+    h.dynamic.clear();
+    disposeObject3D(h.selection);
+    h.selection.clear();
     h.materials.clear();
     h.pinDots.clear();
     h.compGroups.clear();
-    h.anim.clear();
 
     const partMap = new Map(catalog.map((p) => [p.id, p]));
     let renderedWires = 0;
@@ -910,8 +1089,8 @@ export function Scene3D({
         const modelUrl = modelPath.startsWith('/') ? modelPath : `/${modelPath}`;
         loadPartModel(modelUrl)
           .then((source) => {
-            // The scene may have been rebuilt while the GLB was loading.
-            if (!h.dynamic.children.includes(group)) return;
+            // The scene may have been rebuilt or unmounted while the GLB was loading.
+            if (cancelled || handlesRef.current !== h || !h.dynamic.children.includes(group)) return;
             const model = clonePartModel(source);
             const modelMats: THREE.MeshStandardMaterial[] = [];
             model.traverse((obj) => {
@@ -928,7 +1107,10 @@ export function Scene3D({
                 obj.userData.componentId = cid;
               }
             });
-            if (modelMats.length === 0) return;
+            if (modelMats.length === 0) {
+              disposeObject3D(model);
+              return;
+            }
             if (ghost) applyGhostToMaterials(modelMats);
             else if (selectedId === cid) applySelectionToMaterials(modelMats);
             mesh.visible = false;
@@ -1034,22 +1216,17 @@ export function Scene3D({
       }
     }
     setSceneStats({ wires: renderedWires, components: Object.keys(doc.components).length, glb: renderedGlb });
-  }, [doc, catalog, selectedId, pendingPin, ghost, activeTool, layers?.pinLabels, layers?.sensorCones, collisionsKey]);
+    return () => {
+      cancelled = true;
+    };
+  }, [doc, catalog, selectedId, pendingPin, ghost, activeTool, layers?.pinLabels, layers?.sensorCones, collisionsKey, contextRestoreNonce]);
 
   // ── Transform gizmos (Move arrows / Rotate rings) ─────────────────────────
   useEffect(() => {
     const h = handlesRef.current;
     if (!h) return;
-    const dispose = (g: THREE.Group) => {
-      g.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        const mat = (mesh as any).material as THREE.Material | undefined;
-        if (mat) mat.dispose();
-      });
-      g.clear();
-    };
-    dispose(h.gizmoGroup);
+    disposeObject3D(h.gizmoGroup);
+    h.gizmoGroup.clear();
     h.gizmoGroup.position.set(0, 0, 0);
     h.renderer.domElement.style.cursor =
       activeTool === 'move' ? 'move' : activeTool === 'rotate' ? 'grab' : activeTool === 'wire' || activeTool === 'measure' ? 'crosshair' : 'default';
@@ -1125,19 +1302,14 @@ export function Scene3D({
       tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
       h.gizmoGroup.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({ color: 0x5c5c57, depthTest: false })));
     }
-  }, [doc, catalog, selectedId, activeTool, ghost]);
+  }, [doc, catalog, selectedId, activeTool, ghost, contextRestoreNonce]);
 
   // ── Remote collaborator selection highlights ("Editing: Priya") ───────────
   const remoteKey = (remoteEditors ?? []).map((p) => `${p.id}:${p.selection ?? ''}`).join('|');
   useEffect(() => {
     const h = handlesRef.current;
     if (!h) return;
-    h.remoteGroup.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-      const mat = (mesh as any).material as THREE.Material | undefined;
-      if (mat) mat.dispose();
-    });
+    disposeObject3D(h.remoteGroup);
     h.remoteGroup.clear();
     for (const peer of remoteEditors ?? []) {
       if (!peer.selection) continue;
@@ -1156,7 +1328,7 @@ export function Scene3D({
       h.remoteGroup.add(tag);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [remoteKey, doc]);
+  }, [remoteKey, doc, contextRestoreNonce]);
 
   // ── Camera view commands (ViewCube) ────────────────────────────────────────
   useEffect(() => {
@@ -1244,12 +1416,7 @@ export function Scene3D({
     }
     for (const obj of old) {
       h.cadGroup.remove(obj);
-      obj.traverse((sub) => {
-        const mesh = sub as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        const mat = (mesh as any).material as THREE.Material | undefined;
-        if (mat) mat.dispose();
-      });
+      disposeObject3D(obj);
     }
     const xray = !!layers?.xray;
     for (const item of cadPreviews ?? []) {
@@ -1289,7 +1456,7 @@ export function Scene3D({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cadPreviewsKey, layers?.xray]);
+  }, [cadPreviewsKey, layers?.xray, contextRestoreNonce]);
 
   // ── CAD STL preview overlay (isolated from multi-part cadPreviews) ────────
   useEffect(() => {
@@ -1301,10 +1468,7 @@ export function Scene3D({
     }
     for (const obj of old) {
       h.cadGroup.remove(obj);
-      const mesh = obj as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-      const mat = (mesh as any).material as THREE.Material | undefined;
-      if (mat) mat.dispose();
+      disposeObject3D(obj);
     }
     if (!previewStlBase64) return;
     try {
@@ -1331,7 +1495,7 @@ export function Scene3D({
     } catch {
       /* ignore malformed STL previews */
     }
-  }, [previewStlBase64]);
+  }, [previewStlBase64, contextRestoreNonce]);
 
   return (
     <div
@@ -1344,6 +1508,42 @@ export function Scene3D({
     >
       {hud && <div className="scene-hud mono">{hud}</div>}
       {measureInfo && <div className="scene-hud measure-hud mono" data-testid="measure-readout">{measureInfo}</div>}
+      {(webglError || contextLost) && (
+        <div
+          className="scene-hud"
+          role="alert"
+          style={{
+            top: '50%',
+            bottom: 'auto',
+            left: '50%',
+            transform: 'translate(-50%, -50%)',
+            pointerEvents: 'auto',
+            maxWidth: 'min(90%, 360px)',
+            whiteSpace: 'normal',
+            lineHeight: 1.4,
+            textAlign: 'center',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            padding: '14px 16px',
+          }}
+        >
+          <b>{webglError ? '3D Viewport Unavailable' : '3D Context Lost'}</b>
+          <span>
+            {webglError
+              ? webglError
+              : 'WebGL rendering context was interrupted. Attempting to restore automatically…'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-primary btn-xs"
+            style={{ alignSelf: 'center' }}
+            onClick={() => window.location.reload()}
+          >
+            Reload Viewport
+          </button>
+        </div>
+      )}
     </div>
   );
 }

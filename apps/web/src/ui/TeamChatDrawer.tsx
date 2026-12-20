@@ -43,6 +43,7 @@ function colorFor(seed: string): string {
 
 function timeLabel(iso: string): string {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
@@ -73,48 +74,114 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
   const [diffCommit, setDiffCommit] = useState<any | null>(null);
   const [diffLoading, setDiffLoading] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const typingTimer = useRef<number | null>(null);
+  const typingActiveRef = useRef(false);
+  const mountedRef = useRef(true);
   const lastEventSeq = useRef(0);
   const feedEndRef = useRef<HTMLDivElement>(null);
 
-  const refresh = async () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (typingTimer.current) {
+        window.clearTimeout(typingTimer.current);
+        typingTimer.current = null;
+      }
+      if (typingActiveRef.current) {
+        typingActiveRef.current = false;
+        onTyping(false);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const lastDocId = useRef<string | null>(null);
+
+  const refresh = async (opts?: { initial?: boolean }) => {
+    const targetDocId = doc.id;
+    if (opts?.initial) setLoading(true);
     try {
-      const [chat, unc] = await Promise.all([getChat(doc.id), getUncommitted(doc.id)]);
+      const [chat, unc] = await Promise.all([getChat(targetDocId), getUncommitted(targetDocId)]);
+      if (!mountedRef.current || lastDocId.current !== targetDocId) return;
       // Merge instead of replacing so a slow initial fetch can never drop live socket events.
       setMessages((prev) => mergeChatMessages(chat.messages, prev));
       setCommits((prev) => mergeCommits(chat.commits, prev));
       setUncommitted(unc);
+      setSyncError(null);
       setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (!mountedRef.current || lastDocId.current !== targetDocId) return;
+      setError((e as Error).message || 'Failed to load team chat.');
+    } finally {
+      if (mountedRef.current && lastDocId.current === targetDocId && opts?.initial) {
+        setLoading(false);
+      }
     }
   };
 
-  const lastDocId = useRef<string | null>(null);
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (typingTimer.current) {
+        window.clearTimeout(typingTimer.current);
+        typingTimer.current = null;
+      }
+      if (typingActiveRef.current) {
+        typingActiveRef.current = false;
+        onTyping(false);
+      }
+      return;
+    }
     if (lastDocId.current !== doc.id) {
       lastDocId.current = doc.id;
       setMessages([]);
       setCommits([]);
+      setUncommitted(null);
+      setDiffCommit(null);
+      setCommitMsg('');
+      setCommitTag('');
+      setRestoringId(null);
+      setError(null);
+      setSyncError(null);
     }
     lastEventSeq.current = events.length ? events[events.length - 1].seq : 0;
-    void refresh();
+    void refresh({ initial: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, doc.id]);
+
+  // Escape closes diff modal first, then drawer.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (diffCommit) setDiffCommit(null);
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, diffCommit, onClose]);
 
   // Periodic reconciliation keeps the unified feed converged even if a socket event was missed.
   useEffect(() => {
     if (!open) return;
+    const targetDocId = doc.id;
     const id = window.setInterval(() => {
-      getChat(doc.id)
-        .then((chat) => {
+      Promise.all([getChat(targetDocId), getUncommitted(targetDocId)])
+        .then(([chat, unc]) => {
+          if (!mountedRef.current || lastDocId.current !== targetDocId) return;
           setMessages((prev) => mergeChatMessages(chat.messages, prev));
           setCommits((prev) => mergeCommits(chat.commits, prev));
+          setUncommitted(unc);
+          setSyncError(null);
         })
-        .catch(() => {});
-      getUncommitted(doc.id).then(setUncommitted).catch(() => {});
+        .catch((e) => {
+          if (!mountedRef.current || lastDocId.current !== targetDocId) return;
+          setSyncError((e as Error)?.message || 'Live sync interrupted — retrying…');
+        });
     }, 2500);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -123,10 +190,17 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
   // Refresh uncommitted summary as the document changes.
   useEffect(() => {
     if (!open) return;
+    const targetDocId = doc.id;
     const t = window.setTimeout(() => {
-      getUncommitted(doc.id)
-        .then((u) => setUncommitted(u))
-        .catch(() => {});
+      getUncommitted(targetDocId)
+        .then((u) => {
+          if (mountedRef.current && lastDocId.current === targetDocId) setUncommitted(u);
+        })
+        .catch((e) => {
+          if (mountedRef.current && lastDocId.current === targetDocId) {
+            setSyncError((e as Error)?.message || 'Could not refresh uncommitted status.');
+          }
+        });
     }, 900);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -135,30 +209,41 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
   // Live chat/commit events from the collaboration socket.
   useEffect(() => {
     if (!open) return;
+    const targetDocId = doc.id;
     for (const item of events) {
       if (item.seq <= lastEventSeq.current) continue;
       lastEventSeq.current = item.seq;
       const ev = item.event;
+      if (!ev) continue;
       if (ev.type === 'chat' && ev.message) {
         const m = ev.message as ChatMessage;
         setMessages((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
         if (m.kind === 'commit') {
-          void getUncommitted(doc.id).then(setUncommitted).catch(() => {});
+          void getUncommitted(targetDocId)
+            .then((u) => {
+              if (mountedRef.current && lastDocId.current === targetDocId) setUncommitted(u);
+            })
+            .catch(() => {
+              /* periodic sync surfaces persistent errors */
+            });
         }
       } else if (ev.type === 'commit' && ev.commit) {
         const c = ev.commit as CommitSummary;
         setCommits((prev) => (prev.some((x) => x.id === c.id) ? prev : [c, ...prev]));
-        void getUncommitted(doc.id).then(setUncommitted).catch(() => {});
-        void getChat(doc.id)
-          .then((chat) => {
+        void Promise.all([getUncommitted(targetDocId), getChat(targetDocId)])
+          .then(([unc, chat]) => {
+            if (!mountedRef.current || lastDocId.current !== targetDocId) return;
+            setUncommitted(unc);
             setMessages((prev) => mergeChatMessages(chat.messages, prev));
             setCommits((prev) => mergeCommits(chat.commits, prev));
           })
-          .catch(() => {});
+          .catch(() => {
+            /* periodic sync surfaces persistent errors */
+          });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events.length, open]);
+  }, [events, open, doc.id]);
 
   useEffect(() => {
     if (open) feedEndRef.current?.scrollIntoView({ block: 'end' });
@@ -173,25 +258,32 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
   const typingPeers = peers.filter((p) => p.typing && p.userId !== user.id);
 
   const notifyTyping = () => {
+    typingActiveRef.current = true;
     onTyping(true);
     if (typingTimer.current) window.clearTimeout(typingTimer.current);
-    typingTimer.current = window.setTimeout(() => onTyping(false), 1400);
+    typingTimer.current = window.setTimeout(() => {
+      typingActiveRef.current = false;
+      onTyping(false);
+    }, 1400);
   };
 
   const send = async () => {
+    if (role === 'viewer') return;
     const clean = text.trim();
     if (!clean) return;
     setSending(true);
     setError(null);
     try {
       const res = await sendChat(doc.id, { text: clean });
+      if (!mountedRef.current) return;
       setMessages((prev) => (prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]));
       setText('');
+      typingActiveRef.current = false;
       onTyping(false);
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current) setError((e as Error).message || 'Failed to send message.');
     } finally {
-      setSending(false);
+      if (mountedRef.current) setSending(false);
     }
   };
 
@@ -312,7 +404,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
 
   return (
     <>
-      <aside className="chat-drawer" data-testid="team-chat-drawer">
+      <aside className="chat-drawer" data-testid="team-chat-drawer" aria-label="Team Chat and Commits">
         <div className="chat-head">
           <div>
             <b>Team Chat &amp; Commits</b>
@@ -373,8 +465,29 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
         </div>
 
         <div className="chat-feed">
-          {error && <div className="auth-error"><Icon name="warning" size={12} /> {error}</div>}
-          {feed.length === 0 && <div className="empty-note">No messages yet — say hello or create a commit snapshot.</div>}
+          {error && (
+            <div className="auth-error" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <span><Icon name="warning" size={12} /> {error}</span>
+              <button type="button" className="mini-btn" onClick={() => void refresh()}>Retry</button>
+            </div>
+          )}
+          {syncError && !error && (
+            <div className="auth-error" role="status">
+              <Icon name="warning" size={12} /> Sync warning: {syncError}
+            </div>
+          )}
+          {loading && feed.length === 0 && (
+            <div className="empty-note" role="status"><Spinner small /> Loading messages and commits…</div>
+          )}
+          {!loading && feed.length === 0 && !error && (
+            <div className="empty-note">
+              {filter === 'commits'
+                ? 'No commits yet — create a named snapshot above.'
+                : filter === 'chat'
+                  ? 'No chat messages yet — say hello to your team.'
+                  : 'No messages yet — say hello or create a commit snapshot.'}
+            </div>
+          )}
           {feed.map((m) => {
             if (m.kind === 'system') {
               return (
@@ -397,10 +510,10 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
                   <div className="commit-message">{m.text}</div>
                   <div className="commit-summary mono">{refs.summary}</div>
                   <div className="commit-actions">
-                    <button type="button" className="btn btn-outline btn-xs" onClick={() => void viewDiff(refs.commitId)}>
+                    <button type="button" className="btn btn-outline btn-xs" onClick={() => refs.commitId && void viewDiff(refs.commitId)} disabled={!refs.commitId}>
                       View Diff
                     </button>
-                    <button type="button" className="btn btn-outline btn-xs" onClick={() => void restore(refs.commitId, refs.shortHash)} disabled={role === 'viewer' || restoringId === refs.commitId}>
+                    <button type="button" className="btn btn-outline btn-xs" onClick={() => refs.commitId && void restore(refs.commitId, refs.shortHash ?? 'commit')} disabled={role === 'viewer' || !refs.commitId || restoringId === refs.commitId}>
                       {restoringId === refs.commitId ? 'Restoring…' : 'Restore'}
                     </button>
                     {commit && <span className="muted small mono">{commit.counts?.partsAdded ?? 0}+ parts · {commit.counts?.netsAdded ?? 0}+ nets · {commit.counts?.filesModified ?? 0}~ files</span>}
@@ -468,7 +581,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
 
       {diffCommit && (
         <div className="modal-backdrop" onClick={() => setDiffCommit(null)}>
-          <div className="modal modal-wide commit-diff-modal" onClick={(e) => e.stopPropagation()}>
+          <div className="modal modal-wide commit-diff-modal" role="dialog" aria-modal="true" aria-label="Commit diff" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
               <b>{diffCommit.loading ? 'Loading diff…' : `Commit #${diffCommit.shortHash} · ${diffCommit.message}`}</b>
               <button type="button" className="mini-icon" onClick={() => setDiffCommit(null)} aria-label="Close diff"><Icon name="x" size={16} /></button>
@@ -479,35 +592,35 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
               <div className="commit-diff-body">
                 <div className="commit-diff-meta">
                   <span>by {diffCommit.authorEmail}</span>
-                  <span className="mono">{new Date(diffCommit.createdAt).toLocaleString()}</span>
+                  <span className="mono">{Number.isNaN(new Date(diffCommit.createdAt).getTime()) ? '' : new Date(diffCommit.createdAt).toLocaleString()}</span>
                   {diffCommit.tag && <span className="commit-tag">{diffCommit.tag}</span>}
                 </div>
                 <section className="diff-group">
                   <h4><Icon name="cube" size={13} /> DESIGN</h4>
                   <div className="diff-group-lines">
-                    {diffCommit.fullDiff.design.added.map((c: any) => <div key={`a-${c.id}`} className="diff-add mono">+ part {c.id} ({c.partId}){c.label ? ` "${c.label}"` : ''}</div>)}
-                    {diffCommit.fullDiff.design.removed.map((c: any) => <div key={`r-${c.id}`} className="diff-del mono">- part {c.id} ({c.partId})</div>)}
-                    {diffCommit.fullDiff.design.moved.map((c: any) => <div key={`m-${c.id}`} className="diff-mod mono">~ moved {c.id}: {JSON.stringify(c.from)} → {JSON.stringify(c.to)}</div>)}
-                    {diffCommit.fullDiff.design.modified.map((c: any) => <div key={`mod-${c.id}`} className="diff-mod mono">~ modified {c.id}</div>)}
-                    {diffCommit.fullDiff.design.cadChanged && <div className="diff-mod mono">~ printable CAD plan changed</div>}
-                    {!diffCommit.fullDiff.design.added.length && !diffCommit.fullDiff.design.removed.length && !diffCommit.fullDiff.design.moved.length && !diffCommit.fullDiff.design.modified.length && !diffCommit.fullDiff.design.cadChanged && <div className="muted small">No DESIGN changes</div>}
+                    {(diffCommit.fullDiff?.design?.added ?? []).map((c: any) => <div key={`a-${c.id}`} className="diff-add mono">+ part {c.id} ({c.partId}){c.label ? ` "${c.label}"` : ''}</div>)}
+                    {(diffCommit.fullDiff?.design?.removed ?? []).map((c: any) => <div key={`r-${c.id}`} className="diff-del mono">- part {c.id} ({c.partId})</div>)}
+                    {(diffCommit.fullDiff?.design?.moved ?? []).map((c: any) => <div key={`m-${c.id}`} className="diff-mod mono">~ moved {c.id}: {JSON.stringify(c.from)} → {JSON.stringify(c.to)}</div>)}
+                    {(diffCommit.fullDiff?.design?.modified ?? []).map((c: any) => <div key={`mod-${c.id}`} className="diff-mod mono">~ modified {c.id}</div>)}
+                    {diffCommit.fullDiff?.design?.cadChanged && <div className="diff-mod mono">~ printable CAD plan changed</div>}
+                    {!(diffCommit.fullDiff?.design?.added?.length) && !(diffCommit.fullDiff?.design?.removed?.length) && !(diffCommit.fullDiff?.design?.moved?.length) && !(diffCommit.fullDiff?.design?.modified?.length) && !diffCommit.fullDiff?.design?.cadChanged && <div className="muted small">No DESIGN changes</div>}
                   </div>
                 </section>
                 <section className="diff-group">
                   <h4><Icon name="wire" size={13} /> WIRE</h4>
                   <div className="diff-group-lines">
-                    {diffCommit.fullDiff.wire.added.map((n: any) => <div key={`na-${n.id}`} className="diff-add mono">+ net {n.id}: {(n.connections ?? []).join(' ↔ ')}</div>)}
-                    {diffCommit.fullDiff.wire.removed.map((n: any) => <div key={`nr-${n.id}`} className="diff-del mono">- net {n.id}: {(n.connections ?? []).join(' ↔ ')}</div>)}
-                    {diffCommit.fullDiff.wire.changed.map((n: any, i: number) => <div key={`nc-${n.id}-${i}`} className="diff-mod mono">~ {n.wire ? `wire ${n.id}` : `net ${n.id}`} reconnected</div>)}
-                    {diffCommit.fullDiff.wire.wiresAdded.map((w: any) => <div key={`wa-${w.id}`} className="diff-add mono">+ wire {w.id} ({w.color ?? 'blue'})</div>)}
-                    {diffCommit.fullDiff.wire.wiresRemoved.map((w: any) => <div key={`wr-${w.id}`} className="diff-del mono">- wire {w.id}</div>)}
-                    {!diffCommit.fullDiff.wire.added.length && !diffCommit.fullDiff.wire.removed.length && !diffCommit.fullDiff.wire.changed.length && !diffCommit.fullDiff.wire.wiresAdded.length && !diffCommit.fullDiff.wire.wiresRemoved.length && <div className="muted small">No WIRE changes</div>}
+                    {(diffCommit.fullDiff?.wire?.added ?? []).map((n: any) => <div key={`na-${n.id}`} className="diff-add mono">+ net {n.id}: {(n.connections ?? []).join(' ↔ ')}</div>)}
+                    {(diffCommit.fullDiff?.wire?.removed ?? []).map((n: any) => <div key={`nr-${n.id}`} className="diff-del mono">- net {n.id}: {(n.connections ?? []).join(' ↔ ')}</div>)}
+                    {(diffCommit.fullDiff?.wire?.changed ?? []).map((n: any, i: number) => <div key={`nc-${n.id}-${i}`} className="diff-mod mono">~ {n.wire ? `wire ${n.id}` : `net ${n.id}`} reconnected</div>)}
+                    {(diffCommit.fullDiff?.wire?.wiresAdded ?? []).map((w: any) => <div key={`wa-${w.id}`} className="diff-add mono">+ wire {w.id} ({w.color ?? 'blue'})</div>)}
+                    {(diffCommit.fullDiff?.wire?.wiresRemoved ?? []).map((w: any) => <div key={`wr-${w.id}`} className="diff-del mono">- wire {w.id}</div>)}
+                    {!(diffCommit.fullDiff?.wire?.added?.length) && !(diffCommit.fullDiff?.wire?.removed?.length) && !(diffCommit.fullDiff?.wire?.changed?.length) && !(diffCommit.fullDiff?.wire?.wiresAdded?.length) && !(diffCommit.fullDiff?.wire?.wiresRemoved?.length) && <div className="muted small">No WIRE changes</div>}
                   </div>
                 </section>
                 <section className="diff-group">
                   <h4><Icon name="code" size={13} /> CODE</h4>
-                  {diffCommit.fullDiff.code.files.length === 0 && <div className="muted small">No CODE changes</div>}
-                  {diffCommit.fullDiff.code.files.map((f: any) => (
+                  {!(diffCommit.fullDiff?.code?.files?.length) && <div className="muted small">No CODE changes</div>}
+                  {(diffCommit.fullDiff?.code?.files ?? []).map((f: any) => (
                     <div key={f.path} className="diff-file">
                       <div className="diff-file-head mono">
                         <span>{f.path}</span>
@@ -527,7 +640,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
                 </section>
                 <section className="diff-group">
                   <h4><Icon name="simulate" size={13} /> SIMULATE</h4>
-                  <div className="muted small">{diffCommit.fullDiff.sim.summary}</div>
+                  <div className="muted small">{diffCommit.fullDiff?.sim?.summary ?? 'No simulation diff recorded.'}</div>
                 </section>
                 <div className="commit-diff-actions">
                   <button type="button" className="btn btn-primary btn-sm" onClick={() => void restore(diffCommit.id, diffCommit.shortHash)} disabled={role === 'viewer' || restoringId === diffCommit.id}>

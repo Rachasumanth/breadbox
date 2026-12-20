@@ -121,10 +121,19 @@ export function Welcome({
     if (busy) return;
     const p = prompt.trim();
     if (!p) {
-      onOpenTemplate('tpl-obstacle-rover', { brokenDemo: true, projectName: 'rover_v1' });
+      onToast('Describe the robot you want to build, or pick a starter template below.');
+      promptRef.current?.focus();
       return;
     }
     onOpenAiBuild(p);
+  };
+
+  const handleImportFile = (file: File) => {
+    if (!/\.json$/i.test(file.name) && file.type !== 'application/json') {
+      onToast('Only Breadbox .json project files can be imported here. Attach STL files from the CAD panel inside a project.');
+      return;
+    }
+    onImportProject(file);
   };
 
   const filteredRail = catalog.filter(
@@ -168,7 +177,7 @@ export function Welcome({
                 <Icon name="mic" size={14} /> Voice
               </button>
               <button type="button" className="btn btn-outline btn-sm" onClick={() => importRef.current?.click()}>
-                <Icon name="paperclip" size={14} /> Attach STL
+                <Icon name="paperclip" size={14} /> Import JSON
               </button>
               <button type="button" className="btn btn-primary btn-sm mw-build-btn" onClick={submitPrompt} disabled={!!busy}>
                 {busy ? <Spinner small /> : <Icon name="sparkles" size={14} />} Build with AI Agent
@@ -179,7 +188,7 @@ export function Welcome({
           <h2 className="mw-h2">Starter Templates</h2>
           <div className="mw-templates">
             {STARTERS.map((c) => (
-              <button key={c.id} type="button" className="mw-template" onClick={() => openCard(c)}>
+              <button key={c.id} type="button" className="mw-template" onClick={() => openCard(c)} disabled={!!busy}>
                 <div className="mw-template-text">
                   <b>
                     {c.id === 'rover' ? 'Obstacle Rover' : c.id === 'plant' ? 'Smart Plant Care' : c.id === 'biped' ? 'Biped Robot' : 'Blank Canvas'}
@@ -202,7 +211,7 @@ export function Welcome({
           <div className="mw-recent">
             {projects.length === 0 && <div className="empty-note">No projects yet — pick a starter template above.</div>}
             {projects.slice(0, 5).map((p) => (
-              <button key={p.id} type="button" className="mw-recent-row" onClick={() => onOpenProject(p.id)}>
+              <button key={p.id} type="button" className="mw-recent-row" onClick={() => onOpenProject(p.id)} disabled={!!busy}>
                 <b>{p.name}</b>
                 <span>
                   Edited {timeAgo(p.updatedAt)} · {p.components} parts · {p.errors ? `${p.errors} faults` : '0 faults'}
@@ -238,7 +247,7 @@ export function Welcome({
           hidden
           onChange={(e) => {
             const f = e.target.files?.[0];
-            if (f) onImportProject(f);
+            if (f) handleImportFile(f);
             e.target.value = '';
           }}
         />
@@ -250,7 +259,11 @@ export function Welcome({
     if (label === 'Browse parts catalog') {
       setRailCategory('all');
       searchRef.current?.focus();
-      setAnswer('The Parts Library on the left lists all 29 verified components. Click a component to start a blank build with it, or open a starter template.');
+      setAnswer(
+        catalog.length > 0
+          ? `The Parts Library on the left lists ${catalog.length} verified components. Click a component to start a blank build with it, or open a starter template.`
+          : 'The Parts Library is currently loading or unavailable. Try refreshing if no components appear.',
+      );
     } else if (label === 'Import existing STL chassis') {
       importRef.current?.click();
       setAnswer('Choose a Breadbox project .json to import it — STL chassis files can be attached to a new build from the CAD panel once the project opens.');
@@ -304,7 +317,7 @@ export function Welcome({
             <Icon name="user" size={16} />
           </button>
           <button type="button" className="btn btn-outline" onClick={() => importRef.current?.click()}>
-            <Icon name="upload" size={14} /> Import Project (.json/STL)
+            <Icon name="upload" size={14} /> Import Project (.json)
           </button>
         </div>
       </header>
@@ -349,7 +362,11 @@ export function Welcome({
                 </span>
               </button>
             ))}
-            {filteredRail.length === 0 && <div className="empty-note">No parts found.</div>}
+            {filteredRail.length === 0 && (
+              <div className="empty-note">
+                {catalog.length === 0 ? 'Parts catalog is loading or unavailable.' : 'No parts match your search.'}
+              </div>
+            )}
           </div>
         </aside>
 
@@ -407,11 +424,11 @@ export function Welcome({
             </div>
             <div className="onb-foot">
               {busy ? (
-                <span>
+                <span role="status">
                   <Spinner small /> {busy}
                 </span>
               ) : (
-                <span>All starter projects come pre-wired and pass ERC + power checks.</span>
+                <span>Starter templates come pre-wired; run checks or ask AI Co-Pilot to fix any faults.</span>
               )}
             </div>
           </div>
@@ -447,20 +464,20 @@ export function Welcome({
                 <p>{answer}</p>
               </div>
             )}
-            {projects.length > 0 && (
-              <>
-                <div className="wr-section-title">Recent projects</div>
-                <div className="wr-recent">
-                  {projects.slice(0, 4).map((p) => (
-                    <button key={p.id} type="button" className="wr-recent-row" onClick={() => onOpenProject(p.id)}>
-                      <span className="wr-recent-name">{p.name}</span>
-                      <span className="wr-recent-meta mono">
-                        {p.components} parts · {timeAgo(p.updatedAt)} · {p.errors ? `${p.errors} faults` : '0 faults'}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </>
+            <div className="wr-section-title">Recent projects</div>
+            {projects.length > 0 ? (
+              <div className="wr-recent">
+                {projects.slice(0, 4).map((p) => (
+                  <button key={p.id} type="button" className="wr-recent-row" onClick={() => onOpenProject(p.id)} disabled={!!busy}>
+                    <span className="wr-recent-name">{p.name}</span>
+                    <span className="wr-recent-meta mono">
+                      {p.components} parts · {timeAgo(p.updatedAt)} · {p.errors ? `${p.errors} faults` : '0 faults'}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="empty-note">No saved projects yet — pick a starter template to begin.</div>
             )}
           </div>
           <div className="wr-composer">

@@ -5,11 +5,11 @@ import { createReadStream, existsSync, mkdirSync, copyFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 
+// Only copy the asyncify binaries actually loaded by onnxruntime-web/webgpu
+// (ort.webgpu.bundle.min.mjs). The non-asyncify builds (15 MB) are unused.
 const ORT_FILES = [
   'ort-wasm-simd-threaded.asyncify.wasm',
   'ort-wasm-simd-threaded.asyncify.mjs',
-  'ort-wasm-simd-threaded.wasm',
-  'ort-wasm-simd-threaded.mjs',
 ];
 const ORT_SRC_DIR = fileURLToPath(new URL('../../node_modules/onnxruntime-web/dist', import.meta.url));
 
@@ -39,12 +39,55 @@ function ortAssetsPlugin() {
   };
 }
 
+/**
+ * Drop duplicate hashed WASM assets emitted by Vite's static analysis of
+ * fallback `new URL('*.wasm', import.meta.url)` branches.
+ * Runtime loads `/wasm/mujoco.wasm` (via `locateFile` in SimWorker) and
+ * `/ort-assets/ort-wasm-simd-threaded.asyncify.wasm` (via `ort.env.wasm.wasmPaths`).
+ */
+function dedupeWasmAssetsPlugin() {
+  const duplicatePattern = /^assets\/(mujoco|ort-wasm-simd-threaded(?:\.asyncify)?)-[^/]+\.wasm$/;
+  return {
+    name: 'breadbox-dedupe-wasm-assets',
+    generateBundle(_options: unknown, bundle: Record<string, unknown>) {
+      for (const key of Object.keys(bundle)) {
+        if (duplicatePattern.test(key)) {
+          delete bundle[key];
+        }
+      }
+    },
+  };
+}
+
+function manualChunks(id: string): string | undefined {
+  if (!id.includes('node_modules')) return undefined;
+  const norm = id.replace(/\\/g, '/');
+  if (norm.includes('/node_modules/three/')) return 'vendor-three';
+  if (norm.includes('/node_modules/monaco-editor/')) return 'vendor-monaco';
+  if (
+    norm.includes('/node_modules/yjs/') ||
+    norm.includes('/node_modules/y-protocols/') ||
+    norm.includes('/node_modules/lib0/')
+  ) {
+    return 'vendor-yjs';
+  }
+  if (
+    norm.includes('/node_modules/react/') ||
+    norm.includes('/node_modules/react-dom/') ||
+    norm.includes('/node_modules/scheduler/')
+  ) {
+    return 'vendor-react';
+  }
+  if (norm.includes('/node_modules/zod/')) return 'vendor-zod';
+  return undefined;
+}
+
 const API = process.env.BREADBOX_API ?? 'http://localhost:4311';
 const RL_API = process.env.BREADBOX_RL_API ?? 'http://localhost:8000';
 const apiPaths = ['/health', '/catalog', '/templates', '/projects', '/verify', '/power', '/compile', '/simulate', '/bom', '/fix', '/agent', '/proposals', '/artifacts', '/share', '/classroom', '/comments', '/cad', '/sourcing', '/collab', '/cosim'];
 
 export default defineConfig({
-  plugins: [react(), ortAssetsPlugin()],
+  plugins: [react(), ortAssetsPlugin(), dedupeWasmAssetsPlugin()],
   resolve: {
     alias: {
       'monaco-editor/esm/vs/editor/editor.api.js': fileURLToPath(new URL('../../node_modules/monaco-editor/esm/vs/editor/editor.api.js', import.meta.url)),
@@ -52,7 +95,10 @@ export default defineConfig({
   },
   // The simulation worker lazy-loads ONNX Runtime Web (dynamic import → code splitting),
   // which requires ES module workers in the production build.
-  worker: { format: 'es' },
+  worker: {
+    format: 'es',
+    plugins: () => [dedupeWasmAssetsPlugin()],
+  },
   server: {
     port: 5173,
     proxy: {
@@ -62,5 +108,11 @@ export default defineConfig({
       '/api': { target: API, changeOrigin: true },
     },
   },
-  build: { outDir: 'dist', sourcemap: false },
+  build: {
+    outDir: 'dist',
+    sourcemap: false,
+    rollupOptions: {
+      output: { manualChunks },
+    },
+  },
 });

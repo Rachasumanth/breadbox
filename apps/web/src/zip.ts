@@ -26,8 +26,68 @@ function enc(s: string): Uint8Array {
   return new TextEncoder().encode(s);
 }
 
+export function sanitizeZipEntryName(raw: string): string {
+  const cleaned = String(raw ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/\\/g, '/')
+    .replace(/^[a-zA-Z]:/, '');
+  const segments = cleaned
+    .split('/')
+    .map((seg) =>
+      seg
+        .trim()
+        .replace(/[<>:"|?*]/g, '_')
+        .replace(/^\.+$/, ''),
+    )
+    .filter((seg) => seg.length > 0 && seg !== '.' && seg !== '..');
+  if (segments.length === 0) return 'file';
+  return segments.join('/');
+}
+
+export function sanitizeDownloadFilename(raw: string, fallback = 'download.zip'): string {
+  const base = String(raw ?? '')
+    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\\/:*?"<>|]+/g, '_')
+    .trim()
+    .replace(/^\.+/, '')
+    .replace(/\.+$/, '');
+  if (!base) return fallback;
+  return base.slice(0, 180);
+}
+
+function dedupeEntryName(name: string, used: Set<string>): string {
+  if (!used.has(name)) {
+    used.add(name);
+    return name;
+  }
+  const slash = name.lastIndexOf('/');
+  const dir = slash >= 0 ? name.slice(0, slash + 1) : '';
+  const file = slash >= 0 ? name.slice(slash + 1) : name;
+  const dot = file.lastIndexOf('.');
+  const stem = dot > 0 ? file.slice(0, dot) : file;
+  const ext = dot > 0 ? file.slice(dot) : '';
+  let i = 2;
+  let candidate = `${dir}${stem}_${i}${ext}`;
+  while (used.has(candidate)) {
+    i += 1;
+    candidate = `${dir}${stem}_${i}${ext}`;
+  }
+  used.add(candidate);
+  return candidate;
+}
+
 export function base64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64);
+  const normalized = String(b64 ?? '').replace(/\s+/g, '');
+  if (!normalized) return new Uint8Array(0);
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(normalized)) {
+    throw new Error('Invalid base64 data.');
+  }
+  let bin: string;
+  try {
+    bin = atob(normalized);
+  } catch {
+    throw new Error('Invalid base64 data.');
+  }
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
@@ -39,10 +99,12 @@ export function buildZip(entries: ZipEntry[]): Uint8Array {
   const dosDate = (((now.getFullYear() - 1980) & 0x7f) << 9) | (((now.getMonth() + 1) & 0x0f) << 5) | (now.getDate() & 0x1f);
   const chunks: Uint8Array[] = [];
   const central: Uint8Array[] = [];
+  const usedNames = new Set<string>();
   let offset = 0;
 
   for (const entry of entries) {
-    const name = enc(entry.name);
+    const safeName = dedupeEntryName(sanitizeZipEntryName(entry.name), usedNames);
+    const name = enc(safeName);
     const data = typeof entry.data === 'string' ? enc(entry.data) : entry.data;
     const crc = crc32(data);
 
@@ -110,14 +172,26 @@ export function buildZip(entries: ZipEntry[]): Uint8Array {
 }
 
 export function downloadZip(filename: string, entries: ZipEntry[]): void {
+  const safeFilename = sanitizeDownloadFilename(filename, 'export.zip');
   const bytes = buildZip(entries);
   const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/zip' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  let revokeImmediately = false;
+  try {
+    a.href = url;
+    a.download = safeFilename;
+    document.body.appendChild(a);
+    a.click();
+  } catch (e) {
+    revokeImmediately = true;
+    throw e;
+  } finally {
+    a.remove();
+    if (revokeImmediately) {
+      URL.revokeObjectURL(url);
+    } else {
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+  }
 }

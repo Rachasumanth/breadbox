@@ -71,24 +71,19 @@ function parsePlotLines(lines: string[]): Array<{ t: number; values: Record<stri
   return out;
 }
 
-function makeSyntheticSerial(): string[] {
-  const lines: string[] = [];
-  for (let i = 0; i < 40; i++) {
-    lines.push(`dist_cm:${(35 + Math.sin(i / 4) * 12).toFixed(1)},pwm:${Math.round(150 + Math.sin(i / 3) * 40)},steer:${Math.round(Math.sin(i / 4) * 25)}`);
-  }
-  return lines;
-}
-
 export function DebugWorkbench(props: Props) {
   const { doc, catalog, board, compileRes, diagnostics, drifts, simEngine, debugSession, tab, onTab, expanded, onToggleExpanded, onJump, onFixWithAI, onUpdateWire, onRevertCode, breakpoints, onRemoveBreakpoint, debugLine, onDebugControl, watchExpressions, onWatchExpressions, onToast } = props;
 
-  // Poll the live simulation engine at ~10 Hz for the debug workbench (avoids 60 Hz React churn).
+  // Poll the live simulation engine at ~8 Hz for the debug workbench (avoids 60 Hz React churn).
   const simState = simEngine?.state ?? null;
   const [rev, setRev] = useState(0);
   const [history, setHistory] = useState<Array<{ t: number; signals: Record<string, number> }>>([]);
+  const [simClearOffset, setSimClearOffset] = useState(0);
   const historyRef = useRef(history);
   historyRef.current = history;
   useEffect(() => {
+    setHistory([]);
+    setSimClearOffset(0);
     if (!simEngine) return;
     const iv = setInterval(() => {
       const frame = simEngine.latestFrame;
@@ -112,7 +107,10 @@ export function DebugWorkbench(props: Props) {
     }, 120);
     return () => clearInterval(iv);
   }, [simEngine]);
-  const serialLines = simEngine ? simEngine.serial.map((s) => s.text) : [];
+  const rawSimSerial = simEngine ? simEngine.serial : [];
+  const effectiveClearOffset = rawSimSerial.length < simClearOffset ? 0 : simClearOffset;
+  const simSerialEntries = rawSimSerial.slice(effectiveClearOffset);
+  const serialLines = simSerialEntries.map((s) => s.text);
   const [serialSource, setSerialSource] = useState<'sim' | 'usb'>('sim');
   const [baud, setBaud] = useState(115200);
   const [timestamps, setTimestamps] = useState(true);
@@ -122,6 +120,7 @@ export function DebugWorkbench(props: Props) {
   const [serialInput, setSerialInput] = useState('');
   const [localSerial, setLocalSerial] = useState<Array<{ t: number; text: string; dir: 'rx' | 'tx' | 'sys' }>>([]);
   const [plotPaused, setPlotPaused] = useState(false);
+  const [pausedPlotData, setPausedPlotData] = useState<Array<{ t: number; values: Record<string, number> }> | null>(null);
   const [hiddenSeries, setHiddenSeries] = useState<Set<string>>(new Set());
   const [timebase, setTimebase] = useState<'auto' | '1s' | '500ms' | '100ms'>('auto');
   const [selectedChannels, setSelectedChannels] = useState<Set<string>>(new Set());
@@ -148,14 +147,22 @@ export function DebugWorkbench(props: Props) {
   // Serial plotter series
   const plotData = useMemo(() => {
     const source = serialSource === 'sim' ? serialLines : localSerial.map((l) => l.text);
-    return parsePlotLines(source.length > 0 ? source : debugSession ? [] : []);
+    return parsePlotLines(source);
   }, [serialSource, serialLines, localSerial]);
+  const plotted = plotPaused && pausedPlotData ? pausedPlotData : plotData;
   const seriesKeys = useMemo(() => {
     const keys = new Set<string>();
-    for (const d of plotData) for (const k of Object.keys(d.values)) keys.add(k);
+    for (const d of plotted) for (const k of Object.keys(d.values)) keys.add(k);
     return [...keys];
-  }, [plotData]);
-  const plotted = plotPaused ? plotData : plotData;
+  }, [plotted]);
+
+  const windowedHistory = useMemo(() => {
+    if (timebase === 'auto' || history.length === 0) return history;
+    const spanSec = timebase === '1s' ? 10 : timebase === '500ms' ? 5 : 1;
+    const latestT = history[history.length - 1].t;
+    const sliced = history.filter((h) => latestT - h.t <= spanSec);
+    return sliced.length > 0 ? sliced : history.slice(-1);
+  }, [history, timebase]);
 
   // Logic analyzer channels
   const activityKeys = useMemo(() => {
@@ -178,7 +185,7 @@ export function DebugWorkbench(props: Props) {
   const channels = selectedChannels.size > 0 ? [...selectedChannels].filter((k) => history.some((h) => k in h.signals)) : activityKeys.slice(0, 4);
 
   const measureChannel = (key: string) => {
-    const vals = history.map((h) => h.signals[key] ?? 0);
+    const vals = windowedHistory.map((h) => h.signals[key] ?? 0);
     if (vals.length < 4) return { freqHz: 0, duty: 0 };
     let high = 0;
     let edges = 0;
@@ -186,7 +193,7 @@ export function DebugWorkbench(props: Props) {
       if (vals[i] > 0.5) high++;
       if (i > 0 && (vals[i] > 0.5) !== (vals[i - 1] > 0.5)) edges++;
     }
-    const spanSec = Math.max(0.05, ((history[history.length - 1]?.t ?? 0) - (history[0]?.t ?? 0)));
+    const spanSec = Math.max(0.05, ((windowedHistory[windowedHistory.length - 1]?.t ?? 0) - (windowedHistory[0]?.t ?? 0)));
     const freqHz = spanSec > 0 ? edges / 2 / spanSec : 0;
     return { freqHz: Math.round(freqHz * 10) / 10, duty: Math.round((high / vals.length) * 1000) / 10 };
   };
@@ -216,13 +223,17 @@ export function DebugWorkbench(props: Props) {
       });
   }, [doc, catalog, board, simEngine, rev]);
 
-  const serialToShow = serialSource === 'sim' ? serialLines.map((text, i) => ({ t: i, text, dir: 'rx' as const })) : localSerial;
+  const serialToShow = serialSource === 'sim' ? simSerialEntries.map((s) => ({ t: s.t, text: s.text, dir: 'rx' as const })) : localSerial;
   const filteredSerial = serialToShow.filter((l) => !serialFilter || l.text.toLowerCase().includes(serialFilter.toLowerCase()));
 
   const sendSerial = () => {
     if (!serialInput.trim()) return;
-    setLocalSerial((prev) => [...prev.slice(-200), { t: Date.now(), text: serialInput, dir: 'tx' }, { t: Date.now(), text: `(queued to ${serialSource === 'sim' ? 'simulated MCU' : 'USB'} @ ${baud} baud)`, dir: 'sys' }]);
-    setSerialInput('');
+    const msg =
+      serialSource === 'sim'
+        ? 'Serial TX to the simulated MCU is not supported yet.'
+        : 'Use the Hardware USB panel (right sidebar) to send serial data over WebSerial.';
+    setLocalSerial((prev) => [...prev.slice(-200), { t: Date.now(), text: `[not sent] ${msg}`, dir: 'sys' }]);
+    onToast(msg);
   };
 
   const renderBuild = () => (
@@ -316,26 +327,44 @@ export function DebugWorkbench(props: Props) {
         <label className="check-row"><input type="checkbox" checked={hexView} onChange={(e) => setHexView(e.target.checked)} /><span>Hex</span></label>
         <label className="check-row"><input type="checkbox" checked={autoscroll} onChange={(e) => setAutoscroll(e.target.checked)} /><span>Autoscroll</span></label>
         <input className="wb-filter" placeholder="Search / filter…" value={serialFilter} onChange={(e) => setSerialFilter(e.target.value)} />
-        <button type="button" className="mini-btn" onClick={() => { setLocalSerial([]); onToast('Serial buffer cleared.'); }}>Clear</button>
-        <button type="button" className="mini-btn" onClick={() => downloadText(`serial-${Date.now()}.log`, filteredSerial.map((l) => `${timestamps ? `[${l.t}] ` : ''}${l.text}`).join('\n'), 'text/plain')}>Export .log</button>
+        <button
+          type="button"
+          className="mini-btn"
+          onClick={() => {
+            if (serialSource === 'sim') setSimClearOffset(rawSimSerial.length);
+            else setLocalSerial([]);
+            onToast('Serial buffer cleared.');
+          }}
+        >
+          Clear
+        </button>
+        <button type="button" className="mini-btn" onClick={() => downloadText(`serial-${Date.now()}.log`, filteredSerial.map((l) => `${timestamps ? `[${serialSource === 'sim' ? `${l.t.toFixed(2)}s` : new Date(l.t).toISOString()}] ` : ''}${l.text}`).join('\n'), 'text/plain')}>Export .log</button>
       </div>
       <div className="wb-serial-body mono">
         {filteredSerial.length === 0 && (
           <div className="term-line dim">
-            {serialSource === 'sim' ? 'No serial output yet. Compile & run the firmware in SIMULATE (or click Run & Debug in Sim).' : 'No USB serial data. Connect a board in the Hardware USB tab.'}
+            {serialSource === 'sim'
+              ? 'No serial output yet. Compile & run the firmware in SIMULATE (or click Run & Debug in Sim).'
+              : 'Live USB serial RX/TX is handled in the Hardware USB panel (right sidebar).'}
           </div>
         )}
         {filteredSerial.map((l, i) => (
           <div key={i} className={`wb-serial-line is-${l.dir}`}>
-            {timestamps && <span className="wb-ts">{typeof l.t === 'number' ? `#${l.t}` : new Date(l.t).toISOString().slice(11, 23)}</span>}
+            {timestamps && <span className="wb-ts">{serialSource === 'sim' ? `${l.t.toFixed(2)}s` : new Date(l.t).toISOString().slice(11, 23)}</span>}
             {hexView ? Array.from(new TextEncoder().encode(l.text)).map((b) => b.toString(16).padStart(2, '0')).join(' ') : l.text}
           </div>
         ))}
         <div ref={serialEndRef} />
       </div>
       <div className="wb-serial-input">
-        <input value={serialInput} onChange={(e) => setSerialInput(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && sendSerial()} placeholder="Send line to serial…" aria-label="Serial send box" />
-        <button type="button" className="btn btn-primary btn-xs" onClick={sendSerial}><Icon name="send" size={12} /> Send</button>
+        <input
+          value={serialInput}
+          onChange={(e) => setSerialInput(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && sendSerial()}
+          placeholder={serialSource === 'sim' ? 'Serial TX to simulated MCU not yet supported' : 'Use Hardware USB panel to transmit over WebSerial'}
+          aria-label="Serial send box"
+        />
+        <button type="button" className="btn btn-primary btn-xs" onClick={sendSerial} title={serialSource === 'sim' ? 'Not yet supported in simulation' : 'Use Hardware USB panel for USB TX'}><Icon name="send" size={12} /> Send</button>
       </div>
     </div>
   );
@@ -353,7 +382,21 @@ export function DebugWorkbench(props: Props) {
       <div className="wb-plotter">
         <div className="wb-toolbar">
           <b>Serial Plotter</b>
-          <button type="button" className="mini-btn" onClick={() => setPlotPaused(!plotPaused)}>{plotPaused ? 'Resume' : 'Pause'}</button>
+          <button
+            type="button"
+            className="mini-btn"
+            onClick={() => {
+              if (!plotPaused) {
+                setPausedPlotData(plotData);
+                setPlotPaused(true);
+              } else {
+                setPausedPlotData(null);
+                setPlotPaused(false);
+              }
+            }}
+          >
+            {plotPaused ? 'Resume' : 'Pause'}
+          </button>
           {seriesKeys.map((k, i) => (
             <button key={k} type="button" className={`series-chip ${hiddenSeries.has(k) ? 'is-off' : ''}`} onClick={() => setHiddenSeries((prev) => { const n = new Set(prev); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>
               <i style={{ background: palette[i % palette.length] }} /> {k}
@@ -388,10 +431,14 @@ export function DebugWorkbench(props: Props) {
     const rowH = 34;
     const H = Math.max(120, channels.length * rowH + 30);
     const palette = ['#ff5500', '#2563eb', '#00b86b', '#9333ea', '#e02424', '#0891b2', '#b45309', '#374151'];
-    const decoderI2c = Object.values(doc.components)
+    const i2cParts = Object.values(doc.components)
       .map((c) => catalog.find((p) => p.id === c.partId))
       .filter((p) => p && (p.id.includes('ssd1306') || p.id.includes('lcd') || p.id.includes('mpu6050') || p.id.includes('bmp280')))
-      .map((p) => ({ name: p!.name, addr: p!.id.includes('ssd1306') ? '0x3C' : p!.id.includes('lcd') ? '0x27' : p!.id.includes('mpu6050') ? '0x68' : '0x76', rw: 'W 0x00..0x7F' }));
+      .map((p) => ({ name: p!.name, addr: p!.id.includes('ssd1306') ? '0x3C' : p!.id.includes('lcd') ? '0x27' : p!.id.includes('mpu6050') ? '0x68' : '0x76' }));
+    const spiParts = Object.values(doc.components)
+      .map((c) => catalog.find((p) => p.id === c.partId))
+      .filter((p) => p && (p.id.includes('tft') || p.id.includes('rfid') || p.id.includes('max7219')))
+      .map((p) => p!.name);
     return (
       <div className="wb-logic">
         <div className="wb-toolbar">
@@ -404,9 +451,9 @@ export function DebugWorkbench(props: Props) {
               {k}
             </button>
           ))}
-          <button type="button" className="mini-btn" onClick={() => downloadText(`logic-${Date.now()}.csv`, ['t,' + channels.join(',')].concat(history.map((h) => `${h.t},${channels.map((c) => h.signals[c] ?? 0).join(',')}`)).join('\n'), 'text/csv')}>Export CSV</button>
+          <button type="button" className="mini-btn" onClick={() => downloadText(`logic-${Date.now()}.csv`, ['t,' + channels.join(',')].concat(windowedHistory.map((h) => `${h.t},${channels.map((c) => h.signals[c] ?? 0).join(',')}`)).join('\n'), 'text/csv')}>Export CSV</button>
         </div>
-        {history.length === 0 && <div className="empty-note">No waveform samples yet — click Run &amp; Debug in Sim to stream GPIO traces.</div>}
+        {windowedHistory.length === 0 && <div className="empty-note">No waveform samples yet — click Run &amp; Debug in Sim to stream GPIO traces.</div>}
         <svg className="wb-chart" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
           <rect x={0} y={0} width={W} height={H} fill="#fbfbf9" />
           {channels.map((ch, ci) => {
@@ -414,8 +461,8 @@ export function DebugWorkbench(props: Props) {
             const yHi = yTop + 4;
             const yLo = yTop + rowH - 12;
             const pts: string[] = [];
-            history.forEach((h, i) => {
-              const x = history.length <= 1 ? 0 : (i / (history.length - 1)) * W;
+            windowedHistory.forEach((h, i) => {
+              const x = windowedHistory.length <= 1 ? 0 : (i / (windowedHistory.length - 1)) * W;
               const y = (h.signals[ch] ?? 0) > 0.5 ? yHi : yLo;
               if (pts.length === 0) pts.push(`${x.toFixed(1)},${y.toFixed(1)}`);
               else {
@@ -436,18 +483,32 @@ export function DebugWorkbench(props: Props) {
         <div className="wb-decoders">
           <div className="wb-decoder-card">
             <b>UART</b>
-            <div className="mono">{serialLines.slice(-4).map((l, i) => <div key={i}>TX/RX 9600 8N1 · {l.slice(0, 60)}</div>)}{serialLines.length === 0 && <span className="muted">No UART frames yet</span>}</div>
+            <div className="mono">{serialLines.slice(-4).map((l, i) => <div key={i}>{l.slice(0, 60)}</div>)}{serialLines.length === 0 && <span className="muted">No UART output yet</span>}</div>
           </div>
           <div className="wb-decoder-card">
             <b>I2C</b>
-            <div className="mono">{decoderI2c.length ? decoderI2c.map((d, i) => <div key={i}>START · {d.addr} {d.name} · {d.rw} · STOP</div>) : <span className="muted">No I2C devices wired</span>}</div>
+            <div className="mono">
+              {i2cParts.length ? (
+                <>
+                  <span className="muted">Protocol decoder not yet implemented.</span>
+                  {i2cParts.map((d, i) => <div key={i}>Detected: {d.name} (typical addr {d.addr})</div>)}
+                </>
+              ) : (
+                <span className="muted">No I2C devices wired</span>
+              )}
+            </div>
           </div>
           <div className="wb-decoder-card">
             <b>SPI</b>
             <div className="mono">
-              {Object.values(doc.components).some((c) => c.partId.includes('tft') || c.partId.includes('rfid') || c.partId.includes('max7219'))
-                ? <div>MOSI 0x9F · MISO 0x00 · SCK 4 MHz · CS LOW</div>
-                : <span className="muted">No SPI devices wired</span>}
+              {spiParts.length ? (
+                <>
+                  <span className="muted">Protocol decoder not yet implemented.</span>
+                  {spiParts.map((name, i) => <div key={i}>Detected: {name}</div>)}
+                </>
+              ) : (
+                <span className="muted">No SPI devices wired</span>
+              )}
             </div>
           </div>
         </div>
@@ -470,7 +531,8 @@ export function DebugWorkbench(props: Props) {
       <div className="wb-debug-grid">
         <div className="wb-debug-card">
           <div className="wb-debug-title">Breakpoints</div>
-          {breakpoints.length === 0 && <div className="muted small">Click the gutter glyph margin in the editor to add a breakpoint.</div>}
+          {breakpoints.length === 0 && <div className="muted small">Click the gutter glyph margin in the editor to add a marker.</div>}
+          <div className="muted small">Editor markers only — sim worker does not pause on source lines.</div>
           {breakpoints.map((line) => (
             <div key={line} className="bp-row mono">
               <span className="bp-dot" /> line {line}
@@ -478,23 +540,42 @@ export function DebugWorkbench(props: Props) {
             </div>
           ))}
           <div className="wb-debug-title">Call Stack</div>
-          <div className="mono small">{debugLine ? `loop()  main.cpp:${debugLine}` : 'setup() / loop()'}<br />{`avr8js · PC ${simEngine?.latestFrame ? Math.round((simEngine.latestFrame.simTime ?? 0) * 1000) % 0xffff : 0}`}</div>
+          <div className="mono small">
+            {debugLine ? `marker line ${debugLine}` : 'Live PC / call stack unavailable'}
+            <br />
+            <span className="muted">Sim runtime exposes pin states, simTime &amp; serial only.</span>
+          </div>
         </div>
         <div className="wb-debug-card">
           <div className="wb-debug-title">Watch</div>
           <div className="watch-add">
-            <input value={newWatch} onChange={(e) => setNewWatch(e.target.value)} placeholder="Add expression e.g. digitalRead(9), dist_cm" onKeyDown={(e) => { if (e.key === 'Enter' && newWatch.trim()) { onWatchExpressions([...watchExpressions, newWatch.trim()]); setNewWatch(''); } }} />
+            <input value={newWatch} onChange={(e) => setNewWatch(e.target.value)} placeholder="millis(), digitalRead(9), batteryV, currentA" onKeyDown={(e) => { if (e.key === 'Enter' && newWatch.trim()) { onWatchExpressions([...watchExpressions, newWatch.trim()]); setNewWatch(''); } }} />
             <button type="button" className="mini-btn" onClick={() => { if (newWatch.trim()) { onWatchExpressions([...watchExpressions, newWatch.trim()]); setNewWatch(''); } }}>+</button>
           </div>
           {watchExpressions.map((expr, i) => {
             const frame = simEngine?.latestFrame;
             let val = '—';
-            const pinMatch = expr.match(/digitalRead\((\d+)\)/);
-            if (pinMatch) {
-              const key = Object.keys(frame?.mcu?.activity ?? {}).find((k) => k.endsWith(`.D${pinMatch[1]}`));
-              val = key ? ((frame!.mcu!.activity![key].signal ?? 0) > 0.5 ? 'HIGH (1)' : 'LOW (0)') : 'LOW (0)';
-            } else if (expr.includes('millis')) val = `${Math.round((frame?.simTime ?? 0) * 1000)}`;
-            else if (frame?.electrical) val = `${frame.electrical.batteryV.toFixed(2)} V · ${frame.electrical.totalCurrentA.toFixed(2)} A`;
+            const trimmed = expr.trim();
+            const pinMatch = trimmed.match(/^digitalRead\(\s*(\d+)\s*\)$/);
+            if (!frame) {
+              val = '— (no sim frame)';
+            } else if (pinMatch) {
+              const pinName = `D${pinMatch[1]}`;
+              if (frame.mcu?.pins && pinName in frame.mcu.pins) {
+                val = Number(frame.mcu.pins[pinName]) > 0.5 ? 'HIGH (1)' : 'LOW (0)';
+              } else {
+                const key = Object.keys(frame.mcu?.activity ?? {}).find((k) => k.endsWith(`.${pinName}`));
+                val = key ? ((frame.mcu!.activity![key].signal ?? 0) > 0.5 ? 'HIGH (1)' : 'LOW (0)') : '— (untracked)';
+              }
+            } else if (trimmed === 'millis()' || trimmed === 'millis') {
+              val = `${Math.round((frame.simTime ?? 0) * 1000)} ms`;
+            } else if (/^batteryV$/i.test(trimmed) || /^voltage$/i.test(trimmed)) {
+              val = frame.electrical ? `${frame.electrical.batteryV.toFixed(2)} V` : '—';
+            } else if (/^currentA$/i.test(trimmed) || /^current$/i.test(trimmed)) {
+              val = frame.electrical ? `${frame.electrical.totalCurrentA.toFixed(2)} A` : '—';
+            } else {
+              val = 'unsupported expr';
+            }
             return (
               <div key={`${expr}-${i}`} className="watch-row mono">
                 <span>{expr}</span>

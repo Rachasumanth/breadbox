@@ -3,7 +3,6 @@ import type { SimEngineClient } from '../../sim/SimEngineClient';
 import { useSimState } from '../../sim/useSimEngine';
 import { Icon } from '../icons';
 import {
-  fetchRlArtifactText,
   loadRlPolicyBundle,
   rewardPrompt,
   rlArtifactUrl,
@@ -273,13 +272,17 @@ export function RLStudio({
           <h3>RL Studio</h3>
           <p>Train a policy on the detached backend VM, watch real PPO metrics, then load the ONNX checkpoint into the 3D sandbox.</p>
         </div>
-        <span className={`pill ${backend.connected ? 'is-ok' : 'is-bad'}`}>{backend.label}</span>
+        <span className={`pill ${rl.connected && backend.connected ? 'is-ok' : 'is-bad'}`}>
+          {rl.connected ? backend.label : backend.connected ? 'RL Backend: Offline' : backend.label}
+        </span>
       </div>
 
       {!rl.connected && (
         <div className="rl-note is-warn">
           <Icon name="info" size={14} />
-          <span>RL backend offline. Start the FastAPI engine on the VM: <code>backend/rl_engine/.venv/bin/python -m uvicorn rl_engine.main:app --port 8000</code></span>
+          <span>
+            RL backend offline{rl.healthError ? `: ${rl.healthError}` : '.'} Start the FastAPI engine on the VM: <code>backend/rl_engine/.venv/bin/python -m uvicorn rl_engine.main:app --port 8000</code>
+          </span>
         </div>
       )}
       {rl.connected && rl.health && (
@@ -345,7 +348,12 @@ export function RLStudio({
               </span>
             )}
           </div>
-          {artifactError && <div className="rl-error">{artifactError}</div>}
+          {job.error && (
+            <div className="rl-error" role="alert">
+              Job error: {job.error}
+            </div>
+          )}
+          {artifactError && <div className="rl-error" role="alert">{artifactError}</div>}
 
           <div className="rl-charts">
             <div className="rl-chart-card">

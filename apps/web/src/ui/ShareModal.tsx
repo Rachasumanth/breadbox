@@ -1,9 +1,56 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ProjectDoc } from '../types';
 import type { AuthUser } from '../auth';
 import { createInvite, listInvites, listMembers, removeMember, revokeInvite, updateMemberRole, type ProjectInvite, type ProjectMember } from '../api';
 import { Icon } from './icons';
 import { Spinner } from './controls';
+
+function safeInviteUrl(path: string | undefined): string {
+  if (!path || !path.startsWith('/') || path.startsWith('//')) return '';
+  try {
+    const parsed = new URL(path, window.location.origin);
+    if (parsed.origin !== window.location.origin) return '';
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.href;
+  } catch {
+    return '';
+  }
+}
+
+async function copyTextWithFallback(text: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      /* fall through to textarea fallback */
+    }
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+function formatExpiryDate(iso: string | null | undefined): string {
+  if (!iso) return 'never expires';
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? 'unknown expiry' : `expires ${d.toLocaleDateString()}`;
+}
 
 export function ShareModal({
   doc,
@@ -21,19 +68,45 @@ export function ShareModal({
   const [invite, setInvite] = useState<ProjectInvite | null>(null);
   const [invites, setInvites] = useState<ProjectInvite[]>([]);
   const [members, setMembers] = useState<ProjectMember[]>([]);
+  const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const docIdRef = useRef(doc.id);
+  docIdRef.current = doc.id;
 
   const isLocalProject = doc.meta.ownerId === 'local';
 
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   const load = async () => {
     if (isLocalProject) return;
+    const targetDocId = doc.id;
+    setLoading(true);
     try {
-      const [inv, mem] = await Promise.all([listInvites(doc.id), listMembers(doc.id)]);
+      const [inv, mem] = await Promise.all([listInvites(targetDocId), listMembers(targetDocId)]);
+      if (!mountedRef.current || docIdRef.current !== targetDocId) return;
       setInvites(inv.invites);
       setMembers(mem.members);
+      setError(null);
     } catch (e) {
-      setError((e as Error).message);
+      if (!mountedRef.current || docIdRef.current !== targetDocId) return;
+      setError((e as Error).message || 'Failed to load collaborators.');
+    } finally {
+      if (mountedRef.current && docIdRef.current === targetDocId) setLoading(false);
     }
   };
   useEffect(() => {
@@ -43,9 +116,11 @@ export function ShareModal({
 
   const me = members.find((m) => m.userId === user.id);
   const isOwner = me?.role === 'owner' || doc.meta.ownerId === user.id;
-  const inviteUrl = invite ? `${window.location.origin}${invite.path}` : '';
+  const canInvite = isOwner || me?.role === 'editor';
+  const inviteUrl = invite ? safeInviteUrl(invite.path) : '';
 
   const generate = async () => {
+    if (isLocalProject || !canInvite) return;
     setBusy('Creating invite link…');
     setError(null);
     try {
@@ -53,51 +128,91 @@ export function ShareModal({
         role,
         expiresInDays: expiry === 'never' ? null : Number(expiry),
       });
+      if (!mountedRef.current) return;
+      const url = safeInviteUrl(res.invite.path);
+      if (!url) throw new Error('Server returned an invalid invite URL.');
       setInvite(res.invite);
       await load();
-      const url = `${window.location.origin}${res.invite.path}`;
-      try {
-        await navigator.clipboard.writeText(url);
-        onToast('Invite link copied to clipboard.');
-      } catch {
-        onToast('Invite link ready — copy it below.');
-      }
+      const copied = await copyTextWithFallback(url);
+      onToast(copied ? 'Invite link copied to clipboard.' : 'Invite link ready — select and copy it below.');
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current) setError((e as Error).message || 'Failed to create invite link.');
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   };
 
   const regenerate = async () => {
+    if (isLocalProject || !canInvite) return;
     setBusy('Regenerating link…');
+    setError(null);
     try {
       // Revoke all active invites then create a fresh one with the same role/expiry.
       for (const inv of invites.filter((i) => !i.revokedAt)) await revokeInvite(inv.id);
       const res = await createInvite(doc.id, { role, expiresInDays: expiry === 'never' ? null : Number(expiry) });
+      if (!mountedRef.current) return;
+      const url = safeInviteUrl(res.invite.path);
+      if (!url) throw new Error('Server returned an invalid invite URL.');
       setInvite(res.invite);
       await load();
-      onToast('Invite link regenerated — previous links revoked.');
+      const copied = await copyTextWithFallback(url);
+      onToast(copied ? 'Invite link regenerated & copied — previous links revoked.' : 'Invite link regenerated — previous links revoked.');
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current) setError((e as Error).message || 'Failed to regenerate invite link.');
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   };
 
   const copy = async () => {
     if (!inviteUrl) return;
+    const ok = await copyTextWithFallback(inviteUrl);
+    onToast(ok ? 'Invite link copied.' : 'Could not copy automatically — select the link and copy manually.');
+  };
+
+  const handleRoleChange = async (userId: string, nextRole: 'editor' | 'viewer') => {
+    setBusy('Updating role…');
+    setError(null);
     try {
-      await navigator.clipboard.writeText(inviteUrl);
-      onToast('Invite link copied.');
-    } catch {
-      onToast(inviteUrl);
+      await updateMemberRole(doc.id, userId, nextRole);
+      await load();
+    } catch (e) {
+      if (mountedRef.current) setError((e as Error).message || 'Failed to update member role.');
+    } finally {
+      if (mountedRef.current) setBusy(null);
+    }
+  };
+
+  const handleRemoveMember = async (userId: string) => {
+    setBusy('Removing member…');
+    setError(null);
+    try {
+      await removeMember(doc.id, userId);
+      await load();
+    } catch (e) {
+      if (mountedRef.current) setError((e as Error).message || 'Failed to remove member.');
+    } finally {
+      if (mountedRef.current) setBusy(null);
+    }
+  };
+
+  const handleRevokeInvite = async (inviteId: string) => {
+    setBusy('Revoking link…');
+    setError(null);
+    try {
+      await revokeInvite(inviteId);
+      if (invite?.id === inviteId) setInvite(null);
+      await load();
+    } catch (e) {
+      if (mountedRef.current) setError((e as Error).message || 'Failed to revoke invite link.');
+    } finally {
+      if (mountedRef.current) setBusy(null);
     }
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal share-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Share and invite collaborators">
+      <div className="modal share-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Share and invite collaborators">
         <div className="modal-head">
           <b>Share “{doc.meta.name}”</b>
           <button type="button" className="mini-icon" onClick={onClose} aria-label="Close share modal">
@@ -110,29 +225,34 @@ export function ShareModal({
             <Icon name="warning" size={13} /> This project is stored only on this device. Sign in with email to save it to the cloud, then invite links will work.
           </div>
         )}
+        {!loading && !isLocalProject && me?.role === 'viewer' && (
+          <div className="auth-error">
+            <Icon name="info" size={13} /> View-only access — ask the project owner or an editor to create invite links.
+          </div>
+        )}
 
         <div className="share-grid">
           <label className="share-field">
             <span>Role</span>
-            <select value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'viewer')} aria-label="Invite role">
+            <select value={role} onChange={(e) => setRole(e.target.value as 'editor' | 'viewer')} aria-label="Invite role" disabled={isLocalProject || !canInvite}>
               <option value="editor">Can Edit</option>
               <option value="viewer">Can View (read-only)</option>
             </select>
           </label>
           <label className="share-field">
             <span>Link expires</span>
-            <select value={expiry} onChange={(e) => setExpiry(e.target.value as '7' | '30' | 'never')} aria-label="Invite expiry">
+            <select value={expiry} onChange={(e) => setExpiry(e.target.value as '7' | '30' | 'never')} aria-label="Invite expiry" disabled={isLocalProject || !canInvite}>
               <option value="7">In 7 days</option>
               <option value="30">In 30 days</option>
               <option value="never">Never</option>
             </select>
           </label>
-          <button type="button" className="btn btn-primary" onClick={() => void generate()} disabled={isLocalProject || !!busy || !isOwner && me?.role !== 'editor' && !me}>
+          <button type="button" className="btn btn-primary" onClick={() => void generate()} disabled={isLocalProject || !!busy || loading || !canInvite}>
             {busy ? <Spinner small /> : <Icon name="share" size={14} />} Create invite link
           </button>
         </div>
 
-        {invite && (
+        {invite && inviteUrl && (
           <div className="share-link-card">
             <div className="share-link-label">Invite link · {invite.role === 'viewer' ? 'View only' : 'Can edit'}</div>
             <div className="share-link-row">
@@ -142,7 +262,7 @@ export function ShareModal({
               </button>
             </div>
             <div className="share-link-actions">
-              <button type="button" className="link-btn" onClick={() => void regenerate()} disabled={!!busy}>
+              <button type="button" className="link-btn" onClick={() => void regenerate()} disabled={!!busy || !canInvite}>
                 <Icon name="refresh" size={12} /> Revoke &amp; regenerate link
               </button>
               {invites.filter((i) => !i.revokedAt).length > 0 && (
@@ -152,10 +272,20 @@ export function ShareModal({
           </div>
         )}
 
-        {error && <div className="auth-error"><Icon name="warning" size={13} /> {error}</div>}
+        {error && (
+          <div className="auth-error" role="alert">
+            <Icon name="warning" size={13} /> {error}
+          </div>
+        )}
 
         <div className="share-section-title">Active collaborators <span className="muted">{members.length}</span></div>
         <div className="share-members">
+          {loading && members.length === 0 && (
+            <div className="empty-note" role="status"><Spinner small /> Loading collaborators…</div>
+          )}
+          {!loading && !isLocalProject && members.length === 0 && !error && (
+            <div className="empty-note">No collaborators yet — create an invite link to invite teammates.</div>
+          )}
           {members.map((m) => (
             <div key={m.userId} className="share-member-row">
               <span className={`member-online ${m.online ? 'is-on' : ''}`} title={m.online ? 'Online' : 'Offline'} />
@@ -170,11 +300,23 @@ export function ShareModal({
                 <span className="pill is-ok">Owner</span>
               ) : isOwner ? (
                 <>
-                  <select value={m.role} onChange={(e) => void updateMemberRole(doc.id, m.userId, e.target.value as 'editor' | 'viewer').then(load)} aria-label={`Role for ${m.email}`}>
+                  <select
+                    value={m.role}
+                    disabled={!!busy}
+                    onChange={(e) => void handleRoleChange(m.userId, e.target.value as 'editor' | 'viewer')}
+                    aria-label={`Role for ${m.email ?? m.name}`}
+                  >
                     <option value="editor">Editor</option>
                     <option value="viewer">Viewer</option>
                   </select>
-                  <button type="button" className="mini-icon" title="Remove member" onClick={() => void removeMember(doc.id, m.userId).then(load)}>
+                  <button
+                    type="button"
+                    className="mini-icon"
+                    title="Remove member"
+                    aria-label={`Remove ${m.email ?? m.name}`}
+                    disabled={!!busy}
+                    onClick={() => void handleRemoveMember(m.userId)}
+                  >
                     <Icon name="x" size={13} />
                   </button>
                 </>
@@ -193,10 +335,10 @@ export function ShareModal({
                 <div key={i.id} className={`share-invite-row ${i.revokedAt ? 'is-revoked' : ''}`}>
                   <span className="mono">{i.id}</span>
                   <span>{i.role}</span>
-                  <span className="muted">{i.expiresAt ? `expires ${new Date(i.expiresAt).toLocaleDateString()}` : 'never expires'}</span>
+                  <span className="muted">{formatExpiryDate(i.expiresAt)}</span>
                   <span className="muted">{i.revokedAt ? 'revoked' : `used ${i.useCount ?? 0}×`}</span>
-                  {!i.revokedAt && (
-                    <button type="button" className="mini-btn" onClick={() => void revokeInvite(i.id).then(load)}>
+                  {!i.revokedAt && canInvite && (
+                    <button type="button" className="mini-btn" disabled={!!busy} onClick={() => void handleRevokeInvite(i.id)}>
                       Revoke
                     </button>
                   )}

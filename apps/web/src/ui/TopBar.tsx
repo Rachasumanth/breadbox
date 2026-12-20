@@ -96,13 +96,16 @@ export function TopBar({
   const importRef = useRef<HTMLInputElement>(null);
   const [presenceOpen, setPresenceOpen] = useState(false);
   useEffect(() => {
-    if (!presenceOpen) return;
+    if (!presenceOpen && !fileMenuOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPresenceOpen(false);
+      if (e.key === 'Escape') {
+        if (presenceOpen) setPresenceOpen(false);
+        if (fileMenuOpen) onFileMenu(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [presenceOpen]);
+  }, [presenceOpen, fileMenuOpen, onFileMenu]);
   const totalIssues = errorCount + warningCount;
   const verified = !!user?.verifiedEmail;
   const synced = collabStatus === 'online';
@@ -186,20 +189,21 @@ export function TopBar({
                 <button type="button" role="menuitem" onClick={() => { onFileMenu(false); menu.onDashboard(); }}>
                   <Icon name="panelLeft" size={15} /> Back to Dashboard
                 </button>
-                <input
-                  ref={importRef}
-                  type="file"
-                  accept=".json,application/json"
-                  hidden
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) menu.onImportConfig(f);
-                    e.target.value = '';
-                  }}
-                />
               </div>
             </>
           )}
+          <input
+            ref={importRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) menu.onImportConfig(f);
+              e.target.value = '';
+              onFileMenu(false);
+            }}
+          />
         </div>
         {!readOnly && (
           <div className="history-btns">
@@ -237,6 +241,7 @@ export function TopBar({
                 type="button"
                 className={`peers-pill ${synced ? 'is-online' : ''} ${!verified && !synced ? 'is-guest' : ''}`}
                 title={syncLabel}
+                aria-expanded={presenceOpen}
                 onClick={() => setPresenceOpen((v) => !v)}
                 data-testid="collaborator-pill"
               >
@@ -277,7 +282,7 @@ export function TopBar({
             <IconButton icon="share" label="Share & invite collaborators" onClick={onShare} />
             <button type="button" className="icon-btn chat-top-btn" onClick={onChat} title="Team Chat & Commits" aria-label="Team Chat & Commits">
               <Icon name="message" size={16} />
-              {!!unreadCount && <span className="unread-badge">{unreadCount > 9 ? '9+' : unreadCount}</span>}
+              {(unreadCount ?? 0) > 0 && <span className="unread-badge">{(unreadCount ?? 0) > 9 ? '9+' : unreadCount}</span>}
             </button>
             <button type="button" className="profile-btn" onClick={onProfile} title={user?.email ?? 'Sign in with email'} aria-label="Account / Sign in">
               <span className={`profile-avatar ${verified ? 'is-verified' : ''}`}>{verified ? selfInitial : <Icon name="user" size={14} />}</span>
@@ -344,8 +349,7 @@ function SimTransport({ engine }: { engine: SimEngineClient }) {
 }
 
 function SimHardwareBadges({ engine, rlBackend }: { engine: SimEngineClient; rlBackend?: RlBackendBadge }) {
-  useSimState(engine);
-  const state = engine.state;
+  const state = useSimState(engine);
   const clientLabel = state.clientBackend === 'webgpu' ? 'Client: WebGPU' : state.clientBackend === 'webgl2' ? 'Client: WebGL2 Fallback' : 'Client: …';
   const rlLabel = rlBackend?.label ?? 'RL Backend: Offline';
   return (

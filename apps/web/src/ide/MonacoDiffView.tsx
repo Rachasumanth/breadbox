@@ -9,6 +9,8 @@ function langOf(path: string): string {
   return 'plaintext';
 }
 
+let diffInstanceCounter = 0;
+
 /** Read-only side-by-side Monaco diff editor used by the Agent proposal diff modal. */
 export function MonacoDiffView({ path, before, after }: { path: string; before: string; after: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -19,8 +21,9 @@ export function MonacoDiffView({ path, before, after }: { path: string; before: 
     if (!hostRef.current) return;
     const lang = langOf(path);
     const safe = path.replace(/[^a-zA-Z0-9._-]+/g, '_');
-    const original = monaco.editor.createModel(before ?? '', lang, monaco.Uri.parse(`inmemory://agent-diff/${safe}.before`));
-    const modified = monaco.editor.createModel(after ?? '', lang, monaco.Uri.parse(`inmemory://agent-diff/${safe}.after`));
+    const instanceId = ++diffInstanceCounter;
+    const original = monaco.editor.createModel(before ?? '', lang, monaco.Uri.parse(`inmemory://agent-diff/${instanceId}/${safe}.before`));
+    const modified = monaco.editor.createModel(after ?? '', lang, monaco.Uri.parse(`inmemory://agent-diff/${instanceId}/${safe}.after`));
     const editor = monaco.editor.createDiffEditor(hostRef.current, {
       readOnly: true,
       originalEditable: false,
@@ -39,9 +42,14 @@ export function MonacoDiffView({ path, before, after }: { path: string; before: 
     editorRef.current = editor;
     modelsRef.current = [original, modified];
     return () => {
+      try {
+        editor.setModel(null);
+      } catch {
+        /* ignore */
+      }
       editor.dispose();
-      original.dispose();
-      modified.dispose();
+      if (!original.isDisposed()) original.dispose();
+      if (!modified.isDisposed()) modified.dispose();
       editorRef.current = null;
       modelsRef.current = [];
     };

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BomItem, Part, ProjectDoc, VerifyResponse } from '../types';
 import type { CadResponse, CadKind } from '../api';
 import { Scene3D } from '../Scene3D';
+import { sanitizeDownloadFilename } from '../zip';
 import { Icon, type IconName } from './icons';
 import { Spinner } from './controls';
 import { TemplateArt } from './glyphs';
@@ -182,10 +183,22 @@ export function ExportKit({
   const [orbitHint, setOrbitHint] = useState(false);
   const [zoomed, setZoomed] = useState(false);
   const [xray, setXray] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
   }, [tab, wiringStep]);
+
+  const reportDownloadError = (msg: string) => {
+    setExportError(msg);
+    onToast(msg);
+  };
+
+  const triggerBase64Download = (filename: string, b64: string, mime: string) => {
+    setExportError(null);
+    const err = downloadBase64Local(filename, b64, mime);
+    if (err) reportDownloadError(err);
+  };
 
   const slugName = slug(doc.meta.name);
   const items = bom?.items ?? [];
@@ -260,12 +273,22 @@ export function ExportKit({
     const fileStem = cadFileName(item.kind, customName);
     const title = `${slugName}_${fileStem}.stl`;
     const artKind = item.kind === 'enclosure' ? 'enclosure' : 'plate';
-    const dfm = item.res?.dfm;
-    const grams = filamentGrams(item.res);
+    const resWithStep = item.res as (CadResponse & { stepUnavailableReason?: string }) | undefined;
+    const dfm = resWithStep?.dfm;
+    const grams = filamentGrams(resWithStep);
     const mins = printMinutes(grams);
     const dims = dfm ? dfm.bboxMm.map((n) => Math.round(n)).join(' × ') + ' mm' : '—';
     const toleranceOk = !!dfm && dfm.watertight && dfm.isVolume;
     const expanded = !!meshView[itemKey];
+    const hasFailed = item.status === 'error' || (item.status === 'done' && resWithStep?.ok === false);
+    const validStep = isValidStepBase64(resWithStep?.stepBase64);
+    const stepDiagReason = resWithStep?.diagnostics?.find((d) => d.code === 'STEP_UNAVAILABLE')?.message;
+    const stepReason =
+      resWithStep?.stepUnavailableReason?.trim() ||
+      stepDiagReason?.trim() ||
+      (resWithStep?.stepBase64 && !validStep
+        ? 'STEP payload was empty or incomplete — use STL or 3MF instead.'
+        : 'Exact STEP (B-rep) export is unavailable for this part — use STL or 3MF instead.');
     return (
       <div key={itemKey} className={`stl-card ${compact ? 'is-compact' : ''}`}>
         <div className={`stl-art ${expanded ? 'is-expanded' : ''}`}>
@@ -280,9 +303,9 @@ export function ExportKit({
         <div className="stl-card-body">
           {item.kind === 'custom' && <div className="stl-meta mono" data-cad-label="custom">{cadItemLabel(item)}</div>}
           <div className="stl-name mono">{title}</div>
-          {item.status === 'error' ? (
-            <div className="stl-error">
-              {item.error ?? item.res?.error ?? 'CAD generation failed.'}
+          {hasFailed ? (
+            <div className="stl-error" role="alert">
+              {item.error ?? resWithStep?.error ?? 'CAD generation failed.'}
               <button type="button" className="btn btn-outline btn-sm" onClick={onGenerateCad}>
                 Retry
               </button>
@@ -302,18 +325,23 @@ export function ExportKit({
                 <Icon name={toleranceOk ? 'shieldCheck' : 'warning'} size={14} />
                 {toleranceOk ? 'Watertight PASS · Manifold verified' : item.status === 'done' ? 'Mesh needs review' : 'Verification pending'}
               </div>
-              {item.res?.printability && (
+              {resWithStep?.printability && (
                 <div className="stl-meta mono">
-                  Min wall {item.res.printability.minWallMm} mm · fit +{item.res.printability.fitToleranceMm} mm · bed {item.res.printability.bedSizeMm.map((n) => Math.round(n)).join('×')} mm {item.res.printability.fitsBed ? '✓' : '⚠'}
+                  Min wall {resWithStep.printability.minWallMm} mm · fit +{resWithStep.printability.fitToleranceMm} mm · bed {resWithStep.printability.bedSizeMm.map((n) => Math.round(n)).join('×')} mm {resWithStep.printability.fitsBed ? '✓' : '⚠'}
+                </div>
+              )}
+              {item.status === 'done' && !resWithStep?.stlBase64 && (
+                <div className="stl-error" role="alert">
+                  STL data is missing from the CAD response. Regenerate this part to download.
                 </div>
               )}
               <div className="stl-actions">
                 <button
                   type="button"
                   className="btn btn-primary btn-sm"
-                  disabled={item.status !== 'done' || !item.res?.stlBase64}
+                  disabled={item.status !== 'done' || !resWithStep?.stlBase64}
                   onClick={() => {
-                    if (item.res?.stlBase64) onDownloadStl(title, item.res.stlBase64);
+                    if (resWithStep?.stlBase64) onDownloadStl(title, resWithStep.stlBase64);
                   }}
                 >
                   <Icon name="download" size={13} /> Download STL
@@ -321,9 +349,11 @@ export function ExportKit({
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
-                  disabled={item.status !== 'done' || !item.res?.threeMfBase64}
+                  disabled={item.status !== 'done' || !resWithStep?.threeMfBase64}
                   onClick={() => {
-                    if (item.res?.threeMfBase64) downloadBase64Local(`${slugName}_${fileStem}.3mf`, item.res.threeMfBase64);
+                    if (resWithStep?.threeMfBase64) {
+                      triggerBase64Download(`${slugName}_${fileStem}.3mf`, resWithStep.threeMfBase64, 'model/3mf');
+                    }
                   }}
                 >
                   <Icon name="download" size={13} /> 3MF
@@ -332,15 +362,21 @@ export function ExportKit({
                   <Icon name="cube" size={13} /> {expanded ? 'Hide Mesh' : 'View Mesh'}
                 </button>
               </div>
-              {item.res?.stepBase64 && (
+              {item.status === 'done' && validStep ? (
                 <button
                   type="button"
                   className="link-btn"
-                  onClick={() => downloadBase64Local(`${slugName}_${fileStem}.step`, item.res!.stepBase64!)}
+                  onClick={() =>
+                    triggerBase64Download(`${slugName}_${fileStem}.step`, resWithStep!.stepBase64!, 'application/step')
+                  }
                 >
                   Download STEP (CAD)
                 </button>
-              )}
+              ) : item.status === 'done' ? (
+                <div className="stl-meta muted" data-testid="step-unavailable-reason">
+                  <Icon name="info" size={12} /> STEP unavailable: {stepReason}
+                </div>
+              ) : null}
             </>
           )}
         </div>
@@ -349,7 +385,7 @@ export function ExportKit({
   };
 
   const onDownloadStl = (filename: string, stlBase64: string) => {
-    downloadBase64Local(filename, stlBase64);
+    triggerBase64Download(filename, stlBase64, 'model/stl');
   };
 
   // ── BOM panel ──────────────────────────────────────────────────────────────
@@ -721,6 +757,11 @@ export function ExportKit({
         <div className="flash-board-badge">
           <Icon name="cpu" size={15} /> {boardLabel(catalog, doc.firmware.board)} <span className="mono">· {doc.firmware.entry}</span>
         </div>
+        {compileRes && !compileRes.success && (
+          <div className="stl-error" role="alert">
+            Compilation failed — check diagnostics in the Build &amp; Flash Log before flashing.
+          </div>
+        )}
         <div className="flash-checklist">
           {flashChecklist.map((c) => {
             const on = flashChecks[c.id];
@@ -848,6 +889,11 @@ export function ExportKit({
                   </a>
                 ))}
               </div>
+              {pk.compile.status === 'error' && (
+                <div className="stl-error" role="alert">
+                  {pk.compile.message || 'Policy firmware compilation failed.'}
+                </div>
+              )}
               <div className="flash-actions">
                 <button type="button" className="btn btn-primary full-btn" onClick={pk.onCompile} disabled={pk.compile.status === 'busy'}>
                   {pk.compile.status === 'busy' ? <Spinner small /> : <Icon name="check" size={15} />}
@@ -857,9 +903,18 @@ export function ExportKit({
                   <button type="button" className="btn btn-outline" onClick={pk.onDownloadCompiledHex} disabled={!pk.compile.hexBase64}>
                     <Icon name="download" size={14} /> Download Compiled .hex
                   </button>
-                  <a className="btn btn-outline" href={artifacts.find((a) => a.name === 'firmware_bundle.zip')?.url ?? '#'} download="firmware_bundle.zip">
-                    <Icon name="download" size={14} /> Download firmware_bundle.zip
-                  </a>
+                  {(() => {
+                    const bundleUrl = artifacts.find((a) => a.name === 'firmware_bundle.zip')?.url;
+                    return bundleUrl ? (
+                      <a className="btn btn-outline" href={bundleUrl} download="firmware_bundle.zip">
+                        <Icon name="download" size={14} /> Download firmware_bundle.zip
+                      </a>
+                    ) : (
+                      <button type="button" className="btn btn-outline" disabled>
+                        <Icon name="download" size={14} /> firmware_bundle.zip unavailable
+                      </button>
+                    );
+                  })()}
                 </div>
               </div>
               <div className="safety-banner is-soft">
@@ -990,6 +1045,15 @@ export function ExportKit({
         )}
 
         <div className="export-body" ref={bodyRef}>
+          {exportError && (
+            <div className="export-fault-banner" role="alert">
+              <Icon name="warning" size={15} />
+              <span>{exportError}</span>
+              <button type="button" className="btn btn-outline btn-xs" onClick={() => setExportError(null)}>
+                Dismiss
+              </button>
+            </div>
+          )}
           {tab === 'bom' && (
             <div className="bom-layout">
               {renderBomPanel()}
@@ -1022,7 +1086,7 @@ export function ExportKit({
               <span>Print filament: <b>~{totalFilament || 72}g</b></span>
               <span>Total Connections: <b>{Object.keys(doc.wires).length}</b></span>
               <span>
-                Firmware: <b>{compileRes?.success ? `${Math.round(((compileRes.sizeBytes ?? 0) / 32256) * 100)}% verified` : 'not compiled yet'}</b>
+                Firmware: <b>{compileRes?.success ? `${Math.round(((compileRes.sizeBytes ?? 0) / Math.max(1, programBytes(doc.firmware.board))) * 100)}% verified` : 'not compiled yet'}</b>
               </span>
             </div>
             <div className="export-footer-actions">
@@ -1086,17 +1150,62 @@ export function ExportKit({
   );
 }
 
-function downloadBase64Local(filename: string, b64: string) {
-  const bin = atob(b64);
+export function isValidStepBase64(b64: string | undefined): boolean {
+  if (typeof b64 !== 'string') return false;
+  const normalized = b64.replace(/\s+/g, '');
+  if (!normalized || !/^[A-Za-z0-9+/]+={0,2}$/.test(normalized)) return false;
+  try {
+    const text = atob(normalized);
+    return (
+      text.includes('ISO-10303-21;') &&
+      /\bDATA\s*;/.test(text) &&
+      /^#\d+\s*=/m.test(text) &&
+      text.includes('END-ISO-10303-21;')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function downloadBase64Local(filename: string, b64: string, mime = 'application/octet-stream'): string | null {
+  const normalized = String(b64 ?? '').replace(/\s+/g, '');
+  if (!normalized) {
+    return `Cannot download ${filename}: file data is empty.`;
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(normalized)) {
+    return `Cannot download ${filename}: file data is corrupted (invalid base64).`;
+  }
+  let bin: string;
+  try {
+    bin = atob(normalized);
+  } catch {
+    return `Cannot download ${filename}: file data could not be decoded.`;
+  }
+  if (!bin.length) {
+    return `Cannot download ${filename}: decoded file is empty.`;
+  }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'model/stl' });
+  const blob = new Blob([bytes.buffer as ArrayBuffer], { type: mime });
+  const safeName = sanitizeDownloadFilename(filename, 'export.bin');
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  let revokeImmediately = false;
+  try {
+    a.href = url;
+    a.download = safeName;
+    document.body.appendChild(a);
+    a.click();
+    return null;
+  } catch {
+    revokeImmediately = true;
+    return `Download failed for ${safeName}.`;
+  } finally {
+    a.remove();
+    if (revokeImmediately) {
+      URL.revokeObjectURL(url);
+    } else {
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    }
+  }
 }

@@ -53,6 +53,12 @@ const WHISPER_CDNS = [
   'https://esm.sh/@huggingface/transformers@3',
 ];
 const WHISPER_MODEL = 'Xenova/whisper-tiny.en';
+/** Must stay under server limits in apps/api/src/voice.ts (10 MB base64 chars ≈ 7.5 MB binary). */
+const MAX_BASE64_CHARS = 10 * 1024 * 1024;
+const MAX_AUDIO_BYTES = Math.floor((MAX_BASE64_CHARS * 3) / 4) - 1024;
+const MIN_AUDIO_BYTES = 64;
+const TRANSCRIBE_TIMEOUT_MS = 30_000;
+const SPEECH_STOP_TIMEOUT_MS = 1200;
 
 let asrPipelinePromise: Promise<any> | null = null;
 
@@ -169,13 +175,19 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
   const [busy, setBusy] = useState(false);
   const listeningRef = useRef(false);
   const busyRef = useRef(false);
+  const startingRef = useRef(false);
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const recordedBytesRef = useRef(0);
+  const sizeExceededRef = useRef(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const fallbackStartedRef = useRef(false);
   const mountedRef = useRef(true);
   const stopRequestedRef = useRef(false);
+  const stopTimerRef = useRef<number | null>(null);
+  const transcribeAbortRef = useRef<AbortController | null>(null);
+  const trackEndedCleanupRef = useRef<(() => void) | null>(null);
 
   const setStatus = useCallback((next: VoiceStatus) => {
     if (!mountedRef.current) return;
@@ -190,7 +202,16 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
     if (mountedRef.current) optsRef.current.onError?.(message);
   }, []);
 
+  const clearStopTimer = useCallback(() => {
+    if (stopTimerRef.current !== null) {
+      window.clearTimeout(stopTimerRef.current);
+      stopTimerRef.current = null;
+    }
+  }, []);
+
   const stopStream = useCallback(() => {
+    trackEndedCleanupRef.current?.();
+    trackEndedCleanupRef.current = null;
     const stream = streamRef.current;
     streamRef.current = null;
     if (stream) {
@@ -205,6 +226,7 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
   }, []);
 
   const cleanupRecognition = useCallback(() => {
+    clearStopTimer();
     const rec = recognitionRef.current;
     recognitionRef.current = null;
     if (rec) {
@@ -217,37 +239,50 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
         /* ignore */
       }
     }
-  }, []);
+  }, [clearStopTimer]);
 
   const cleanupAll = useCallback(() => {
     cleanupRecognition();
+    transcribeAbortRef.current?.abort();
+    transcribeAbortRef.current = null;
     const recorder = recorderRef.current;
     recorderRef.current = null;
-    if (recorder && recorder.state !== 'inactive') {
+    if (recorder) {
       recorder.ondataavailable = null;
       recorder.onstop = null;
       recorder.onerror = null;
-      try {
-        recorder.stop();
-      } catch {
-        /* ignore */
+      if (recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          /* ignore */
+        }
       }
     }
     chunksRef.current = [];
+    recordedBytesRef.current = 0;
+    sizeExceededRef.current = false;
     stopStream();
   }, [cleanupRecognition, stopStream]);
 
   const transcribeBlob = useCallback(
     async (blob: Blob) => {
-      if (!blob.size) {
+      if (!mountedRef.current) return;
+      if (blob.size < MIN_AUDIO_BYTES) {
         setStatus('idle');
         emitError('No audio was recorded — try again.');
+        return;
+      }
+      if (blob.size > MAX_AUDIO_BYTES) {
+        setStatus('idle');
+        emitError('Recording is too large (max ~7 MB) — record a shorter clip and try again.');
         return;
       }
       setStatus('transcribing');
       const mime = blob.type || 'audio/webm';
 
       const runLocalFallback = async (reason?: string) => {
+        if (!mountedRef.current) return;
         try {
           const text = await transcribeInBrowser(blob);
           if (!mountedRef.current) return;
@@ -263,20 +298,56 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
         }
       };
 
+      let audioBase64: string;
+      try {
+        audioBase64 = await blobToBase64(blob);
+      } catch (e) {
+        if (!mountedRef.current) return;
+        setStatus('idle');
+        emitError((e as Error)?.message ?? 'Could not read recorded audio.');
+        return;
+      }
+      if (!mountedRef.current) return;
+      if (audioBase64.length > MAX_BASE64_CHARS) {
+        setStatus('idle');
+        emitError('Recording is too large (max ~7 MB) — record a shorter clip and try again.');
+        return;
+      }
+
+      const controller = new AbortController();
+      transcribeAbortRef.current = controller;
+      let timedOut = false;
+      const timer = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, TRANSCRIBE_TIMEOUT_MS);
+
       let res: Response | null = null;
       try {
-        const audioBase64 = await blobToBase64(blob);
         res = await fetch('/api/agent/transcribe', {
           method: 'POST',
           credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ audioBase64, mime }),
+          signal: controller.signal,
         });
       } catch {
+        window.clearTimeout(timer);
+        if (transcribeAbortRef.current === controller) transcribeAbortRef.current = null;
+        if (!mountedRef.current) return;
+        if (timedOut) {
+          await runLocalFallback('transcription server timed out');
+          return;
+        }
         // Server unreachable — try in-browser WASM Whisper (needs CDN internet).
         await runLocalFallback('transcription server unreachable');
         return;
+      } finally {
+        window.clearTimeout(timer);
+        if (transcribeAbortRef.current === controller) transcribeAbortRef.current = null;
       }
+
+      if (!mountedRef.current) return;
 
       let json: any = null;
       try {
@@ -330,8 +401,23 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
       }
       recorderRef.current = recorder;
       chunksRef.current = [];
+      recordedBytesRef.current = 0;
+      sizeExceededRef.current = false;
       recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
+        if (!e.data || e.data.size <= 0) return;
+        recordedBytesRef.current += e.data.size;
+        if (recordedBytesRef.current > MAX_AUDIO_BYTES) {
+          sizeExceededRef.current = true;
+          try {
+            if (recorder.state !== 'inactive') recorder.stop();
+          } catch {
+            cleanupAll();
+            setStatus('idle');
+            emitError('Recording exceeded maximum size (~7 MB) — try a shorter clip.');
+          }
+          return;
+        }
+        chunksRef.current.push(e.data);
       };
       recorder.onerror = () => {
         cleanupAll();
@@ -340,15 +426,24 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
       };
       recorder.onstop = () => {
         const chunks = chunksRef.current;
+        const exceeded = sizeExceededRef.current;
         chunksRef.current = [];
+        recordedBytesRef.current = 0;
+        sizeExceededRef.current = false;
         recorderRef.current = null;
         stopStream();
+        if (!mountedRef.current) return;
+        if (exceeded) {
+          setStatus('idle');
+          emitError('Recording exceeded maximum size (~7 MB) — try a shorter clip.');
+          return;
+        }
         const type = recorder.mimeType || mimeType || 'audio/webm';
         const blob = new Blob(chunks, { type });
         void transcribeBlob(blob);
       };
       try {
-        recorder.start();
+        recorder.start(500);
       } catch {
         cleanupAll();
         setStatus('idle');
@@ -392,6 +487,7 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
       };
 
       rec.onresult = (e: any) => {
+        clearStopTimer();
         const text = e?.results?.[0]?.[0]?.transcript;
         gotResult = true;
         recognitionRef.current = null;
@@ -400,6 +496,7 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
         setStatus('idle');
       };
       rec.onerror = (e: any) => {
+        clearStopTimer();
         const code = String(e?.error ?? '');
         if (code === 'not-allowed' || code === 'service-not-allowed') {
           recognitionRef.current = null;
@@ -412,6 +509,7 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
         fallbackToRecorder();
       };
       rec.onend = () => {
+        clearStopTimer();
         if (recognitionRef.current !== rec) return;
         recognitionRef.current = null;
         if (gotResult || stopRequestedRef.current) {
@@ -429,11 +527,11 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
         fallbackToRecorder();
       }
     },
-    [cleanupRecognition, emitError, setStatus, startRecorderPath, stopStream],
+    [cleanupRecognition, clearStopTimer, emitError, setStatus, startRecorderPath, stopStream],
   );
 
   const start = useCallback(async () => {
-    if (listeningRef.current || busyRef.current) return;
+    if (listeningRef.current || busyRef.current || startingRef.current) return;
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       emitError(
         typeof window !== 'undefined' && !window.isSecureContext
@@ -442,12 +540,14 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
       );
       return;
     }
+    startingRef.current = true;
     cleanupAll();
     stopRequestedRef.current = false;
     let stream: MediaStream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
+      startingRef.current = false;
       const name = (e as Error)?.name ?? '';
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         emitError('Microphone permission denied — allow microphone access in your browser settings and try again.');
@@ -458,15 +558,43 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
       }
       return;
     }
+    startingRef.current = false;
     if (!mountedRef.current) {
-      for (const track of stream.getTracks()) track.stop();
+      for (const track of stream.getTracks()) {
+        try {
+          track.stop();
+        } catch {
+          /* ignore */
+        }
+      }
       return;
     }
     streamRef.current = stream;
+    const tracks = stream.getAudioTracks();
+    const onTrackEnded = () => {
+      if (streamRef.current !== stream) return;
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop();
+        } catch {
+          cleanupAll();
+          setStatus('idle');
+        }
+      } else if (listeningRef.current) {
+        cleanupAll();
+        setStatus('idle');
+        emitError('Microphone disconnected during recording.');
+      }
+    };
+    for (const t of tracks) t.addEventListener?.('ended', onTrackEnded);
+    trackEndedCleanupRef.current = () => {
+      for (const t of tracks) t.removeEventListener?.('ended', onTrackEnded);
+    };
+
     const Ctor = getSpeechRecognitionCtor();
     if (Ctor) startSpeechRecognition(stream, Ctor);
     else startRecorderPath(stream);
-  }, [cleanupAll, emitError, startRecorderPath, startSpeechRecognition]);
+  }, [cleanupAll, emitError, setStatus, startRecorderPath, startSpeechRecognition]);
 
   const stop = useCallback(() => {
     stopRequestedRef.current = true;
@@ -477,14 +605,16 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
       } catch {
         /* ignore */
       }
+      clearStopTimer();
       // Give SpeechRecognition a moment to deliver the final result; onend handles cleanup.
-      window.setTimeout(() => {
+      stopTimerRef.current = window.setTimeout(() => {
+        stopTimerRef.current = null;
         if (recognitionRef.current === rec) {
           recognitionRef.current = null;
           stopStream();
           if (listeningRef.current) setStatus('idle');
         }
-      }, 1200);
+      }, SPEECH_STOP_TIMEOUT_MS);
       return;
     }
     const recorder = recorderRef.current;
@@ -499,7 +629,7 @@ export function useVoiceInput(opts: VoiceInputOptions = {}): VoiceInputControlle
     }
     stopStream();
     if (listeningRef.current) setStatus('idle');
-  }, [cleanupAll, setStatus, stopStream]);
+  }, [cleanupAll, clearStopTimer, setStatus, stopStream]);
 
   const toggle = useCallback(() => {
     if (listeningRef.current) stop();

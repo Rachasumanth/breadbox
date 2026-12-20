@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addComment,
   applyFix,
@@ -44,14 +44,12 @@ import './agent-panel.css';
 import { TelemetryDrawer } from './ui/Telemetry';
 import { useSimEngine, useSimState } from './sim/useSimEngine';
 import { SimArena } from './sim/render/SimArena';
-import { SimulateLayer } from './ui/sim/SimulateLayer';
 import { TelemetryPanel } from './ui/sim/TelemetryPanel';
 import type { CameraMode } from './sim/render/SimRenderer';
 import { useRlStudio, rlBackendBadge } from './ui/sim/useRlStudio';
 import { fetchRlArtifact, fetchRlArtifactText, loadRlPolicyBundle, rlArtifactUrl, stopRlJob } from './ui/sim/rlApi';
 import { OrientationGizmo, LayersCard, ToolDock, WireToolBar, type Tool, type ViewCubeView } from './ui/CanvasOverlays';
-import { CodeIDE } from './ide/CodeIDE';
-import { syncLegacyEntryFromVfs, ensureVfs } from './ide/vfs';
+import { syncLegacyEntryFromVfs } from './ide/vfs';
 import { Wire2D } from './wire2d/Wire2D';
 import { autoArrange2D, ensureLayouts, project3DTo2D } from './wire2d/layout2d';
 import { WIRE_COLORS } from './ui/helpers';
@@ -68,9 +66,9 @@ import {
   snapToSurface,
   type AlignMode,
 } from './design/utils';
-import { ExportKit, cadItemKey, type CadItemState, type ExportTab } from './ui/ExportKit';
+import type { CadItemState, ExportTab } from './ui/ExportKit';
 import { Welcome, type RecentProject } from './ui/Welcome';
-import { authApi, isAuthGateError, localProjectDelete, setClientGuestMode, type AuthUser } from './auth';
+import { ApiError, authApi, isAbortError, localProjectDelete, resolveProjectRole, setClientGuestMode, type AuthUser } from './auth';
 import { AuthModal } from './ui/AuthModal';
 import { ShareModal } from './ui/ShareModal';
 import { TeamChatDrawer, type CollabEventItem } from './ui/TeamChatDrawer';
@@ -79,7 +77,30 @@ import { listMembers } from './api';
 import { MobileApp, type MobileTab } from './ui/Mobile';
 import { Icon } from './ui/icons';
 import { Kbd } from './ui/controls';
-import { useIsMobile } from './ui/hooks';
+import { ErrorBoundary } from './ui/ErrorBoundary';
+import {
+  safeLocalStorageGet,
+  safeLocalStorageGetJson,
+  safeLocalStorageRemove,
+  safeLocalStorageSet,
+  useIsMobile,
+} from './ui/hooks';
+
+const CodeIDE = lazy(() => import('./ide/CodeIDE').then((m) => ({ default: m.CodeIDE })));
+const ExportKit = lazy(() => import('./ui/ExportKit').then((m) => ({ default: m.ExportKit })));
+const SimulateLayer = lazy(() => import('./ui/sim/SimulateLayer').then((m) => ({ default: m.SimulateLayer })));
+
+function cadItemKey(item: { kind: string; id?: string; options?: Record<string, any> }): string {
+  if (item.id) return item.id;
+  if (item.kind === 'custom') {
+    return `custom:${String(item.options?.name ?? item.options?.custom?.name ?? 'custom')}`;
+  }
+  return item.kind;
+}
+
+function safeDecodeBase64(b64: string): string {
+  return atob(b64);
+}
 import {
   categoryIcon,
   diagnosticComponentIds,
@@ -285,7 +306,7 @@ export default function App() {
   const [commentsFor, setCommentsFor] = useState<string | null>(null);
   const [comments, setComments] = useState<Array<{ id: string; author: string; text: string; createdAt: string }>>([]);
   const [commentText, setCommentText] = useState('');
-  const [commentAuthor, setCommentAuthor] = useState(localStorage.getItem('breadbox-name') || 'Student');
+  const [commentAuthor, setCommentAuthor] = useState(() => safeLocalStorageGet('breadbox-name') || 'Student');
 
   // ── UI chrome state ────────────────────────────────────────────────────────
   const [mode, setMode] = useState<Mode>('design');
@@ -296,7 +317,7 @@ export default function App() {
   const [rightTab, setRightTab] = useState<'inspector' | 'agent'>('inspector');
   const [fileMenuOpen, setFileMenuOpen] = useState(false);
   const [modal, setModal] = useState<Modal>(null);
-  const [units, setUnits] = useState<'metric' | 'imperial'>(() => (localStorage.getItem('breadbox-units') === 'imperial' ? 'imperial' : 'metric'));
+  const [units, setUnits] = useState<'metric' | 'imperial'>(() => (safeLocalStorageGet('breadbox-units') === 'imperial' ? 'imperial' : 'metric'));
   const [toastMsg, setToastMsg] = useState<{ id: number; text: string } | null>(null);
   const [layers, setLayers] = useState({ xray: false, pinLabels: true, sensorCones: false });
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
@@ -365,22 +386,11 @@ export default function App() {
   const [agentPlan, setAgentPlan] = useState<PlanStep[]>([]);
   const [agentSkills, setAgentSkills] = useState<string[]>([]);
   const [agentSessionId, setAgentSessionId] = useState<string | null>(null);
-  const [agentSessions, setAgentSessions] = useState<AgentSessionRecord[]>(() => {
-    try {
-      const raw = localStorage.getItem('breadbox-agent-sessions');
-      return raw ? (JSON.parse(raw) as AgentSessionRecord[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [agentSessions, setAgentSessions] = useState<AgentSessionRecord[]>(() =>
+    safeLocalStorageGetJson<AgentSessionRecord[]>('breadbox-agent-sessions', [], Array.isArray),
+  );
   const [agentProvider, setAgentProvider] = useState('auto');
-  const [agentGoal, setAgentGoal] = useState<string>(() => {
-    try {
-      return localStorage.getItem('breadbox-agent-goal') ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const [agentGoal, setAgentGoal] = useState<string>(() => safeLocalStorageGet('breadbox-agent-goal') ?? '');
   const [agentModelTier, setAgentModelTier] = useState<'auto' | 'fast' | 'reasoning'>('auto');
   const [agentLog, setAgentLog] = useState<string | null>(null);
   const [previewProposal, setPreviewProposal] = useState(true);
@@ -428,7 +438,17 @@ export default function App() {
 
   // ── Refs ───────────────────────────────────────────────────────────────────
   const lastSavedRef = useRef<string>('');
-  const savingRef = useRef(false);
+  const saveAbortRef = useRef<AbortController | null>(null);
+  const saveRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveRetryCountRef = useRef(0);
+  const saveSeqRef = useRef(0);
+  const [saveRetryTick, setSaveRetryTick] = useState(0);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const activeProjectIdRef = useRef<string | null>(null);
+  activeProjectIdRef.current = doc?.id ?? null;
+  const projectOpenSeqRef = useRef(0);
+  const recentSeqRef = useRef(0);
+  const mountedRef = useRef(true);
   const collabRef = useRef<CollabClient | null>(null);
   const applyingRemoteRef = useRef(false);
   const partsSearchRef = useRef<HTMLInputElement | null>(null);
@@ -436,6 +456,25 @@ export default function App() {
   docRef.current = doc;
   const modeRef = useRef<Mode>('design');
   modeRef.current = mode;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      saveAbortRef.current?.abort();
+      saveAbortRef.current = null;
+      if (saveRetryTimerRef.current !== null) {
+        clearTimeout(saveRetryTimerRef.current);
+        saveRetryTimerRef.current = null;
+      }
+      agentAbortRef.current?.abort();
+      agentAbortRef.current = null;
+      collabRef.current?.close();
+      collabRef.current = null;
+      hilConnRef.current?.close();
+      hilConnRef.current = null;
+    };
+  }, []);
 
   const toast = (text: string) => setToastMsg({ id: Date.now(), text });
   useEffect(() => {
@@ -452,8 +491,10 @@ export default function App() {
 
   // ── Recent projects (with fault counts) ────────────────────────────────────
   const refreshRecent = async () => {
+    const seq = ++recentSeqRef.current;
     try {
       const p = await getProjects();
+      if (!mountedRef.current || recentSeqRef.current !== seq) return;
       const base: RecentProject[] = p.projects
         .map((x) => ({ id: x.id, name: x.name, updatedAt: x.updatedAt, components: x.components }))
         .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
@@ -461,7 +502,9 @@ export default function App() {
       for (const item of base.slice(0, 6)) {
         getProject(item.id)
           .then(async (res) => {
+            if (!mountedRef.current || recentSeqRef.current !== seq) return;
             const v = await verify(res.project);
+            if (!mountedRef.current || recentSeqRef.current !== seq) return;
             setRecent((prev) => prev.map((r) => (r.id === item.id ? { ...r, errors: v.errors, warnings: v.warnings } : r)));
           })
           .catch(() => {});
@@ -527,7 +570,7 @@ export default function App() {
       return;
     }
     const projectId = doc.id;
-    localStorage.setItem('breadbox-name', user.name ?? user.email ?? 'Student');
+    safeLocalStorageSet('breadbox-name', user.name ?? user.email ?? 'Student');
     const client = new CollabClient(projectId, doc, {
       onDoc: (remote) => {
         applyingRemoteRef.current = true;
@@ -547,6 +590,11 @@ export default function App() {
       onEvent: (ev) => {
         setCollabEvents((prev) => [...prev.slice(-120), { seq: Date.now() + Math.random(), event: ev }]);
         if (!chatOpenRef.current && (ev.type === 'chat' || ev.type === 'commit')) setChatUnread((n) => n + 1);
+      },
+      onError: (err) => {
+        if (/access denied/i.test(err.message)) {
+          toast(`Collaboration stopped: ${err.message}`);
+        }
       },
     });
     collabRef.current = client;
@@ -579,20 +627,19 @@ export default function App() {
       setMyRole('viewer');
       return;
     }
+    const controller = new AbortController();
     let alive = true;
     listMembers(doc.id)
       .then((res) => {
-        if (!alive) return;
-        const me = res.members.find((m) => m.userId === user.id);
-        if (me) setMyRole(me.role);
-        else if (doc.meta.ownerId === user.id) setMyRole('owner');
-        else setMyRole('viewer');
+        if (!alive || controller.signal.aborted) return;
+        setMyRole(resolveProjectRole(doc, user, res.members));
       })
       .catch(() => {
-        if (alive) setMyRole(doc.meta.ownerId === user.id ? 'owner' : 'viewer');
+        if (alive && !controller.signal.aborted) setMyRole(resolveProjectRole(doc, user));
       });
     return () => {
       alive = false;
+      controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc?.id, user?.id, doc?.meta.ownerId]);
@@ -600,12 +647,18 @@ export default function App() {
   // ── Verify + BOM on doc change (debounced) ────────────────────────────────
   useEffect(() => {
     if (!doc) return;
+    const projectId = doc.id;
+    const controller = new AbortController();
     const t = setTimeout(() => {
-      verify(doc)
-        .then(setVerifyRes)
+      verify(doc, { signal: controller.signal })
+        .then((res) => {
+          if (controller.signal.aborted || activeProjectIdRef.current !== projectId) return;
+          setVerifyRes(res);
+        })
         .catch(() => {});
-      getBom(doc)
+      getBom(doc, { signal: controller.signal })
         .then((r) => {
+          if (controller.signal.aborted || activeProjectIdRef.current !== projectId) return;
           if (r.ok) {
             setBom(r.data);
             setPricing(r.pricing ?? null);
@@ -613,38 +666,99 @@ export default function App() {
         })
         .catch(() => {});
     }, 250);
-    return () => clearTimeout(t);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
   }, [doc]);
+
+  const viewerReadOnly = myRole === 'viewer' && !readOnly;
+  const isReadOnly = readOnly || viewerReadOnly;
 
   // ── Autosave (REST fallback; collaboration server persists when connected) ─
   useEffect(() => {
-    if (!doc || readOnly) return;
-    if (collabRef.current) {
-      setSaveState('saved');
+    if (!doc || readOnly || viewerReadOnly) return;
+    const targetId = doc.id;
+    const snapshot = JSON.stringify(doc);
+    if (collabRef.current && collabRef.current.online) {
+      if (snapshot === lastSavedRef.current) {
+        setSaveState('saved');
+        setSaveError(null);
+        saveRetryCountRef.current = 0;
+      } else {
+        setSaveState('saving');
+      }
       return;
     }
-    const snapshot = JSON.stringify(doc);
-    if (snapshot === lastSavedRef.current) return;
+    if (snapshot === lastSavedRef.current) {
+      setSaveState('saved');
+      setSaveError(null);
+      saveRetryCountRef.current = 0;
+      return;
+    }
     setSaveState('dirty');
+    if (saveRetryTimerRef.current !== null) {
+      clearTimeout(saveRetryTimerRef.current);
+      saveRetryTimerRef.current = null;
+    }
+    const controller = new AbortController();
+    const seq = ++saveSeqRef.current;
+    const docToSave = doc;
     const t = setTimeout(async () => {
-      if (savingRef.current) return;
-      savingRef.current = true;
+      if (controller.signal.aborted || activeProjectIdRef.current !== targetId) return;
+      saveAbortRef.current?.abort();
+      saveAbortRef.current = controller;
       setSaveState('saving');
       try {
-        const res = await saveProject(doc.id, doc);
-        lastSavedRef.current = JSON.stringify({ ...doc, meta: res.project.meta });
+        const res = await saveProject(targetId, docToSave, { signal: controller.signal });
+        if (controller.signal.aborted || saveSeqRef.current !== seq || activeProjectIdRef.current !== targetId) return;
+        const savedMeta = res.project.meta;
+        lastSavedRef.current = JSON.stringify({ ...docToSave, meta: savedMeta });
+        saveRetryCountRef.current = 0;
+        setSaveError(null);
         setDoc((prev) =>
-          prev && prev.id === res.project.id ? { ...prev, meta: { ...prev.meta, rev: res.project.meta.rev, updatedAt: res.project.meta.updatedAt } } : prev,
+          prev && prev.id === res.project.id
+            ? { ...prev, meta: { ...prev.meta, rev: savedMeta.rev, updatedAt: savedMeta.updatedAt } }
+            : prev,
         );
-        setSaveState('saved');
+        const curDoc = docRef.current;
+        if (!curDoc || JSON.stringify(curDoc) === snapshot || JSON.stringify({ ...curDoc, meta: savedMeta }) === lastSavedRef.current) {
+          setSaveState('saved');
+        } else {
+          setSaveState('dirty');
+        }
       } catch (e) {
-        setError((e as Error).message);
+        if (isAbortError(e) || controller.signal.aborted || saveSeqRef.current !== seq || activeProjectIdRef.current !== targetId) return;
+        const msg = e instanceof Error ? e.message : String(e);
+        // Never pretend saved on a failed PUT: stay honest in dirty state and surface the error.
+        setSaveState('dirty');
+        setSaveError(`Save failed: ${msg}`);
+        const retryable = e instanceof ApiError ? e.isRetryable : true;
+        if (retryable && saveRetryCountRef.current < 5) {
+          const delayMs = e instanceof ApiError && e.retryAfterMs
+            ? Math.min(30_000, Math.max(1000, e.retryAfterMs))
+            : Math.min(30_000, 1500 * 2 ** saveRetryCountRef.current);
+          saveRetryCountRef.current += 1;
+          saveRetryTimerRef.current = setTimeout(() => {
+            saveRetryTimerRef.current = null;
+            if (mountedRef.current && activeProjectIdRef.current === targetId) {
+              setSaveRetryTick((n) => n + 1);
+            }
+          }, delayMs);
+        }
       } finally {
-        savingRef.current = false;
+        if (saveAbortRef.current === controller) saveAbortRef.current = null;
       }
     }, 800);
-    return () => clearTimeout(t);
-  }, [doc, readOnly]);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+      if (saveRetryTimerRef.current !== null) {
+        clearTimeout(saveRetryTimerRef.current);
+        saveRetryTimerRef.current = null;
+      }
+    };
+  }, [doc, readOnly, viewerReadOnly, collabStatus, saveRetryTick]);
 
   // ── Derived ────────────────────────────────────────────────────────────────
   const selectedComp = doc && selectedId ? doc.components[selectedId] : null;
@@ -764,7 +878,6 @@ export default function App() {
       finishPending();
     };
   }, [previewCadSig, previewDoc]);
-  const viewerReadOnly = myRole === 'viewer' && !readOnly;
   const visibleDoc = useMemo(() => {
     if (!doc || hiddenIds.size === 0) return doc;
     const d = structuredClone(doc);
@@ -860,11 +973,18 @@ export default function App() {
     collabRef.current?.pushDoc(next);
   };
   const undo = () => {
+    if (isReadOnly) return;
     const prev = historyRef.current.pop();
     const cur = docRef.current;
     if (!prev || !cur) return;
+    let restored: ProjectDoc;
+    try {
+      restored = JSON.parse(prev) as ProjectDoc;
+    } catch {
+      setHistTick((t) => t + 1);
+      return;
+    }
     futureRef.current.push(JSON.stringify(cur));
-    const restored = JSON.parse(prev);
     setDoc(restored);
     collabRef.current?.pushDoc(restored);
     setSelectedId(null);
@@ -872,11 +992,18 @@ export default function App() {
     setHistTick((t) => t + 1);
   };
   const redo = () => {
+    if (isReadOnly) return;
     const next = futureRef.current.pop();
     const cur = docRef.current;
     if (!next || !cur) return;
+    let restored: ProjectDoc;
+    try {
+      restored = JSON.parse(next) as ProjectDoc;
+    } catch {
+      setHistTick((t) => t + 1);
+      return;
+    }
     historyRef.current.push(JSON.stringify(cur));
-    const restored = JSON.parse(next);
     setDoc(restored);
     collabRef.current?.pushDoc(restored);
     setSelectedId(null);
@@ -886,9 +1013,20 @@ export default function App() {
 
   // ── Loading / opening projects ─────────────────────────────────────────────
   const openLoadedDoc = (d: ProjectDoc, opts?: { keepExport?: boolean }) => {
+    saveAbortRef.current?.abort();
+    saveAbortRef.current = null;
+    if (saveRetryTimerRef.current !== null) {
+      clearTimeout(saveRetryTimerRef.current);
+      saveRetryTimerRef.current = null;
+    }
+    saveRetryCountRef.current = 0;
+    saveSeqRef.current += 1;
+    setSaveState('saved');
+    setSaveError(null);
     collabRef.current?.close();
     collabRef.current = null;
     lastSavedRef.current = JSON.stringify(d);
+    activeProjectIdRef.current = d.id;
     setDoc(d);
     setSelectedId(null);
     setPendingPin(null);
@@ -1005,17 +1143,20 @@ export default function App() {
   };
 
   const openProject = async (id: string, openExport = false) => {
+    const seq = ++projectOpenSeqRef.current;
     setBusy('Opening project…');
     try {
       const res = await getProject(id);
+      if (!mountedRef.current || projectOpenSeqRef.current !== seq) return;
       openLoadedDoc(res.project, { keepExport: openExport });
       if (openExport) openExportKitFor(res.project);
       refreshRecent();
     } catch (e) {
+      if (!mountedRef.current || projectOpenSeqRef.current !== seq) return;
       setError((e as Error).message);
       toast('Could not open project: ' + (e as Error).message);
     } finally {
-      setBusy(null);
+      if (mountedRef.current && projectOpenSeqRef.current === seq) setBusy(null);
     }
   };
 
@@ -1213,7 +1354,7 @@ export default function App() {
   };
 
   const handleSceneTransform = (id: string, patch: { position?: Vec3; rotation?: [number, number, number, number] }) => {
-    if (readOnly) return;
+    if (isReadOnly) return;
     updateDoc((d) => {
       const c = d.components[id];
       if (!c || c.locked) return d;
@@ -1224,7 +1365,7 @@ export default function App() {
   };
 
   const rotateSelectedEuler = (rx: number, ry: number, rz: number) => {
-    if (!selectedId || readOnly) return;
+    if (!selectedId || isReadOnly) return;
     updateDoc((d) => {
       const c = d.components[selectedId];
       if (!c || c.locked) return d;
@@ -1234,7 +1375,7 @@ export default function App() {
   };
 
   const rotateSelectedAxis = (axis: 0 | 1 | 2, delta: number) => {
-    if (!selectedId || readOnly) return;
+    if (!selectedId || isReadOnly) return;
     const c = doc?.components[selectedId];
     if (!c) return;
     const e = quatToEulerDeg(c.transform.rotation);
@@ -1244,35 +1385,35 @@ export default function App() {
   };
 
   const dropSelectedToFloor = () => {
-    if (selectionIds.length === 0 || readOnly) return;
+    if (selectionIds.length === 0 || isReadOnly) return;
     updateDoc((d) => dropToFloor(d, selectionIds));
     toast('Dropped to floor (Y = 0 mm).');
   };
 
   const snapSelectedToSurface = () => {
-    if (!selectedId || readOnly) return;
+    if (!selectedId || isReadOnly) return;
     updateDoc((d) => snapToSurface(d, catalog, selectedId));
     toast('Snapped to the surface below.');
   };
 
   const resetSelectedOrientation = () => {
-    if (selectionIds.length === 0 || readOnly) return;
+    if (selectionIds.length === 0 || isReadOnly) return;
     updateDoc((d) => resetOrientation(d, selectionIds));
   };
 
   const alignSelected = (mode: AlignMode) => {
-    if (selectionIds.length < 2 || readOnly) return;
+    if (selectionIds.length < 2 || isReadOnly) return;
     updateDoc((d) => alignComponents(d, catalog, selectionIds, mode));
   };
 
   const mirrorSelected = () => {
-    if (selectionIds.length === 0 || readOnly) return;
+    if (selectionIds.length === 0 || isReadOnly) return;
     updateDoc((d) => mirrorComponents(d, catalog, selectionIds));
     toast('Mirrored left ↔ right (3D + 2D layout).');
   };
 
   const duplicateSelected = () => {
-    if (!doc || selectionIds.length === 0 || readOnly) return;
+    if (!doc || selectionIds.length === 0 || isReadOnly) return;
     const { doc: next, newIds } = duplicateComponents(doc, catalog, selectionIds);
     pushHistory();
     setDoc(next);
@@ -1283,7 +1424,7 @@ export default function App() {
   };
 
   const moveSelected = (axis: 0 | 1 | 2, value: number) => {
-    if (!selectedId || Number.isNaN(value) || readOnly) return;
+    if (!selectedId || Number.isNaN(value) || isReadOnly) return;
     const comp = doc?.components[selectedId];
     if (comp?.locked) {
       toast('This component is locked — unlock it in the Outliner first.');
@@ -1297,7 +1438,7 @@ export default function App() {
   };
 
   const nudgeSelected = (dx: number, dy: number) => {
-    if (!doc || !selectedId || readOnly) return;
+    if (!doc || !selectedId || isReadOnly) return;
     const comp = doc.components[selectedId];
     if (!comp || comp.locked) return;
     updateDoc((d) => {
@@ -1328,7 +1469,7 @@ export default function App() {
   };
 
   const autoWireSelected = () => {
-    if (!doc || !selectedComp || !selectedPart || readOnly) return;
+    if (!doc || !selectedComp || !selectedPart || isReadOnly) return;
     if (selectedPart.electrical.boardRules) {
       toast('Select a module (sensor, driver, display) to auto-wire it to the controller board.');
       return;
@@ -1428,9 +1569,13 @@ export default function App() {
   const downloadCompiledImage = (res: any, baseName?: string) => {
     if (!doc || !res?.success) return;
     const base = baseName ?? doc.firmware.entry.replace(/\.ino$/i, '');
-    if (res.hexBase64) downloadText(base + '.hex', atob(res.hexBase64), 'text/plain');
-    else if (res.uf2Base64) downloadBase64(base + '.uf2', res.uf2Base64, 'application/octet-stream');
-    else if (res.binBase64) downloadBase64(base + '.bin', res.binBase64, 'application/octet-stream');
+    try {
+      if (res.hexBase64) downloadText(base + '.hex', safeDecodeBase64(res.hexBase64), 'text/plain');
+      else if (res.uf2Base64) downloadBase64(base + '.uf2', res.uf2Base64, 'application/octet-stream');
+      else if (res.binBase64) downloadBase64(base + '.bin', res.binBase64, 'application/octet-stream');
+    } catch {
+      toast('Failed to decode compiled firmware image.');
+    }
   };
 
   const downloadCompiled = async () => {
@@ -1560,14 +1705,7 @@ export default function App() {
           proposal: idx === 0 ? r.proposal : null,
         }));
       }
-      const write = (arr: AgentSessionRecord[]) => {
-        try {
-          localStorage.setItem('breadbox-agent-sessions', JSON.stringify(arr));
-          return true;
-        } catch {
-          return false;
-        }
-      };
+      const write = (arr: AgentSessionRecord[]) => safeLocalStorageSet('breadbox-agent-sessions', JSON.stringify(arr));
       let saved = write(next);
       // Quota exceeded: progressively drop oldest records / shadows until it fits.
       while (!saved && next.length > 1) {
@@ -1579,11 +1717,7 @@ export default function App() {
         saved = write(next);
       }
       if (!saved) {
-        try {
-          localStorage.removeItem('breadbox-agent-sessions');
-        } catch {
-          /* ignore */
-        }
+        safeLocalStorageRemove('breadbox-agent-sessions');
       }
       return next;
     });
@@ -2326,12 +2460,8 @@ export default function App() {
   const setPersistentGoal = (goal: string | null) => {
     const next = (goal ?? '').trim().slice(0, 500);
     setAgentGoal(next);
-    try {
-      if (next) localStorage.setItem('breadbox-agent-goal', next);
-      else localStorage.removeItem('breadbox-agent-goal');
-    } catch {
-      /* ignore storage errors */
-    }
+    if (next) safeLocalStorageSet('breadbox-agent-goal', next);
+    else safeLocalStorageRemove('breadbox-agent-goal');
   };
 
   const clearAgentContext = () => {
@@ -2531,10 +2661,12 @@ export default function App() {
     `${d.id}:${Object.keys(d.components).length}:${Object.keys(d.wires).length}:${d.firmware.board}:${cadItemsRef.current.map((c) => `${cadItemKey(c)}:${JSON.stringify(c.options ?? {})}`).join(',')}`;
 
   const runCadItem = async (docArg: ProjectDoc, kind: string, options: Record<string, any>, itemKey?: string) => {
+    const projectId = docArg.id;
     const key = itemKey ?? (kind === 'custom' ? cadItemKey({ kind, options }) : kind);
     setCadItems((prev) => prev.map((it) => (cadItemKey(it) === key ? { ...it, status: 'busy', options, error: undefined } : it)));
     try {
       const res = await generateCad(docArg, kind as CadKind, options);
+      if (!mountedRef.current || activeProjectIdRef.current !== projectId) return null;
       setCadItems((prev) =>
         prev.map((it) => (cadItemKey(it) === key ? { ...it, status: res.ok ? 'done' : 'error', res, error: res.ok ? undefined : res.error ?? 'CAD generation failed', options } : it)),
       );
@@ -2560,6 +2692,7 @@ export default function App() {
       }
       return res;
     } catch (e) {
+      if (!mountedRef.current || activeProjectIdRef.current !== projectId) return null;
       const msg = (e as Error).message;
       setCadItems((prev) => prev.map((it) => (cadItemKey(it) === key ? { ...it, status: 'error', error: msg, options } : it)));
       return null;
@@ -2842,7 +2975,7 @@ export default function App() {
     setUser(u);
     setClientGuestMode(!u.verifiedEmail);
     setAuthOpen(false);
-    localStorage.setItem('breadbox-name', u.name ?? u.email ?? 'Student');
+    safeLocalStorageSet('breadbox-name', u.name ?? u.email ?? 'Student');
     if (migratedProjectId && docRef.current) {
       const cur = docRef.current;
       updateDocSilent((d) => {
@@ -3190,7 +3323,7 @@ export default function App() {
     onToggleUnits: () => {
       const next = units === 'metric' ? 'imperial' : 'metric';
       setUnits(next);
-      localStorage.setItem('breadbox-units', next);
+      safeLocalStorageSet('breadbox-units', next);
       toast(`Units set to ${next === 'metric' ? 'Metric (mm)' : 'Imperial (in)'}.`);
     },
     units,
@@ -3294,8 +3427,12 @@ export default function App() {
 
   const downloadPolicyCompiledHex = () => {
     if (!doc || !policyCompile.hexBase64) return;
-    downloadText(`${slug(doc.meta.name)}_policy.hex`, atob(policyCompile.hexBase64), 'text/plain');
-    toast('Compiled policy firmware downloaded (.hex).');
+    try {
+      downloadText(`${slug(doc.meta.name)}_policy.hex`, safeDecodeBase64(policyCompile.hexBase64), 'text/plain');
+      toast('Compiled policy firmware downloaded (.hex).');
+    } catch {
+      toast('Failed to decode policy firmware hex.');
+    }
   };
 
   const exportProps = {
@@ -3537,7 +3674,9 @@ export default function App() {
 
   const rightPanel =
     rightTab === 'agent' ? (
-      <AgentPanel {...agentPanelProps} onCollapse={() => setRightOpen(false)} />
+      <ErrorBoundary label="AI Agent" resetKeys={[doc.id]}>
+        <AgentPanel {...agentPanelProps} onCollapse={() => setRightOpen(false)} />
+      </ErrorBoundary>
     ) : mode === 'wire' ? (
       <NetInspector
         doc={doc}
@@ -3629,55 +3768,83 @@ export default function App() {
         unreadCount={chatUnread}
       />
 
-      {error && (
-        <div className="error-bar">
+      {(error || saveError) && (
+        <div className="error-bar" role="alert">
           <Icon name="warning" size={14} />
-          <span>{error}</span>
-          <button type="button" className="mini-icon" onClick={() => setError(null)} aria-label="Dismiss error">
+          <span>{saveError ?? error}</span>
+          {saveError && (
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => {
+                saveRetryCountRef.current = 0;
+                setSaveRetryTick((n) => n + 1);
+              }}
+            >
+              Retry save
+            </button>
+          )}
+          <button
+            type="button"
+            className="mini-icon"
+            onClick={() => {
+              if (saveError) setSaveError(null);
+              else setError(null);
+            }}
+            aria-label="Dismiss error"
+          >
             <Icon name="x" size={13} />
           </button>
         </div>
       )}
 
       {mode === 'code' ? (
-        <CodeIDE
-          doc={previewDoc ?? doc}
-          catalog={catalog}
-          readOnly={readOnly || viewerReadOnly || viewPreviewing}
-          compileRes={compileRes}
-          busy={busy}
-          flashStatus={flashStatus}
-          proposal={legacyProposal}
-          agentLog={agentLog}
-          agentBusy={agentBusy}
-          agentError={agentError}
-          previewProposal={previewProposal}
-          previewing={viewPreviewing}
-          sceneDoc={sceneDoc}
-          simEngine={simEngine}
-          debugSession={debugSession}
-          agentPanel={<AgentPanel {...agentPanelProps} showHeader={false} className="is-ide-agent" />}
-          onSetDebugSession={setDebugSession}
-          onCompile={() => runCompile()}
-          onFlash={() => void flashFirmware()}
-          onDownload={() => void downloadCompiled()}
-          onOpenExport={() => openExportKit()}
-          onAskAi={(prompt) => {
-            void runAgentWith(doc, prompt);
-          }}
-          onAcceptProposal={() => void acceptProposalAction()}
-          onRejectProposal={() => void rejectProposalAction()}
-          onPreviewProposal={setPreviewProposal}
-          onRunInSim={() => changeMode('simulate')}
-          onToast={toast}
-          onDocChange={(fn, opts) => {
-            if (viewPreviewing) return;
-            if (opts?.history === false) updateDocSilent(fn);
-            else updateDoc(fn);
-          }}
-          collab={collabStatus === 'online' && collabRef.current ? { ydoc: collabRef.current.getYDoc(), awareness: collabRef.current.getAwareness() } : null}
-          onPresenceFile={(path) => collabRef.current?.setPresence({ activeFile: path })}
-        />
+        <ErrorBoundary label="Code IDE" resetKeys={[doc.id, mode]}>
+          <Suspense fallback={<div className="loading-screen"><div className="loading-sub">Loading Code IDE…</div></div>}>
+            <CodeIDE
+              doc={previewDoc ?? doc}
+              catalog={catalog}
+              readOnly={isReadOnly || viewPreviewing}
+              compileRes={compileRes}
+              busy={busy}
+              flashStatus={flashStatus}
+              proposal={legacyProposal}
+              agentLog={agentLog}
+              agentBusy={agentBusy}
+              agentError={agentError}
+              previewProposal={previewProposal}
+              previewing={viewPreviewing}
+              sceneDoc={sceneDoc}
+              simEngine={simEngine}
+              debugSession={debugSession}
+              agentPanel={
+                <ErrorBoundary label="AI Agent" resetKeys={[doc.id, mode]}>
+                  <AgentPanel {...agentPanelProps} showHeader={false} className="is-ide-agent" />
+                </ErrorBoundary>
+              }
+              onSetDebugSession={setDebugSession}
+              onCompile={() => runCompile()}
+              onFlash={() => void flashFirmware()}
+              onDownload={() => void downloadCompiled()}
+              onOpenExport={() => openExportKit()}
+              onAskAi={(prompt) => {
+                void runAgentWith(doc, prompt);
+              }}
+              onAcceptProposal={() => void acceptProposalAction()}
+              onRejectProposal={() => void rejectProposalAction()}
+              onPreviewProposal={setPreviewProposal}
+              onRunInSim={() => changeMode('simulate')}
+              onToast={toast}
+              onDocChange={(fn, opts) => {
+                if (viewPreviewing) return;
+                if (opts?.history === false) updateDocSilent(fn);
+                else updateDoc(fn);
+              }}
+              collab={collabStatus === 'online' && collabRef.current ? { ydoc: collabRef.current.getYDoc(), awareness: collabRef.current.getAwareness() } : null}
+              onPresenceFile={(path) => collabRef.current?.setPresence({ activeFile: path })}
+            />
+          </Suspense>
+        </ErrorBoundary>
       ) : (
         <div
           className={`ws-stage mode-${mode}`}
@@ -3690,70 +3857,76 @@ export default function App() {
           <div className="dot-grid" />
           <div className="scene-layer">
             {mode === 'simulate' ? (
-              <SimArena
-                engine={simEngine}
-                cameraMode={cameraMode}
-                cadPreviews={cadPreviews}
-                selectedComponentId={selectedId}
-                onSelectComponent={(id) => setSelectedId(id)}
-              />
+              <ErrorBoundary label="Simulation Arena" resetKeys={[doc.id, mode]}>
+                <SimArena
+                  engine={simEngine}
+                  cameraMode={cameraMode}
+                  cadPreviews={cadPreviews}
+                  selectedComponentId={selectedId}
+                  onSelectComponent={(id) => setSelectedId(id)}
+                />
+              </ErrorBoundary>
             ) : mode === 'wire' ? (
-              <Wire2D
-                doc={sceneDoc}
-                catalog={catalog}
-                readOnly={readOnly || viewerReadOnly || viewPreviewing}
-                selectedId={viewPreviewing ? null : selectedId}
-                selectedNetId={selectedNetId}
-                pendingPin={viewPreviewing || readOnly ? null : pendingPin}
-                tool={activeTool}
-                snapOn={snapOn}
-                wireColorId={wireColorId}
-                wireSnap={wireSnap}
-                wireOrthogonal={wireOrthogonal}
-                wireAutoRoute={wireAutoRoute}
-                focusPin={focusPin}
-                fitRequest={wireFitRequest}
-                leftInset={leftOpen ? 346 : 24}
-                rightInset={rightOpen ? 366 : 24}
-                onSelectComponent={(id) => {
-                  if (!viewPreviewing) setSelectedId(id);
-                }}
-                onSelectNet={(nid) => {
-                  setSelectedNetId(nid);
-                  if (nid) setRightTab('inspector');
-                }}
-                onPinClick={(ref, waypoints) => {
-                  if (!viewPreviewing && !readOnly) handlePinAction(ref, waypoints);
-                }}
-                onCommitDoc={(fn) => updateDoc(fn)}
-                onCancelPending={() => setPendingPin(null)}
-                onToast={toast}
-                remoteCursors={peers.filter((p) => p.cursor && p.userId !== user?.id).map((p) => ({ id: p.id, name: p.name, color: p.color, x: p.cursor!.x, y: p.cursor!.y }))}
-                onCursorMove={(pt) => collabRef.current?.setCursor(pt)}
-              />
+              <ErrorBoundary label="2D Schematic" resetKeys={[doc.id, mode]}>
+                <Wire2D
+                  doc={sceneDoc}
+                  catalog={catalog}
+                  readOnly={isReadOnly || viewPreviewing}
+                  selectedId={viewPreviewing ? null : selectedId}
+                  selectedNetId={selectedNetId}
+                  pendingPin={viewPreviewing || isReadOnly ? null : pendingPin}
+                  tool={activeTool}
+                  snapOn={snapOn}
+                  wireColorId={wireColorId}
+                  wireSnap={wireSnap}
+                  wireOrthogonal={wireOrthogonal}
+                  wireAutoRoute={wireAutoRoute}
+                  focusPin={focusPin}
+                  fitRequest={wireFitRequest}
+                  leftInset={leftOpen ? 346 : 24}
+                  rightInset={rightOpen ? 366 : 24}
+                  onSelectComponent={(id) => {
+                    if (!viewPreviewing) setSelectedId(id);
+                  }}
+                  onSelectNet={(nid) => {
+                    setSelectedNetId(nid);
+                    if (nid) setRightTab('inspector');
+                  }}
+                  onPinClick={(ref, waypoints) => {
+                    if (!viewPreviewing && !isReadOnly) handlePinAction(ref, waypoints);
+                  }}
+                  onCommitDoc={(fn) => updateDoc(fn)}
+                  onCancelPending={() => setPendingPin(null)}
+                  onToast={toast}
+                  remoteCursors={peers.filter((p) => p.cursor && p.userId !== user?.id).map((p) => ({ id: p.id, name: p.name, color: p.color, x: p.cursor!.x, y: p.cursor!.y }))}
+                  onCursorMove={(pt) => collabRef.current?.setCursor(pt)}
+                />
+              </ErrorBoundary>
             ) : (
-              <Scene3D
-                doc={sceneDoc}
-                catalog={catalog}
-                selectedId={viewPreviewing ? null : selectedId}
-                onSelect={handleSceneSelect}
-                pendingPin={viewPreviewing || readOnly ? null : pendingPin}
-                onPinClick={(ref) => {
-                  if (!viewPreviewing && !readOnly) handlePinAction(ref);
-                }}
-                ghost={viewPreviewing}
-                readOnly={readOnly || viewerReadOnly || viewPreviewing}
-                activeTool={activeTool}
-                snapOn={snapOn}
-                layers={layers}
-                cadPreviews={cadPreviews}
-                collisions={viewPreviewing ? [] : collisions}
-                viewCommand={viewCommand}
-                frameRequest={frameRequest}
-                onTransform={handleSceneTransform}
-                onRequestFrame={() => setFrameRequest((n) => n + 1)}
-                remoteEditors={peers.filter((p) => p.selection && p.userId !== user?.id).map((p) => ({ id: p.id, name: p.name, color: p.color, selection: p.selection }))}
-              />
+              <ErrorBoundary label="3D Workbench" resetKeys={[doc.id, mode]}>
+                <Scene3D
+                  doc={sceneDoc}
+                  catalog={catalog}
+                  selectedId={viewPreviewing ? null : selectedId}
+                  onSelect={handleSceneSelect}
+                  pendingPin={viewPreviewing || isReadOnly ? null : pendingPin}
+                  onPinClick={(ref) => {
+                    if (!viewPreviewing && !isReadOnly) handlePinAction(ref);
+                  }}
+                  ghost={viewPreviewing}
+                  readOnly={isReadOnly || viewPreviewing}
+                  activeTool={activeTool}
+                  snapOn={snapOn}
+                  layers={layers}
+                  cadPreviews={cadPreviews}
+                  collisions={viewPreviewing ? [] : collisions}
+                  viewCommand={viewCommand}
+                  frameRequest={frameRequest}
+                  onTransform={handleSceneTransform}
+                  onRequestFrame={() => setFrameRequest((n) => n + 1)}
+                  remoteEditors={peers.filter((p) => p.selection && p.userId !== user?.id).map((p) => ({ id: p.id, name: p.name, color: p.color, selection: p.selection }))}
+                />
+              </ErrorBoundary>
             )}
           </div>
 
@@ -3912,38 +4085,42 @@ export default function App() {
 
           {mode === 'simulate' && (
             <>
-              <SimulateLayer
-                doc={doc}
-                catalog={catalog}
-                engine={simEngine}
-                subMode={simSubMode}
-                onSubMode={setSimSubMode}
-                rlBackend={rlBackend}
-                rl={rl}
-                cameraMode={cameraMode}
-                onCameraMode={setCameraMode}
-                onToast={toast}
-                verified={!!user?.verifiedEmail}
-                onRequireAuth={(reason) => {
-                  requireVerified(reason, () => {});
-                  return !!user?.verifiedEmail;
-                }}
-                selectedComponentId={selectedId}
-                onSelectComponent={setSelectedId}
-                onSaveTestScript={(path, content) => {
-                  if (readOnly) return;
-                  updateDoc((d) => {
-                    d.firmware.files[path] = content;
-                    return d;
-                  });
-                }}
-                onOpenDesign={() => changeMode('design')}
-                onAskAgent={() => {
-                  setRightOpen(true);
-                  setRightTab('agent');
-                }}
-                onLoadExample={templates[0] ? () => void openTemplate(templates[0].id) : undefined}
-              />
+              <ErrorBoundary label="Simulation Layer" resetKeys={[doc.id, simSubMode]}>
+                <Suspense fallback={null}>
+                  <SimulateLayer
+                    doc={doc}
+                    catalog={catalog}
+                    engine={simEngine}
+                    subMode={simSubMode}
+                    onSubMode={setSimSubMode}
+                    rlBackend={rlBackend}
+                    rl={rl}
+                    cameraMode={cameraMode}
+                    onCameraMode={setCameraMode}
+                    onToast={toast}
+                    verified={!!user?.verifiedEmail}
+                    onRequireAuth={(reason) => {
+                      requireVerified(reason, () => {});
+                      return !!user?.verifiedEmail;
+                    }}
+                    selectedComponentId={selectedId}
+                    onSelectComponent={setSelectedId}
+                    onSaveTestScript={(path, content) => {
+                      if (isReadOnly) return;
+                      updateDoc((d) => {
+                        d.firmware.files[path] = content;
+                        return d;
+                      });
+                    }}
+                    onOpenDesign={() => changeMode('design')}
+                    onAskAgent={() => {
+                      setRightOpen(true);
+                      setRightTab('agent');
+                    }}
+                    onLoadExample={templates[0] ? () => void openTemplate(templates[0].id) : undefined}
+                  />
+                </Suspense>
+              </ErrorBoundary>
               {Object.keys(doc?.components ?? {}).length > 0 && (
                 <TelemetryDrawer
                   open={telemetryOpen}
@@ -4080,7 +4257,13 @@ export default function App() {
     <div className="app-root">
       {isMobile ? mobileWorkspace : desktopWorkspace}
 
-      {exportOpen && <ExportKit {...exportProps} />}
+      {exportOpen && (
+        <ErrorBoundary label="Export Kit" resetKeys={[doc.id, exportTab]} onReset={closeExportKit}>
+          <Suspense fallback={<div className="modal-backdrop"><div className="modal modal-sm"><div className="empty-note">Loading Export Kit…</div></div></div>}>
+            <ExportKit {...exportProps} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
 
       {renderAuxModals()}
       {dragGhostNode}
@@ -4334,10 +4517,10 @@ export default function App() {
                   <span className="muted small">Used for transform inputs and CAD readouts.</span>
                 </div>
                 <div className="pref-seg">
-                  <button type="button" className={units === 'metric' ? 'is-active' : ''} onClick={() => { setUnits('metric'); localStorage.setItem('breadbox-units', 'metric'); }}>
+                  <button type="button" className={units === 'metric' ? 'is-active' : ''} onClick={() => { setUnits('metric'); safeLocalStorageSet('breadbox-units', 'metric'); }}>
                     Metric (mm)
                   </button>
-                  <button type="button" className={units === 'imperial' ? 'is-active' : ''} onClick={() => { setUnits('imperial'); localStorage.setItem('breadbox-units', 'imperial'); }}>
+                  <button type="button" className={units === 'imperial' ? 'is-active' : ''} onClick={() => { setUnits('imperial'); safeLocalStorageSet('breadbox-units', 'imperial'); }}>
                     Imperial (in)
                   </button>
                 </div>

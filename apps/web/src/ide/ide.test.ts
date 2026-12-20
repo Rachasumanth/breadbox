@@ -1,10 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { catalog } from '@breadbox/catalog';
 import type { Part, ProjectDoc } from '../types';
-import { ensureVfs, syncPinsHeaders, setBoardToolchain, installLibraryInVfs, buildVfsTree, mainFilePath, pinsHeaderPath } from './vfs';
-import { buildPinDefines, detectPinDrift, generatePinsHeader, traceCodePin } from './pinsHeader';
+import {
+  buildVfsTree,
+  createVfsFile,
+  deleteVfsPath,
+  duplicateVfsPath,
+  ensureVfs,
+  installLibraryInVfs,
+  isValidVfsPath,
+  mainFilePath,
+  normalizeVfsPath,
+  pinsHeaderPath,
+  removeLibraryFromVfs,
+  renameVfsPath,
+  sanitizeVfsSegment,
+  setBoardToolchain,
+  syncPinsHeaders,
+} from './vfs';
+import { buildPinDefines, detectPinDrift, traceCodePin } from './pinsHeader';
 import { localVibecode } from './vibecode';
 import { installedLibraries, recommendedLibraries } from './libraries';
+import { profileFor } from './toolchains';
+import { downloadBase64, WebSerialTransport } from '../serial';
 
 const parts = catalog.all() as unknown as Part[];
 
@@ -102,5 +120,119 @@ describe('CODE mode VFS & pin sync', () => {
     expect(main).toContain('PID obstacle-avoiding rover');
     expect(main).toContain('Serial.print("dist_cm:")');
     expect(buildPinDefines(doc, parts, 'uno').length).toBe(2);
+  });
+
+  it('validates VFS paths and blocks traversal, collisions, and malformed JSON', () => {
+    for (const bad of ['', '   ', '/abs/path', '../escape', 'firmware/../secret', 'a\\b', 'dir/', 'a//b', './file', 'bad\x00name']) {
+      expect(isValidVfsPath(bad)).toBe(false);
+      expect(() => normalizeVfsPath(bad)).toThrow();
+    }
+    expect(normalizeVfsPath('firmware/uno/src/main.cpp')).toBe('firmware/uno/src/main.cpp');
+    expect(sanitizeVfsSegment('..', 'fallback')).toBe('fallback');
+    expect(sanitizeVfsSegment('../lib/foo', 'fallback')).toBe('_lib_foo');
+
+    let doc = ensureVfs(makeDoc(), parts);
+    expect(() => createVfsFile(doc, '../evil.cpp', 'x')).toThrow();
+    expect(() => renameVfsPath(doc, 'firmware/uno/src/main.cpp', '../evil.cpp')).toThrow();
+    expect(() => deleteVfsPath(doc, '../../root')).toThrow();
+    expect(() => renameVfsPath(doc, 'firmware/uno', 'firmware/uno/sub')).toThrow();
+
+    doc = createVfsFile(doc, 'firmware/dir.v1/helper', 'abc');
+    doc = duplicateVfsPath(doc, 'firmware/dir.v1/helper');
+    expect(doc.firmware.files['firmware/dir.v1/helper_copy']).toBe('abc');
+    expect(doc.firmware.files['firmware/dir_copy.v1/helper']).toBeUndefined();
+
+    expect(() => renameVfsPath(doc, 'firmware/dir.v1/helper', 'firmware/dir.v1/helper_copy')).toThrow(/already exists/);
+
+    // Malformed breadbox.project.json recovers cleanly and traversal lib/board IDs are neutralized.
+    doc.firmware.files['breadbox.project.json'] = '{not-valid-json';
+    doc = installLibraryInVfs(doc, '../uno', '..');
+    const cfg = JSON.parse(doc.firmware.files['breadbox.project.json']);
+    expect(cfg.libraries).toContain('..');
+    expect(Object.keys(doc.firmware.files).some((k) => k.includes('..'))).toBe(false);
+    doc = removeLibraryFromVfs(doc, '../uno', '..');
+    expect(JSON.parse(doc.firmware.files['breadbox.project.json']).libraries).not.toContain('..');
+
+    // buildVfsTree ignores invalid/traversal keys.
+    const tree = buildVfsTree({ '../secret': 'x', '/abs': 'y', 'valid/file.cpp': 'z' });
+    expect(tree.map((n) => n.name)).toEqual(['valid']);
+  });
+
+  it('handles malformed library path encoding without throwing', () => {
+    const doc = ensureVfs(makeDoc(), parts);
+    doc.firmware.files['firmware/uno/lib/%E0%A4%A/library.json'] = '{}';
+    expect(installedLibraries(doc)).toContain('%E0%A4%A');
+  });
+
+  it('recognizes rp2040 board IDs in profileFor fallback and targets requested board in localVibecode', () => {
+    const rp = profileFor('custom-rp2040-board');
+    expect(rp.family).toBe('rp2040');
+    expect(rp.flashBytes).toBe(2097152);
+
+    let doc = ensureVfs(makeDoc(), parts);
+    doc = setBoardToolchain(doc, parts, 'pico', 'micropython', 'python');
+    const result = localVibecode(doc, parts, 'pico', 'add pid');
+    expect(result.files.some((f) => f.path === 'firmware/pico/src/main.py')).toBe(true);
+    expect(result.files.some((f) => f.path.includes('..'))).toBe(false);
+  });
+});
+
+describe('WebSerialTransport & download error handling', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('reports an actionable error when WebSerial is unavailable', async () => {
+    vi.stubGlobal('navigator', {});
+    await expect(WebSerialTransport.open(115200)).rejects.toThrow(/WebSerial is not available/i);
+  });
+
+  it('releases writer lock and closes port if acquiring reader fails during open()', async () => {
+    const releaseWriter = vi.fn();
+    const closePort = vi.fn(async () => {});
+    const fakePort = {
+      open: vi.fn(async () => {}),
+      close: closePort,
+      writable: { getWriter: () => ({ releaseLock: releaseWriter }) },
+      readable: {
+        getReader: () => {
+          throw new Error('reader busy');
+        },
+      },
+    };
+    vi.stubGlobal('navigator', { serial: { requestPort: vi.fn(async () => fakePort) } });
+    await expect(WebSerialTransport.open(115200)).rejects.toThrow('reader busy');
+    expect(releaseWriter).toHaveBeenCalledTimes(1);
+    expect(closePort).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails immediately on EOF and always releases locks on close()', async () => {
+    const reader = {
+      read: vi.fn(async () => ({ done: true, value: undefined })),
+      cancel: vi.fn(async () => {
+        throw new Error('cancel failed');
+      }),
+      releaseLock: vi.fn(),
+    } as unknown as ReadableStreamDefaultReader<Uint8Array>;
+    const writer = {
+      write: vi.fn(async () => {}),
+      releaseLock: vi.fn(),
+    } as unknown as WritableStreamDefaultWriter<Uint8Array>;
+    const port = { close: vi.fn(async () => {}) };
+
+    const transport = new WebSerialTransport(port, reader, writer);
+    await expect(transport.readExactly(4, 2000)).rejects.toThrow(/stream closed/i);
+    await transport.close();
+    expect(writer.releaseLock).toHaveBeenCalledTimes(1);
+    expect(reader.releaseLock).toHaveBeenCalledTimes(1);
+    expect(port.close).toHaveBeenCalledTimes(1);
+    await expect(transport.write(new Uint8Array([1]))).rejects.toThrow(/closed/i);
+    await expect(transport.readExactly(1, 100)).rejects.toThrow(/closed/i);
+  });
+
+  it('rejects malformed or empty base64 payloads in downloadBase64', () => {
+    expect(() => downloadBase64('fw.hex', '   ')).toThrow(/empty base64/i);
+    expect(() => downloadBase64('fw.hex', '!!!not-base64!!!')).toThrow(/malformed base64/i);
   });
 });

@@ -111,7 +111,6 @@ export function partVoltage(part: Part): string {
 export function partCurrent(part: Part): string {
   const p = part.behavioral?.params ?? {};
   if (typeof p.stallCurrentA === 'number') return `${p.stallCurrentA} A stall`;
-  if (typeof p.stallCurrentA === 'number') return `${p.stallCurrentA} A`;
   if (typeof p.maxCurrentA === 'number') return `${p.maxCurrentA} A max`;
   if (typeof p.capacityMah === 'number') return `${(p.capacityMah / 1000).toFixed(1)} Ah · ${p.maxDischargeA ?? '?'} A max`;
   if (part.electrical.typicalCurrentMa) return `${part.electrical.typicalCurrentMa} mA`;

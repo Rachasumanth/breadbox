@@ -1,5 +1,5 @@
 import type { Part, ProjectDoc } from '../types';
-import { listBoardInstances, profileFor, type BoardInstance, type LanguageId } from './toolchains';
+import { listBoardInstances, type LanguageId } from './toolchains';
 
 export interface PinDefine {
   name: string;
@@ -191,15 +191,11 @@ export function detectPinDrift(doc: ProjectDoc, catalog: Part[], boardInstanceId
         componentId: canon.componentId,
         pinId: canon.pinId,
         netId: canon.netId,
-        message: `Code uses ${codePinId} (${parsed.value}), Wiring connects ${canonOr(canon.boardPinId)} (${canon.value})`,
+        message: `Code uses ${codePinId} (${parsed.value}), Wiring connects ${canon.boardPinId} (${canon.value})`,
       });
     }
   }
   return drifts;
-}
-
-function canonOr(v: string): string {
-  return v;
 }
 
 /** Extract pin references from executable code lines for live 3D pin tracing. */

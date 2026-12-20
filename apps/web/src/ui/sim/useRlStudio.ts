@@ -3,8 +3,10 @@ import {
   getRlHealth,
   getRlJob,
   getRlRollout,
+  isRlAuthError,
   listRlJobs,
   resumeRlJob,
+  RlApiError,
   rlStreamUrl,
   stopRlJob,
   submitRlJob,
@@ -18,6 +20,13 @@ import {
 import type { DigitalTwinManifest } from '@breadbox/digital-twin';
 
 const ACTIVE_KEY = 'breadbox.rl.activeJob';
+const HEALTH_POLL_MS = 4000;
+const STATUS_POLL_MS = 2500;
+const MAX_WS_RECONNECTS = 8;
+const WS_BACKOFF_BASE_MS = 1500;
+const WS_BACKOFF_MAX_MS = 30_000;
+const MAX_POLL_ERRORS = 5;
+const WS_AUTH_CLOSE_CODES = new Set([1008, 4001, 4003, 4401, 4403]);
 
 function mergeById<T extends { id: number }>(prev: T[], incoming: T[]): T[] {
   if (!incoming.length) return prev;
@@ -50,6 +59,7 @@ export interface RlStudioController {
   loading: boolean;
   submitting: boolean;
   error: string | null;
+  healthError?: string | null;
   clearError: () => void;
   refreshJobs: () => Promise<void>;
   submit: (params: RlSubmitParams) => Promise<string>;
@@ -60,12 +70,13 @@ export interface RlStudioController {
 
 /**
  * Live RL Studio state: health polling, persisted active job, WebSocket stream
- * with automatic reconnect after a browser refresh, and REST actions.
+ * with automatic reconnect (capped with backoff) after a browser refresh, and REST actions.
  */
 export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioController {
   const canSyncJobs = opts.canSyncJobs !== false;
   const [health, setHealth] = useState<RlHealth | null>(null);
   const [connected, setConnected] = useState(false);
+  const [healthError, setHealthError] = useState<string | null>(null);
   const [jobs, setJobs] = useState<RlJobSummary[]>([]);
   const [activeJobId, setActiveJobIdState] = useState<string | null>(() => {
     try {
@@ -100,35 +111,66 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
   const refreshJobs = useCallback(async () => {
     try {
       const r = await listRlJobs();
-      setJobs(r.jobs);
-    } catch {
-      /* backend offline */
+      setJobs(Array.isArray(r?.jobs) ? r.jobs : []);
+    } catch (e) {
+      if (isRlAuthError(e) || (e instanceof RlApiError && e.status === 503)) {
+        setError(e.message);
+      }
     }
   }, []);
 
-  // Health polling
+  // Health polling (chained timeout + AbortController to avoid overlapping hangs)
   useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let inFlight: AbortController | null = null;
+
+    const schedule = () => {
+      if (!alive) return;
+      timer = setTimeout(() => {
+        void poll();
+      }, HEALTH_POLL_MS);
+    };
+
     const poll = async () => {
+      if (!alive) return;
+      inFlight?.abort();
+      const controller = new AbortController();
+      inFlight = controller;
       try {
-        const h = await getRlHealth();
+        const h = await getRlHealth(controller.signal);
         if (!alive) return;
-        if ((h as any)?.ok === false || (h as any)?.connected === false) {
+        if (!h || (h as any).ok !== true || (h as any).connected === false) {
+          const reason =
+            typeof (h as any)?.error === 'string'
+              ? (h as any).error
+              : typeof (h as any)?.detail === 'string'
+                ? (h as any).detail
+                : 'RL backend reported unhealthy status.';
           setHealth(null);
           setConnected(false);
+          setHealthError(reason);
           return;
         }
         setHealth(h);
         setConnected(true);
-      } catch {
-        if (alive) setConnected(false);
+        setHealthError(null);
+      } catch (e) {
+        if (!alive || controller.signal.aborted) return;
+        setHealth(null);
+        setConnected(false);
+        setHealthError(e instanceof Error ? e.message : 'RL backend unreachable.');
+      } finally {
+        if (inFlight === controller) inFlight = null;
+        schedule();
       }
     };
+
     void poll();
-    const iv = setInterval(poll, 4000);
     return () => {
       alive = false;
-      clearInterval(iv);
+      if (timer) clearTimeout(timer);
+      inFlight?.abort();
     };
   }, []);
 
@@ -136,7 +178,7 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
     if (connected && canSyncJobs) void refreshJobs();
   }, [connected, refreshJobs, canSyncJobs]);
 
-  // Active job: REST snapshot + live WebSocket with reconnect
+  // Active job: REST snapshot + live WebSocket with capped exponential backoff reconnect
   useEffect(() => {
     const jobId = activeJobId;
     if (!jobId || !canSyncJobs) {
@@ -152,6 +194,10 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
     let ws: WebSocket | null = null;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
+    let pollInFlight = false;
+    let pollErrors = 0;
+    let reconnectAttempts = 0;
+    let loadController: AbortController | null = null;
 
     const applyJob = (job: RlJobSummary) => {
       statusRef.current = job.status;
@@ -160,8 +206,11 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
     };
 
     const loadFull = async () => {
+      loadController?.abort();
+      const controller = new AbortController();
+      loadController = controller;
       try {
-        const d = await getRlJob(jobId);
+        const d = await getRlJob(jobId, controller.signal);
         if (cancelled) return;
         setDetail(d);
         setMetrics(d.metrics);
@@ -170,14 +219,18 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
         setJobs((prev) => (prev.some((j) => j.id === d.job.id) ? prev.map((j) => (j.id === d.job.id ? d.job : j)) : [d.job, ...prev]));
         if (d.rollout_meta) {
           try {
-            const ro = await getRlRollout(jobId);
+            const ro = await getRlRollout(jobId, controller.signal);
             if (!cancelled) setRollout(ro);
           } catch {
             /* no rollout yet */
           }
         }
       } catch (e) {
-        if (!cancelled) setError((e as Error).message);
+        if (!cancelled && !controller.signal.aborted) {
+          setError((e as Error).message);
+        }
+      } finally {
+        if (loadController === controller) loadController = null;
       }
     };
 
@@ -188,48 +241,90 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
       }
     };
 
+    const detachWs = (socket: WebSocket | null) => {
+      if (!socket) return;
+      socket.onopen = null;
+      socket.onmessage = null;
+      socket.onclose = null;
+      socket.onerror = null;
+      try {
+        socket.close();
+      } catch {
+        /* ignore */
+      }
+    };
+
     const startPolling = () => {
       if (pollTimer || cancelled) return;
-      pollTimer = setInterval(async () => {
-        if (cancelled || activeRef.current !== jobId) return;
-        try {
-          const d = await getRlJob(jobId);
-          if (cancelled) return;
-          setDetail(d);
-          setMetrics(d.metrics);
-          setLogs(d.logs);
-          statusRef.current = d.job.status;
-          setJobs((prev) => prev.map((j) => (j.id === d.job.id ? d.job : j)));
-          if (d.rollout_meta) {
-            try {
-              const ro = await getRlRollout(jobId);
-              if (!cancelled) setRollout(ro);
-            } catch {
-              /* ignore */
+      pollTimer = setInterval(() => {
+        if (cancelled || activeRef.current !== jobId || pollInFlight) return;
+        pollInFlight = true;
+        void (async () => {
+          try {
+            const d = await getRlJob(jobId);
+            if (cancelled) return;
+            pollErrors = 0;
+            setDetail(d);
+            setMetrics(d.metrics);
+            setLogs(d.logs);
+            statusRef.current = d.job.status;
+            setJobs((prev) => prev.map((j) => (j.id === d.job.id ? d.job : j)));
+            if (d.rollout_meta) {
+              try {
+                const ro = await getRlRollout(jobId);
+                if (!cancelled) setRollout(ro);
+              } catch {
+                /* ignore */
+              }
             }
+            if (d.job.status === 'completed' || d.job.status === 'failed' || d.job.status === 'paused') {
+              stopPolling();
+            }
+          } catch (e) {
+            if (cancelled) return;
+            pollErrors += 1;
+            if (e instanceof RlApiError && (e.status === 401 || e.status === 403 || e.status === 404 || e.status === 503)) {
+              setError(e.message);
+              if (e.status === 401 || e.status === 403 || e.status === 404) {
+                stopPolling();
+                if (reconnectTimer) {
+                  clearTimeout(reconnectTimer);
+                  reconnectTimer = null;
+                }
+              }
+            } else if (pollErrors >= MAX_POLL_ERRORS) {
+              setError('Lost connection to RL job updates. Select the job or retry when the backend is reachable.');
+              stopPolling();
+            }
+          } finally {
+            pollInFlight = false;
           }
-          if (d.job.status === 'completed' || d.job.status === 'failed') stopPolling();
-        } catch {
-          /* keep trying */
-        }
-      }, 2500);
+        })();
+      }, STATUS_POLL_MS);
     };
 
     const connect = () => {
       if (cancelled) return;
+      detachWs(ws);
+      ws = null;
       setWsStatus('connecting');
+      let socket: WebSocket;
       try {
-        ws = new WebSocket(rlStreamUrl(jobId));
+        socket = new WebSocket(rlStreamUrl(jobId));
       } catch {
         setWsStatus('closed');
         startPolling();
         return;
       }
-      ws.onopen = () => {
-        if (!cancelled) setWsStatus('live');
+      ws = socket;
+      socket.onopen = () => {
+        if (cancelled || ws !== socket) return;
+        reconnectAttempts = 0;
+        stopPolling();
+        setWsStatus('live');
       };
-      ws.onmessage = (ev) => {
-        if (cancelled) return;
+      socket.onmessage = (ev) => {
+        if (cancelled || ws !== socket) return;
         let m: any;
         try {
           m = JSON.parse(String(ev.data));
@@ -246,22 +341,36 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
           setRollout(m.rollout as RlRollout);
         } else if (m.type === 'done' && m.job) {
           applyJob(m.job as RlJobSummary);
+          stopPolling();
           void loadFull();
           void refreshJobs();
         }
       };
-      ws.onclose = () => {
-        if (cancelled) return;
+      socket.onclose = (ev) => {
+        if (cancelled || ws !== socket) return;
+        ws = null;
         setWsStatus('closed');
+        if (WS_AUTH_CLOSE_CODES.has(ev.code)) {
+          stopPolling();
+          setError('Live stream closed due to authorization error. Sign in with a verified email to monitor RL jobs.');
+          return;
+        }
         if (statusRef.current === 'running' || statusRef.current === 'queued') {
           startPolling();
+          if (reconnectAttempts >= MAX_WS_RECONNECTS) {
+            setError('Live stream disconnected after multiple retries — falling back to status polling.');
+            return;
+          }
+          const delay = Math.min(WS_BACKOFF_MAX_MS, WS_BACKOFF_BASE_MS * 2 ** reconnectAttempts);
+          reconnectAttempts += 1;
           reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
             if (!cancelled && activeRef.current === jobId) connect();
-          }, 2000);
+          }, delay);
         }
       };
-      ws.onerror = () => {
-        /* onclose handles reconnect */
+      socket.onerror = () => {
+        /* onclose handles reconnect / fallback */
       };
     };
 
@@ -279,12 +388,13 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
     return () => {
       cancelled = true;
       stopPolling();
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      try {
-        ws?.close();
-      } catch {
-        /* ignore */
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
       }
+      loadController?.abort();
+      detachWs(ws);
+      ws = null;
     };
   }, [activeJobId, wsNonce, refreshJobs, canSyncJobs]);
 
@@ -356,6 +466,7 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
     loading,
     submitting,
     error,
+    healthError,
     clearError: () => setError(null),
     refreshJobs,
     submit,

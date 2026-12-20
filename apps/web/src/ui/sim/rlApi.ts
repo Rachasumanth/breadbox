@@ -123,40 +123,129 @@ export interface RlHealth {
 }
 
 const RL_BASE = '/api/rl';
+const DEFAULT_TIMEOUT_MS = 15_000;
+const HEALTH_TIMEOUT_MS = 6_000;
+const SUBMIT_TIMEOUT_MS = 25_000;
+const REWARD_PROMPT_TIMEOUT_MS = 30_000;
+const ARTIFACT_TIMEOUT_MS = 60_000;
 
-async function rlFetch<T>(path: string, opts: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
-  let res: Response;
+export class RlApiError extends Error {
+  status?: number;
+  code?: string;
+  constructor(message: string, opts: { status?: number; code?: string } = {}) {
+    super(message);
+    this.name = 'RlApiError';
+    this.status = opts.status;
+    this.code = opts.code;
+  }
+}
+
+export function isRlAuthError(err: unknown): err is RlApiError {
+  return err instanceof RlApiError && (err.status === 401 || err.status === 403);
+}
+
+function formatHttpError(status: number, path: string, serverMsg?: string): string {
+  if (serverMsg && serverMsg.trim()) return serverMsg.trim();
+  if (status === 401) return 'Sign in required to access RL Studio (401).';
+  if (status === 403) return 'Email verification required to access RL Studio (403).';
+  if (status === 503) return 'RL backend is temporarily unavailable (503).';
+  if (status === 504) return 'RL backend timed out (504).';
+  return `RL API ${path} failed (${status})`;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs: number,
+  externalSignal?: AbortSignal,
+): Promise<Response> {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timer);
+      throw new RlApiError('RL request cancelled.');
+    }
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  }
   try {
-    res = await fetch(`${RL_BASE}${path}`, {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (e) {
+    if (timedOut) {
+      throw new RlApiError(`RL backend timed out after ${Math.round(timeoutMs / 1000)}s.`, { code: 'TIMEOUT' });
+    }
+    if (externalSignal?.aborted) {
+      throw new RlApiError('RL request cancelled.', { code: 'ABORTED' });
+    }
+    throw new RlApiError(`RL backend unreachable (${(e as Error).message})`, { code: 'NETWORK' });
+  } finally {
+    clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+async function rlFetch<T>(
+  path: string,
+  opts: { method?: string; body?: unknown; signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<T> {
+  const res = await fetchWithTimeout(
+    `${RL_BASE}${path}`,
+    {
       method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
+      credentials: 'include',
       headers: opts.body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
       body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-      signal: opts.signal,
-    });
-  } catch (e) {
-    throw new Error(`RL backend unreachable (${(e as Error).message})`);
-  }
+    },
+    opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    opts.signal,
+  );
   const text = await res.text();
   let json: any = {};
-  try {
-    json = text ? JSON.parse(text) : {};
-  } catch {
-    throw new Error(`RL backend returned non-JSON (${res.status})`);
+  if (text) {
+    try {
+      json = JSON.parse(text);
+    } catch {
+      if (!res.ok) {
+        throw new RlApiError(formatHttpError(res.status, path), { status: res.status });
+      }
+      throw new RlApiError(`RL backend returned non-JSON (${res.status})`, { status: res.status });
+    }
   }
   if (!res.ok) {
-    const detail = typeof json.detail === 'string' ? json.detail : json.error ?? json.message ?? `RL API ${path} failed (${res.status})`;
-    throw new Error(detail);
+    const rawDetail =
+      typeof json.detail === 'string'
+        ? json.detail
+        : typeof json.error === 'string'
+          ? json.error
+          : typeof json.message === 'string'
+            ? json.message
+            : undefined;
+    const code = typeof json.code === 'string' ? json.code : undefined;
+    throw new RlApiError(formatHttpError(res.status, path, rawDetail), { status: res.status, code });
   }
   return json as T;
 }
 
-export const getRlHealth = (signal?: AbortSignal) => rlFetch<RlHealth>('/health', { signal });
-export const listRlJobs = () => rlFetch<{ jobs: RlJobSummary[] }>('/jobs');
-export const getRlJob = (id: string) => rlFetch<RlJobDetail>(`/jobs/${encodeURIComponent(id)}`);
-export const stopRlJob = (id: string) => rlFetch<{ ok: boolean; job: RlJobSummary }>(`/jobs/${encodeURIComponent(id)}/stop`, { body: {} });
-export const resumeRlJob = (id: string) => rlFetch<{ ok: boolean; job: RlJobSummary }>(`/jobs/${encodeURIComponent(id)}/resume`, { body: {} });
-export const getRlRollout = (id: string) => rlFetch<RlRollout>(`/jobs/${encodeURIComponent(id)}/rollout`);
-export const rewardPrompt = (prompt: string, preset: string) => rlFetch<{ preset: string; weights: Record<string, number>; goal: [number, number]; summary: string; source: string }>('/reward-prompt', { body: { prompt, preset } });
+export const getRlHealth = (signal?: AbortSignal) => rlFetch<RlHealth>('/health', { signal, timeoutMs: HEALTH_TIMEOUT_MS });
+export const listRlJobs = (signal?: AbortSignal) => rlFetch<{ jobs: RlJobSummary[] }>('/jobs', { signal });
+export const getRlJob = (id: string, signal?: AbortSignal) =>
+  rlFetch<RlJobDetail>(`/jobs/${encodeURIComponent(id)}`, { signal });
+export const stopRlJob = (id: string) =>
+  rlFetch<{ ok: boolean; job: RlJobSummary }>(`/jobs/${encodeURIComponent(id)}/stop`, { body: {}, timeoutMs: SUBMIT_TIMEOUT_MS });
+export const resumeRlJob = (id: string) =>
+  rlFetch<{ ok: boolean; job: RlJobSummary }>(`/jobs/${encodeURIComponent(id)}/resume`, { body: {}, timeoutMs: SUBMIT_TIMEOUT_MS });
+export const getRlRollout = (id: string, signal?: AbortSignal) =>
+  rlFetch<RlRollout>(`/jobs/${encodeURIComponent(id)}/rollout`, { signal });
+export const rewardPrompt = (prompt: string, preset: string) =>
+  rlFetch<{ preset: string; weights: Record<string, number>; goal: [number, number]; summary: string; source: string }>('/reward-prompt', {
+    body: { prompt, preset },
+    timeoutMs: REWARD_PROMPT_TIMEOUT_MS,
+  });
 
 export const submitRlJob = (body: {
   manifest: DigitalTwinManifest;
@@ -164,28 +253,42 @@ export const submitRlJob = (body: {
   hyperparams: Record<string, any>;
   name?: string;
   prompt?: string;
-}) => rlFetch<{ job_id: string; job: RlJobSummary }>('/jobs', { body });
+}) => rlFetch<{ job_id: string; job: RlJobSummary }>('/jobs', { body, timeoutMs: SUBMIT_TIMEOUT_MS });
 
 export function rlStreamUrl(jobId: string): string {
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
   return `${proto}://${window.location.host}${RL_BASE}/jobs/${encodeURIComponent(jobId)}/stream`;
 }
 
-export async function fetchRlArtifact(jobId: string, name: string): Promise<ArrayBuffer> {
-  const res = await fetch(`${RL_BASE}/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`);
-  if (!res.ok) throw new Error(`Artifact ${name} download failed (${res.status})`);
+export async function fetchRlArtifact(jobId: string, name: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const path = `/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`;
+  const res = await fetchWithTimeout(`${RL_BASE}${path}`, { credentials: 'include' }, ARTIFACT_TIMEOUT_MS, signal);
+  if (!res.ok) {
+    throw new RlApiError(formatHttpError(res.status, path, `Artifact ${name} download failed (${res.status})`), { status: res.status });
+  }
   return await res.arrayBuffer();
 }
 
-export async function fetchRlArtifactText(jobId: string, name: string): Promise<string> {
-  const res = await fetch(`${RL_BASE}/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`);
-  if (!res.ok) throw new Error(`Artifact ${name} download failed (${res.status})`);
+export async function fetchRlArtifactText(jobId: string, name: string, signal?: AbortSignal): Promise<string> {
+  const path = `/jobs/${encodeURIComponent(jobId)}/artifacts/${encodeURIComponent(name)}`;
+  const res = await fetchWithTimeout(`${RL_BASE}${path}`, { credentials: 'include' }, ARTIFACT_TIMEOUT_MS, signal);
+  if (!res.ok) {
+    throw new RlApiError(formatHttpError(res.status, path, `Artifact ${name} download failed (${res.status})`), { status: res.status });
+  }
   return await res.text();
 }
 
-export async function loadRlPolicyBundle(jobId: string): Promise<{ onnx: ArrayBuffer; spec: PolicySpec }> {
-  const [onnx, specText] = await Promise.all([fetchRlArtifact(jobId, 'policy.onnx'), fetchRlArtifactText(jobId, 'policy.json')]);
-  const spec = JSON.parse(specText) as PolicySpec;
+export async function loadRlPolicyBundle(jobId: string, signal?: AbortSignal): Promise<{ onnx: ArrayBuffer; spec: PolicySpec }> {
+  const [onnx, specText] = await Promise.all([
+    fetchRlArtifact(jobId, 'policy.onnx', signal),
+    fetchRlArtifactText(jobId, 'policy.json', signal),
+  ]);
+  let spec: PolicySpec;
+  try {
+    spec = JSON.parse(specText) as PolicySpec;
+  } catch {
+    throw new RlApiError('policy.json artifact is invalid JSON.');
+  }
   return { onnx, spec };
 }
 

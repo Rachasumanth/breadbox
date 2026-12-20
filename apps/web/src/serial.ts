@@ -12,37 +12,72 @@ export class WebSerialTransport implements SerialTransport {
   ) {}
 
   static async open(baudRate = 115200): Promise<WebSerialTransport> {
-    const nav = navigator as any;
-    if (!nav.serial) {
+    const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+    if (!nav?.serial) {
       throw new Error('WebSerial is not available in this browser. Use Chrome/Edge on desktop, or download the HEX file and flash with avrdude/Arduino IDE.');
     }
     const port = await nav.serial.requestPort();
     await port.open({ baudRate });
-    const writer = port.writable.getWriter();
-    const reader = port.readable.getReader();
-    return new WebSerialTransport(port, reader, writer);
+    let writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
+    let reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
+    try {
+      if (!port.writable || !port.readable) {
+        throw new Error('Opened serial port does not expose readable and writable streams.');
+      }
+      writer = port.writable.getWriter();
+      reader = port.readable.getReader();
+      return new WebSerialTransport(port, reader!, writer!);
+    } catch (err) {
+      try {
+        writer?.releaseLock();
+      } catch {
+        /* ignore */
+      }
+      try {
+        reader?.releaseLock();
+      } catch {
+        /* ignore */
+      }
+      try {
+        await port.close();
+      } catch {
+        /* ignore */
+      }
+      throw err;
+    }
   }
 
   async write(data: Uint8Array): Promise<void> {
+    if (this.closed) throw new Error('Serial transport is closed.');
     await this.writer.write(data);
   }
 
   async readExactly(n: number, timeoutMs = 3000): Promise<Uint8Array> {
+    if (this.closed) throw new Error('Serial transport is closed.');
     const deadline = Date.now() + timeoutMs;
     while (this.buffer.length < n) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw new Error(`Timed out waiting for ${n} bytes from the board (got ${this.buffer.length}).`);
+      let timer: ReturnType<typeof setTimeout> | undefined;
       const result = await Promise.race([
-        this.reader.read(),
-        new Promise<{ done: true; value: undefined }>((resolve) => setTimeout(() => resolve({ done: true, value: undefined }), remaining)),
-      ]);
-      if (result.done || !result.value) {
-        if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${n} bytes from the board.`);
-        continue;
+        this.reader.read().then((r) => ({ kind: 'read' as const, r })),
+        new Promise<{ kind: 'timeout' }>((resolve) => {
+          timer = setTimeout(() => resolve({ kind: 'timeout' }), remaining);
+        }),
+      ]).finally(() => {
+        if (timer !== undefined) clearTimeout(timer);
+      });
+      if (result.kind === 'timeout') {
+        throw new Error(`Timed out waiting for ${n} bytes from the board (got ${this.buffer.length}).`);
       }
-      const next = new Uint8Array(this.buffer.length + result.value.length);
+      if (result.r.done) {
+        throw new Error(`Serial stream closed before ${n} bytes were received (got ${this.buffer.length}).`);
+      }
+      const chunk = result.r.value;
+      if (!chunk || chunk.length === 0) continue;
+      const next = new Uint8Array(this.buffer.length + chunk.length);
       next.set(this.buffer, 0);
-      next.set(result.value, this.buffer.length);
+      next.set(chunk, this.buffer.length);
       this.buffer = next;
     }
     const out = this.buffer.slice(0, n);
@@ -53,16 +88,22 @@ export class WebSerialTransport implements SerialTransport {
   async close(): Promise<void> {
     if (this.closed) return;
     this.closed = true;
+    this.buffer = new Uint8Array(0);
     try {
-      await this.writer.releaseLock();
+      this.writer.releaseLock();
     } catch {
       /* ignore */
     }
     try {
       await this.reader.cancel();
-      await this.reader.releaseLock();
     } catch {
       /* ignore */
+    } finally {
+      try {
+        this.reader.releaseLock();
+      } catch {
+        /* ignore */
+      }
     }
     try {
       await this.port.close();
@@ -96,7 +137,16 @@ export function downloadText(filename: string, content: string, mime = 'text/pla
 }
 
 export function downloadBase64(filename: string, base64: string, mime = 'application/octet-stream'): void {
-  const bin = atob(base64);
+  const cleaned = base64.replace(/\s+/g, '');
+  if (!cleaned) {
+    throw new Error(`Cannot download "${filename}": empty base64 payload.`);
+  }
+  let bin: string;
+  try {
+    bin = atob(cleaned);
+  } catch {
+    throw new Error(`Cannot download "${filename}": malformed base64 payload.`);
+  }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const blob = new Blob([bytes], { type: mime });

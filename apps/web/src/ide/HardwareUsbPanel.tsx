@@ -16,12 +16,11 @@ interface Props {
 
 const USB_BRIDGES: Array<{ vid: number; pid?: number; name: string; family: string }> = [
   { vid: 0x10c4, pid: 0xea60, name: 'CP2102 USB-UART', family: 'espressif' },
-  { vid: 0x1a86, pid: 0x7523, name: 'CH340 USB-UART', family: 'espressif' },
+  { vid: 0x1a86, pid: 0x7523, name: 'CH340 USB-UART (ESP32 / Arduino Nano clone)', family: 'any' },
   { vid: 0x1a86, pid: 0x55d4, name: 'CH9102 USB-UART', family: 'espressif' },
   { vid: 0x0403, pid: 0x6001, name: 'FT232 USB-UART', family: 'any' },
   { vid: 0x2341, pid: 0x0043, name: 'ATmega16U2 (Arduino Uno)', family: 'avr' },
   { vid: 0x2341, pid: 0x0001, name: 'Arduino Uno bootloader', family: 'avr' },
-  { vid: 0x1a86, pid: 0x7523, name: 'CH340 (Arduino Nano clone)', family: 'avr' },
   { vid: 0x2e8a, pid: 0x0005, name: 'RP2040 Bootsel (RPI-RP2)', family: 'rp2040' },
   { vid: 0x2e8a, pid: 0x000a, name: 'RP2040 CDC', family: 'rp2040' },
   { vid: 0x303a, pid: 0x1001, name: 'ESP32-S3 Native USB', family: 'espressif' },
@@ -51,10 +50,64 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
   const portRef = useRef<any>(null);
   const readerRef = useRef<ReadableStreamDefaultReader<Uint8Array> | null>(null);
   const writerRef = useRef<WritableStreamDefaultWriter<Uint8Array> | null>(null);
+  const readLoopPromiseRef = useRef<Promise<void> | null>(null);
+  const stopReadRef = useRef(false);
+  const mountedRef = useRef(true);
+  const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const logEndRef = useRef<HTMLDivElement>(null);
 
   const appendLog = (dir: 'rx' | 'tx' | 'sys', text: string) => {
+    if (!mountedRef.current) return;
     setLogs((prev) => [...prev.slice(-400), { t: new Date().toISOString().slice(11, 23), dir, text }]);
+  };
+
+  const stopReadLoop = async () => {
+    stopReadRef.current = true;
+    const reader = readerRef.current;
+    readerRef.current = null;
+    if (reader) {
+      try {
+        await reader.cancel();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (readLoopPromiseRef.current) {
+      try {
+        await readLoopPromiseRef.current;
+      } catch {
+        /* ignore */
+      }
+      readLoopPromiseRef.current = null;
+    }
+  };
+
+  const cleanupPort = async (logMsg?: string) => {
+    await stopReadLoop();
+    const writer = writerRef.current;
+    writerRef.current = null;
+    if (writer) {
+      try {
+        writer.releaseLock();
+      } catch {
+        /* ignore */
+      }
+    }
+    const port = portRef.current;
+    portRef.current = null;
+    if (port) {
+      try {
+        await port.close();
+      } catch {
+        /* ignore */
+      }
+    }
+    if (mountedRef.current) {
+      setInfo(null);
+      setConnected(false);
+      setStatus('Not connected');
+      if (logMsg) appendLog('sys', logMsg);
+    }
   };
 
   useEffect(() => {
@@ -63,58 +116,103 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
 
   useEffect(() => {
     if (flashStatus) appendLog('sys', flashStatus);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [flashStatus]);
 
   useEffect(() => {
-    const nav = navigator as any;
-    if (!nav.serial?.addEventListener) return;
-    const onConnect = (e: any) => appendLog('sys', `USB device connected: ${identifyUsb(e.target?.getInfo?.().usbVendorId, e.target?.getInfo?.().usbProductId).name}`);
-    const onDisconnect = () => {
-      appendLog('sys', 'USB device disconnected');
-      setConnected(false);
-      setStatus('Not connected');
+    mountedRef.current = true;
+    const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+    const onConnect = (e: any) => {
+      const pi = e.target?.getInfo?.() ?? {};
+      appendLog('sys', `USB device connected: ${identifyUsb(pi.usbVendorId, pi.usbProductId).name}`);
     };
-    nav.serial.addEventListener('connect', onConnect);
-    nav.serial.addEventListener('disconnect', onDisconnect);
+    const onDisconnect = (e: any) => {
+      if (!portRef.current || e.target === portRef.current) {
+        void cleanupPort('USB device disconnected');
+      } else {
+        appendLog('sys', 'USB device disconnected');
+      }
+    };
+    if (nav?.serial?.addEventListener) {
+      nav.serial.addEventListener('connect', onConnect);
+      nav.serial.addEventListener('disconnect', onDisconnect);
+    }
     return () => {
-      nav.serial.removeEventListener('connect', onConnect);
-      nav.serial.removeEventListener('disconnect', onDisconnect);
+      mountedRef.current = false;
+      if (progressTimerRef.current !== null) {
+        clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = null;
+      }
+      if (nav?.serial?.removeEventListener) {
+        nav.serial.removeEventListener('connect', onConnect);
+        nav.serial.removeEventListener('disconnect', onDisconnect);
+      }
+      void cleanupPort();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const readLoop = async (port: any) => {
-    try {
-      while (port.readable && !port.readable.locked) {
-        const reader = port.readable.getReader();
-        readerRef.current = reader;
-        let buf = '';
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          if (value) {
-            buf += new TextDecoder().decode(value);
-            const parts = buf.split(/\r?\n/);
-            buf = parts.pop() ?? '';
-            for (const line of parts) if (line.length > 0) appendLog('rx', line);
+  const readLoop = (port: any) => {
+    stopReadRef.current = false;
+    const loop = (async () => {
+      try {
+        while (!stopReadRef.current && portRef.current === port && port.readable && !port.readable.locked) {
+          const reader = port.readable.getReader();
+          readerRef.current = reader;
+          let buf = '';
+          try {
+            while (!stopReadRef.current) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              if (value) {
+                buf += new TextDecoder().decode(value);
+                const parts = buf.split(/\r?\n/);
+                buf = parts.pop() ?? '';
+                for (const line of parts) if (line.length > 0) appendLog('rx', line);
+              }
+            }
+            if (buf.length > 0 && !stopReadRef.current) appendLog('rx', buf);
+          } finally {
+            if (readerRef.current === reader) readerRef.current = null;
+            try {
+              reader.releaseLock();
+            } catch {
+              /* ignore */
+            }
           }
+          if (stopReadRef.current) break;
         }
-        reader.releaseLock();
+      } catch (e) {
+        if (!stopReadRef.current) {
+          appendLog('sys', `Serial read stopped: ${(e as Error).message}`);
+        }
       }
-    } catch (e) {
-      appendLog('sys', `Serial read stopped: ${(e as Error).message}`);
-    }
+    })();
+    readLoopPromiseRef.current = loop;
   };
 
   const connect = async () => {
-    const nav = navigator as any;
-    if (!nav.serial) {
-      onToast('WebSerial is unavailable here — use Download Binary or the CLI command fallback.');
+    const nav = typeof navigator !== 'undefined' ? (navigator as any) : null;
+    if (!nav?.serial) {
+      const msg = 'WebSerial is unavailable in this browser — use Download Binary or CLI command fallback.';
+      setStatus(msg);
+      appendLog('sys', msg);
+      onToast(msg);
       return;
     }
     try {
       setBusy('Requesting USB serial port…');
+      if (portRef.current) await cleanupPort('Closing previous serial connection');
       const port = await nav.serial.requestPort();
       await port.open({ baudRate: baud });
+      if (!mountedRef.current) {
+        try {
+          await port.close();
+        } catch {
+          /* ignore */
+        }
+        return;
+      }
       portRef.current = port;
       const pi = port.getInfo?.() ?? {};
       const id = identifyUsb(pi.usbVendorId, pi.usbProductId);
@@ -123,31 +221,22 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
       const expectedFamily = board.profile.family;
       const mismatch = id.family !== 'any' && id.family !== expectedFamily;
       setStatus(`USB Connected: ${id.name} @ ${baud} baud${mismatch ? ` — ⚠ target is ${board.profile.label}` : ''}`);
-      appendLog('sys', `Connected ${id.name} (${pi.usbVendorId?.toString(16)}:${pi.usbProductId?.toString(16)}) @ ${baud} baud`);
+      appendLog('sys', `Connected ${id.name} (${pi.usbVendorId?.toString(16) ?? '----'}:${pi.usbProductId?.toString(16) ?? '----'}) @ ${baud} baud`);
       if (mismatch) onToast(`Connected device (${id.name}) does not match selected target ${board.profile.label}.`);
-      void readLoop(port);
+      readLoop(port);
     } catch (e) {
       const msg = (e as Error).message;
-      setStatus(`Connection failed: ${msg}`);
-      appendLog('sys', `Connection failed: ${msg}`);
+      if (mountedRef.current) {
+        setStatus(`Connection failed: ${msg}`);
+        appendLog('sys', `Connection failed: ${msg}`);
+      }
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   };
 
   const disconnect = async () => {
-    try {
-      await readerRef.current?.cancel().catch(() => {});
-      writerRef.current?.releaseLock?.();
-      writerRef.current = null;
-      await portRef.current?.close?.().catch(() => {});
-    } catch {
-      /* ignore */
-    }
-    portRef.current = null;
-    setConnected(false);
-    setStatus('Not connected');
-    appendLog('sys', 'Disconnected');
+    await cleanupPort('Disconnected');
   };
 
   const pulseReset = async () => {
@@ -158,8 +247,10 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
     try {
       await portRef.current.setSignals({ dataTerminalReady: false, requestToSend: false });
       await new Promise((r) => setTimeout(r, 80));
+      if (!portRef.current) return;
       await portRef.current.setSignals({ dataTerminalReady: true, requestToSend: true });
       await new Promise((r) => setTimeout(r, 80));
+      if (!portRef.current) return;
       await portRef.current.setSignals({ dataTerminalReady: false, requestToSend: false });
       appendLog('sys', 'Pulsed DTR/RTS reset');
     } catch (e) {
@@ -170,19 +261,27 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
   const sendLine = async () => {
     const text = sendText;
     if (!text) return;
+    if (!portRef.current?.writable) {
+      onToast('Connect a USB serial device to send data.');
+      return;
+    }
     const line = text + (lineEnding === 'CRLF' ? '\r\n' : '\n');
-    appendLog('tx', text);
-    setSendText('');
+    let writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
     try {
-      if (!portRef.current?.writable) {
-        onToast('Connect a USB serial device to send data.');
-        return;
-      }
-      const writer = portRef.current.writable.getWriter();
-      await writer.write(new TextEncoder().encode(line));
-      writer.releaseLock();
+      writer = portRef.current.writable.getWriter();
+      writerRef.current = writer;
+      await writer!.write(new TextEncoder().encode(line));
+      appendLog('tx', text);
+      setSendText('');
     } catch (e) {
       appendLog('sys', `TX failed: ${(e as Error).message}`);
+    } finally {
+      if (writerRef.current === writer) writerRef.current = null;
+      try {
+        writer?.releaseLock();
+      } catch {
+        /* ignore */
+      }
     }
   };
 
@@ -191,15 +290,29 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
       onToast('Compile the ESP32 project first to produce a .bin image.');
       return;
     }
-    if (!portRef.current) {
+    const port = portRef.current;
+    if (!port) {
       onToast('Connect the ESP32 over USB first (WebSerial).');
       return;
     }
+    let bin: Uint8Array;
+    try {
+      const raw = atob(String(compileRes.binBase64).replace(/\s+/g, ''));
+      bin = Uint8Array.from(raw, (c) => c.charCodeAt(0));
+    } catch {
+      const msg = 'Compiled .bin image is malformed base64 — recompile and try again.';
+      setStatus(`Flash failed: ${msg}`);
+      appendLog('sys', msg);
+      onToast(msg);
+      return;
+    }
+    let transport: any = null;
     try {
       setBusy('Flashing ESP32 via esptool-js…');
       setProgress(0);
+      await stopReadLoop();
       const { ESPLoader, Transport } = await import('esptool-js');
-      const transport = new Transport(portRef.current, true);
+      transport = new Transport(port, true);
       const loader = new ESPLoader({
         transport,
         baudrate: 921600,
@@ -211,7 +324,6 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
       });
       appendLog('sys', 'Connecting to ESP32 ROM bootloader…');
       await loader.main();
-      const bin = Uint8Array.from(atob(compileRes.binBase64), (c) => c.charCodeAt(0));
       await loader.writeFlash({
         fileArray: [{ data: bin, address: 0x10000 }],
         flashMode: 'keep',
@@ -219,17 +331,37 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
         flashSize: 'keep',
         eraseAll: false,
         compress: true,
-        reportProgress: (_i: number, written: number, total: number) => setProgress(Math.round((written / Math.max(1, total)) * 100)),
+        reportProgress: (_i: number, written: number, total: number) => {
+          if (mountedRef.current) setProgress(Math.round((written / Math.max(1, total)) * 100));
+        },
       });
       appendLog('sys', 'ESP32 flash complete — rebooting.');
-      setStatus('✓ ESP32 flashed via esptool-js');
-      onToast('ESP32 firmware flashed over WebSerial.');
+      if (mountedRef.current) {
+        setStatus('✓ ESP32 flashed via esptool-js');
+        onToast('ESP32 firmware flashed over WebSerial.');
+      }
     } catch (e) {
       appendLog('sys', `ESP32 flash failed: ${(e as Error).message}`);
-      setStatus(`Flash failed: ${(e as Error).message}`);
+      if (mountedRef.current) setStatus(`Flash failed: ${(e as Error).message}`);
     } finally {
-      setBusy(null);
-      setTimeout(() => setProgress(null), 1500);
+      if (transport?.disconnect) {
+        try {
+          await transport.disconnect();
+        } catch {
+          /* ignore */
+        }
+      }
+      if (mountedRef.current) {
+        setBusy(null);
+        if (progressTimerRef.current !== null) clearTimeout(progressTimerRef.current);
+        progressTimerRef.current = setTimeout(() => {
+          progressTimerRef.current = null;
+          if (mountedRef.current) setProgress(null);
+        }, 1500);
+        if (portRef.current === port && port.readable && !port.readable.locked) {
+          readLoop(port);
+        }
+      }
     }
   };
 
@@ -238,35 +370,52 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
       onToast('Connect the MicroPython board over USB first.');
       return;
     }
-    const files = Object.entries(doc.firmware.files).filter(([p]) => p.endsWith('.py') && p.startsWith(`firmware/${board.id}/`));
+    const files = Object.entries(doc.firmware.files ?? {}).filter(([p]) => p.endsWith('.py') && p.startsWith(`firmware/${board.id}/`));
+    if (files.length === 0) {
+      const msg = `No .py files found under firmware/${board.id}/ to sync.`;
+      appendLog('sys', msg);
+      onToast(msg);
+      return;
+    }
+    let writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
     try {
-      setBusy('Syncing .py files over MicroPython Raw-REPL…');
-      const writer = portRef.current.writable.getWriter();
+      setBusy('Sending .py files over MicroPython Raw-REPL…');
+      writer = portRef.current.writable.getWriter();
+      writerRef.current = writer;
       const enc = new TextEncoder();
-      await writer.write(enc.encode('\r\x03\r\x03'));
+      await writer!.write(enc.encode('\r\x03\r\x03'));
       await new Promise((r) => setTimeout(r, 120));
-      await writer.write(enc.encode('\x01')); // enter raw REPL
+      await writer!.write(enc.encode('\x01')); // enter raw REPL
       await new Promise((r) => setTimeout(r, 120));
       for (const [path, content] of files) {
-        const rel = path.replace(`firmware/${board.id}/src/`, '').replace(/^.*\/lib\//, '');
-        const payload = `f=open('${rel.replace(/'/g, '')}','w')\nf.write(${JSON.stringify(content)})\nf.close()\n`;
-        await writer.write(enc.encode(payload + '\x04'));
+        const rel = path.replace(`firmware/${board.id}/src/`, '').replace(/^.*\/lib\//, '').replace(/[^a-zA-Z0-9_.-]/g, '_');
+        const payload = `f=open('${rel}','w')\nf.write(${JSON.stringify(content)})\nf.close()\n`;
+        await writer!.write(enc.encode(payload + '\x04'));
         await new Promise((r) => setTimeout(r, 200));
-        appendLog('sys', `Raw-REPL synced ${rel} (${content.length} bytes)`);
+        appendLog('sys', `Raw-REPL transmitted ${rel} (${content.length} bytes)`);
       }
-      await writer.write(enc.encode('\x02')); // soft reboot
-      writer.releaseLock();
-      setStatus('✓ MicroPython files synced over Raw-REPL');
+      await writer!.write(enc.encode('\x02')); // soft reboot
+      if (mountedRef.current) {
+        setStatus(`Sent ${files.length} .py file(s) via Raw-REPL (unverified — inspect serial log for OK/errors)`);
+      }
     } catch (e) {
       appendLog('sys', `Raw-REPL sync failed: ${(e as Error).message}`);
+      if (mountedRef.current) setStatus(`Raw-REPL sync failed: ${(e as Error).message}`);
     } finally {
-      setBusy(null);
+      if (writerRef.current === writer) writerRef.current = null;
+      try {
+        writer?.releaseLock();
+      } catch {
+        /* ignore */
+      }
+      if (mountedRef.current) setBusy(null);
     }
   };
 
+  const espChip = board.boardId.includes('s3') ? 'esp32s3' : board.boardId.includes('8266') ? 'esp8266' : 'esp32';
   const cliCommand =
     board.profile.family === 'espressif'
-      ? `esptool.py --chip esp32 --port /dev/ttyUSB0 --baud 921600 write_flash 0x10000 firmware.bin`
+      ? `esptool.py --chip ${espChip} --port /dev/ttyUSB0 --baud 921600 write_flash 0x10000 firmware.bin`
       : board.profile.family === 'rp2040'
         ? `# Hold BOOTSEL, copy firmware.uf2 to the RPI-RP2 drive\ncp firmware.uf2 /media/$USER/RPI-RP2/`
         : `arduino-cli upload -p /dev/ttyACM0 --fqbn ${board.profile.fqbn ?? 'arduino:avr:uno'} --input-dir build`;
@@ -326,7 +475,9 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
           </div>
         )}
         {!usbSupported && (
-          <div className="usb-meta">WebUSB: {usbSupported ? 'available' : 'unavailable — WebSerial / binary download fallbacks active'}</div>
+          <div className="usb-meta">
+            WebUSB: unavailable — {serialSupported ? 'WebSerial / binary download fallbacks active' : 'use binary download or CLI fallbacks below'}
+          </div>
         )}
         {progress !== null && (
           <div className="usb-progress">
@@ -340,11 +491,22 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
               <Icon name="upload" size={13} /> Sync .py via Raw-REPL
             </button>
           ) : board.profile.family === 'espressif' ? (
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void flashEsp32()} disabled={!!busy || !compileRes?.binBase64}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void flashEsp32()} disabled={!connected || !!busy || !compileRes?.binBase64}>
               <Icon name="zap" size={13} /> Flash via esptool-js
             </button>
           ) : (
-            <button type="button" className="btn btn-primary btn-sm" onClick={onFlash} disabled={!!busy || !compileRes?.hexBase64}>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              onClick={() => {
+                if (connected) {
+                  void disconnect().then(() => onFlash());
+                } else {
+                  onFlash();
+                }
+              }}
+              disabled={!!busy || !compileRes?.hexBase64}
+            >
               <Icon name="zap" size={13} /> Flash AVR via STK500
             </button>
           )}
@@ -386,8 +548,8 @@ export function HardwareUsbPanel({ doc, board, compileRes, flashStatus, onFlash,
         >
           <Icon name="wifi" size={13} />
           <span>
-            <b>3 · OTA / Wi-Fi Upload Pack</b>
-            <em className="mono">For ESP32 / Pico W boards</em>
+            <b>3 · OTA / Wi-Fi Upload Instructions (.txt)</b>
+            <em className="mono">Manual steps for ESP32 / Pico W boards</em>
           </span>
         </button>
         <button

@@ -2,6 +2,7 @@ import * as Y from 'yjs';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import { applyDocDiff, decodeUpdate, docToYDoc, encodeUpdate, yDocToDoc, type PeerInfo } from '@breadbox/collab';
 import type { ProjectDoc } from './types';
+import { safeLocalStorageGet, safeLocalStorageSet } from './ui/hooks';
 
 export type CollabStatus = 'connecting' | 'online' | 'offline' | 'off';
 
@@ -10,6 +11,7 @@ export interface CollabHandlers {
   onPeers: (peers: PeerInfo[]) => void;
   onStatus: (status: CollabStatus) => void;
   onEvent?: (event: any) => void;
+  onError?: (error: Error) => void;
 }
 
 export interface PresencePatch {
@@ -19,6 +21,19 @@ export interface PresencePatch {
   cursor?: { x: number; y: number } | null;
   typing?: boolean;
   name?: string;
+}
+
+export const COLLAB_RECONNECT_BASE_MS = 1000;
+export const COLLAB_RECONNECT_MAX_MS = 30_000;
+const PERMANENT_CLOSE_CODES = new Set([1008, 4401, 4403]);
+
+/** Exponential reconnect delay with bounded cap (plus optional deterministic jitter factor in [0, 1]). */
+export function computeReconnectDelayMs(attempt: number, jitter = Math.random()): number {
+  const safeAttempt = Math.max(0, Math.min(attempt, 16));
+  const exp = Math.min(COLLAB_RECONNECT_MAX_MS, COLLAB_RECONNECT_BASE_MS * 2 ** safeAttempt);
+  const clampedJitter = Math.max(0, Math.min(1, Number.isFinite(jitter) ? jitter : 0));
+  const delta = Math.min(1000, exp * 0.2) * clampedJitter;
+  return Math.min(COLLAB_RECONNECT_MAX_MS, Math.round(exp + delta));
 }
 
 /**
@@ -34,11 +49,14 @@ export class CollabClient {
   private lastPushed: ProjectDoc;
   private applyingRemote = false;
   private closed = false;
-  private reconnectTimer?: number;
+  private reconnectTimer?: ReturnType<typeof setTimeout>;
+  private reconnectAttempt = 0;
   private localDirty = false;
   private presence: PresencePatch = {};
   private peerId?: string;
   private pushingDoc = false;
+  private docUpdateHandler?: (update: Uint8Array, origin: unknown) => void;
+  private awarenessUpdateHandler?: (changes: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => void;
   readonly name: string;
 
   constructor(
@@ -48,34 +66,81 @@ export class CollabClient {
   ) {
     this.base = initialDoc;
     this.lastPushed = initialDoc;
-    this.name = localStorage.getItem('breadbox-name') || `Student-${Math.floor(100 + Math.random() * 900)}`;
-    localStorage.setItem('breadbox-name', this.name);
+    this.name = safeLocalStorageGet('breadbox-name') || `Student-${Math.floor(100 + Math.random() * 900)}`;
+    safeLocalStorageSet('breadbox-name', this.name);
     this.awareness = new Awareness(this.ydoc);
     this.awareness.setLocalStateField('user', { name: this.name, color: '#ff5500' });
     this.attachDocListeners();
     this.connect();
   }
 
+  private safeSend(payload: Record<string, unknown>): boolean {
+    if (this.closed || !this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    try {
+      this.ws.send(JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private detachDocListeners(): void {
+    if (this.docUpdateHandler) {
+      this.ydoc.off('update', this.docUpdateHandler);
+      this.docUpdateHandler = undefined;
+    }
+    if (this.awarenessUpdateHandler) {
+      this.awareness.off('update', this.awarenessUpdateHandler);
+      this.awarenessUpdateHandler = undefined;
+    }
+  }
+
   private attachDocListeners(): void {
-    this.ydoc.on('update', (update: Uint8, origin: unknown) => {
-      if (origin !== 'remote' && this.ws?.readyState === WebSocket.OPEN) {
-        this.ws.send(JSON.stringify({ type: 'update', update: encodeUpdate(update) }));
+    this.detachDocListeners();
+    this.docUpdateHandler = (update: Uint8Array, origin: unknown) => {
+      if (this.closed) return;
+      if (origin !== 'remote') {
+        this.safeSend({ type: 'update', update: encodeUpdate(update) });
+        if (!this.pushingDoc) this.syncTextsToDoc();
       }
-      if (origin !== 'remote' && !this.pushingDoc) this.syncTextsToDoc();
-    });
-    this.awareness.on('update', ({ added, updated, removed }: any, origin: unknown) => {
-      if (origin === 'remote') return;
-      if (this.ws?.readyState === WebSocket.OPEN) {
-        const changed = [...added, ...updated, ...removed];
-        if (changed.length > 0) {
-          try {
-            this.ws.send(JSON.stringify({ type: 'awareness', update: encodeUpdate(encodeAwarenessUpdate(this.awareness, changed)) }));
-          } catch {
-            /* ignore */
-          }
+    };
+    this.awarenessUpdateHandler = ({ added, updated, removed }: { added: number[]; updated: number[]; removed: number[] }, origin: unknown) => {
+      if (this.closed || origin === 'remote') return;
+      const changed = [...added, ...updated, ...removed];
+      if (changed.length > 0) {
+        try {
+          this.safeSend({ type: 'awareness', update: encodeUpdate(encodeAwarenessUpdate(this.awareness, changed)) });
+        } catch {
+          /* ignore */
         }
       }
-    });
+    };
+    this.ydoc.on('update', this.docUpdateHandler);
+    this.awareness.on('update', this.awarenessUpdateHandler);
+  }
+
+  private clearReconnectTimer(): void {
+    if (this.reconnectTimer !== undefined) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = undefined;
+    }
+  }
+
+  private detachWs(): void {
+    const ws = this.ws;
+    this.ws = undefined;
+    if (!ws) return;
+    ws.onopen = null;
+    ws.onclose = null;
+    ws.onerror = null;
+    ws.onmessage = null;
+    try {
+      if (ws.readyState === WebSocket.CONNECTING || ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+    } catch {
+      /* ignore */
+    }
   }
 
   private syncTextsToDoc(): void {
@@ -128,75 +193,141 @@ export class CollabClient {
     this.handlers.onPeers((list ?? []).filter((p) => p.id !== this.peerId));
   }
 
+  private scheduleReconnect(): void {
+    if (this.closed || this.reconnectTimer !== undefined) return;
+    const delay = computeReconnectDelayMs(this.reconnectAttempt);
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = undefined;
+      this.connect();
+    }, delay);
+  }
+
   private connect(): void {
     if (this.closed) return;
+    this.clearReconnectTimer();
+    this.detachWs();
+    if (typeof window === 'undefined' || typeof WebSocket === 'undefined') {
+      this.handlers.onStatus('offline');
+      return;
+    }
     this.handlers.onStatus('connecting');
     const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
-    const ws = new WebSocket(`${proto}://${window.location.host}/collab/${encodeURIComponent(this.projectId)}`);
+    let ws: WebSocket;
+    try {
+      ws = new WebSocket(`${proto}://${window.location.host}/collab/${encodeURIComponent(this.projectId)}`);
+    } catch (err) {
+      this.handlers.onStatus('offline');
+      this.handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
+      this.scheduleReconnect();
+      return;
+    }
     this.ws = ws;
     ws.onopen = () => {
+      if (this.closed || this.ws !== ws) return;
+      this.reconnectAttempt = 0;
       this.handlers.onStatus('online');
-      ws.send(JSON.stringify({ type: 'presence', name: this.name, selection: null, ...this.presence }));
+      this.safeSend({ type: 'presence', name: this.name, selection: null, ...this.presence });
     };
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
+      if (this.ws === ws) this.detachWs();
+      else {
+        ws.onopen = null;
+        ws.onclose = null;
+        ws.onerror = null;
+        ws.onmessage = null;
+      }
       if (this.closed) return;
+      if (ev && PERMANENT_CLOSE_CODES.has(ev.code)) {
+        this.handlers.onStatus('off');
+        this.handlers.onError?.(new Error(ev.reason || `Collaboration access denied (${ev.code})`));
+        return;
+      }
       this.handlers.onStatus('offline');
-      this.reconnectTimer = window.setTimeout(() => this.connect(), 2000);
+      this.scheduleReconnect();
     };
     ws.onerror = () => {
-      /* close handler reconnects */
+      if (this.closed || this.ws !== ws) return;
+      this.handlers.onError?.(new Error('Collaboration WebSocket error'));
+      /* close handler reconnects cleanly */
     };
     ws.onmessage = (ev) => {
+      if (this.closed || this.ws !== ws) return;
       let msg: any;
       try {
         msg = JSON.parse(String(ev.data));
       } catch {
         return;
       }
+      if (!msg || typeof msg !== 'object') return;
       if (msg.type === 'sync') {
+        if (typeof msg.update !== 'string') return;
         if (msg.you?.id) this.peerId = msg.you.id;
+        let shouldSeed = false;
         this.applyingRemote = true;
-        Y.applyUpdate(this.ydoc, decodeUpdate(msg.update), 'remote');
-        const serverDoc = yDocToDoc(this.ydoc, this.base);
-        if (Object.keys(serverDoc.components).length === 0 && Object.keys(this.base.components).length > 0) {
-          // Server room is empty while local has content → seed it with local document
+        try {
+          Y.applyUpdate(this.ydoc, decodeUpdate(msg.update), 'remote');
+          const serverDoc = yDocToDoc(this.ydoc, this.base);
+          if (Object.keys(serverDoc.components).length === 0 && Object.keys(this.base.components).length > 0) {
+            shouldSeed = true;
+          } else {
+            this.base = serverDoc;
+            this.lastPushed = serverDoc;
+            this.handlers.onDoc(serverDoc);
+          }
+        } catch (err) {
+          this.handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
+          return;
+        } finally {
           this.applyingRemote = false;
+        }
+        if (shouldSeed) {
+          // Server room is empty while local has content → seed it with local document
           this.pushDoc(this.lastPushed);
           this.emitPeers(msg.peers);
           return;
         }
-        this.base = serverDoc;
-        this.lastPushed = serverDoc;
-        this.handlers.onDoc(serverDoc);
-        this.applyingRemote = false;
         this.emitPeers(msg.peers);
         // Merge any offline edits made while disconnected into the shared Y.Doc.
         if (this.localDirty && this.ws?.readyState === WebSocket.OPEN) {
           const update = encodeUpdate(Y.encodeStateAsUpdate(this.ydoc));
-          this.ws.send(JSON.stringify({ type: 'update', update }));
-          this.localDirty = false;
+          if (this.safeSend({ type: 'update', update })) this.localDirty = false;
         }
       } else if (msg.type === 'update') {
+        if (typeof msg.update !== 'string') return;
         this.applyingRemote = true;
-        Y.applyUpdate(this.ydoc, decodeUpdate(msg.update), 'remote');
-        const doc = yDocToDoc(this.ydoc, this.base);
-        this.lastPushed = doc;
-        this.handlers.onDoc(doc);
-        this.applyingRemote = false;
+        try {
+          Y.applyUpdate(this.ydoc, decodeUpdate(msg.update), 'remote');
+          const doc = yDocToDoc(this.ydoc, this.base);
+          this.lastPushed = doc;
+          this.handlers.onDoc(doc);
+        } catch (err) {
+          this.handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
+        } finally {
+          this.applyingRemote = false;
+        }
       } else if (msg.type === 'replace') {
+        if (!msg.doc || typeof msg.doc !== 'object') return;
         // Server rollback / snapshot restore: replace the local CRDT state.
         this.applyingRemote = true;
-        const doc = msg.doc as ProjectDoc;
-        this.ydoc.destroy();
-        this.ydoc = new Y.Doc();
-        this.awareness = new Awareness(this.ydoc);
-        this.awareness.setLocalStateField('user', { name: this.name, color: '#ff5500' });
-        docToYDoc(doc, this.ydoc);
-        this.attachDocListeners();
-        this.base = doc;
-        this.lastPushed = doc;
-        this.handlers.onDoc(doc);
-        this.applyingRemote = false;
+        try {
+          const doc = msg.doc as ProjectDoc;
+          this.detachDocListeners();
+          this.awareness.destroy();
+          this.ydoc.destroy();
+          this.ydoc = new Y.Doc();
+          this.awareness = new Awareness(this.ydoc);
+          this.awareness.setLocalStateField('user', { name: this.name, color: '#ff5500' });
+          docToYDoc(doc, this.ydoc);
+          this.attachDocListeners();
+          this.base = doc;
+          this.lastPushed = doc;
+          this.handlers.onDoc(doc);
+        } catch (err) {
+          this.handlers.onError?.(err instanceof Error ? err : new Error(String(err)));
+        } finally {
+          this.applyingRemote = false;
+        }
       } else if (msg.type === 'presence') {
         this.emitPeers(msg.peers);
       } else if (msg.type === 'awareness' && typeof msg.update === 'string') {
@@ -218,12 +349,8 @@ export class CollabClient {
     this.pushingDoc = true;
     try {
       const changed = applyDocDiff(this.ydoc, before, doc, 'local');
-      if (changed) {
-        this.lastPushed = doc;
-        this.localDirty = true;
-      } else {
-        this.lastPushed = doc;
-      }
+      this.lastPushed = doc;
+      if (changed) this.localDirty = true;
     } finally {
       this.pushingDoc = false;
     }
@@ -234,10 +361,9 @@ export class CollabClient {
   }
 
   setPresence(patch: PresencePatch): void {
+    if (this.closed) return;
     this.presence = { ...this.presence, ...patch };
-    if (this.ws?.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'presence', name: patch.name ?? this.name, ...this.presence }));
-    }
+    this.safeSend({ type: 'presence', name: patch.name ?? this.name, ...this.presence });
   }
 
   setCursor(cursor: { x: number; y: number } | null): void {
@@ -245,20 +371,25 @@ export class CollabClient {
   }
 
   get online(): boolean {
-    return this.ws?.readyState === WebSocket.OPEN;
+    return !this.closed && this.ws?.readyState === WebSocket.OPEN;
   }
 
   close(): void {
+    if (this.closed) return;
     this.closed = true;
-    if (this.reconnectTimer) window.clearTimeout(this.reconnectTimer);
+    this.clearReconnectTimer();
+    this.detachWs();
+    this.detachDocListeners();
     try {
-      this.ws?.close();
+      this.awareness.destroy();
+    } catch {
+      /* ignore */
+    }
+    try {
+      this.ydoc.destroy();
     } catch {
       /* ignore */
     }
     this.handlers.onStatus('off');
-    this.ydoc.destroy();
   }
 }
-
-type Uint8 = Uint8Array;

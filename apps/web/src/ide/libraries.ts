@@ -61,7 +61,7 @@ export function recommendedLibraries(doc: ProjectDoc, catalog: Part[]): LibraryE
   }
   if (kinds.has('lcd-16x2-i2c') || kinds.has('lcd-20x4-i2c') || kinds.has('lcd_16x2_i2c')) add('LiquidCrystal_I2C');
   if (kinds.has('ws2812b-led-strip') || kinds.has('rgb-led-module') || kinds.has('ws2812b')) add('FastLED');
-  if (kinds.has('28byj-48-stepper') || kinds.has('nema17-stepper') || kinds.has('nema17-stepper') || kinds.has('stepper')) add('AccelStepper');
+  if (kinds.has('28byj-48-stepper') || kinds.has('nema17-stepper') || kinds.has('stepper')) add('AccelStepper');
   if (kinds.has('dht22') || kinds.has('mpu6050-imu') || kinds.has('bme280-environmental') || kinds.has('bmp280-barometer')) add('Wire');
   return out;
 }
@@ -70,7 +70,12 @@ export function installedLibraries(doc: ProjectDoc): string[] {
   const libs = new Set<string>(doc.firmware.libraries ?? []);
   for (const path of Object.keys(doc.firmware.files ?? {})) {
     const m = path.match(/\/lib\/([^/]+)\/library\.json$/);
-    if (m) libs.add(decodeURIComponent(m[1]));
+    if (!m) continue;
+    try {
+      libs.add(decodeURIComponent(m[1]));
+    } catch {
+      libs.add(m[1]);
+    }
   }
   return [...libs].sort();
 }

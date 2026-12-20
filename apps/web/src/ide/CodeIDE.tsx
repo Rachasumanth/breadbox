@@ -30,9 +30,11 @@ import {
   installLibraryInVfs,
   languageOfPath,
   mainFilePath,
+  normalizeVfsPath,
   pinsHeaderPath,
   removeLibraryFromVfs,
   renameVfsPath,
+  sanitizeVfsSegment,
   setActiveBoard,
   setBoardToolchain,
   syncPinsHeaders,
@@ -133,6 +135,19 @@ export function CodeIDE(props: Props) {
   const [splitView, setSplitView] = useState(false);
   const uploadRef = useRef<HTMLInputElement>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+  const compileSeqRef = useRef(0);
+  const editSeqRef = useRef(0);
+  const splitterCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      splitterCleanupRef.current?.();
+      splitterCleanupRef.current = null;
+    };
+  }, []);
 
   // Open a file when another tab/drawer requests it (e.g. Team Chat #file chip jump).
   useEffect(() => {
@@ -262,6 +277,7 @@ export function CodeIDE(props: Props) {
   // ── File operations ────────────────────────────────────────────────────────
   const updateFile = (path: string, content: string, opts: { silent?: boolean } = {}) => {
     if (readOnly) return;
+    editSeqRef.current += 1;
     setDirtyFiles((prev) => new Set(prev).add(path));
     onDocChange(
       (d) => {
@@ -300,51 +316,74 @@ export function CodeIDE(props: Props) {
       setPendingInput(null);
       return;
     }
-    const value = pendingInput.value.trim().replace(/^\/+/, '');
-    if (pendingInput.mode === 'rename' && selectedPath) {
-      const next = renameVfsPath(doc, selectedPath, value);
-      onDocChange(() => next);
-      setOpenTabs((prev) => prev.map((p) => (p === selectedPath ? value : p.startsWith(selectedPath + '/') ? value + p.slice(selectedPath.length) : p)));
-      if (activePath === selectedPath || activePath.startsWith(selectedPath + '/')) setActivePath(value + activePath.slice(selectedPath.length));
-      setSelectedPath(value);
-    } else if (pendingInput.mode === 'newfolder') {
-      const path = value.includes('/') ? value : `firmware/${active.id}/${value}`;
-      onDocChange((d) => createVfsFile(d, `${path}/.gitkeep`, ''));
-      setSelectedPath(path);
-    } else {
-      const path = value.includes('/') ? value : `firmware/${active.id}/src/${value}`;
-      onDocChange((d) => createVfsFile(d, path, path.endsWith('.py') ? '# New MicroPython file\n' : '// New source file\n'));
-      openFile(path);
+    try {
+      const raw = pendingInput.value.trim();
+      if (pendingInput.mode === 'rename' && selectedPath) {
+        const value = normalizeVfsPath(raw);
+        const next = renameVfsPath(doc, selectedPath, value);
+        onDocChange(() => next);
+        setOpenTabs((prev) => prev.map((p) => (p === selectedPath ? value : p.startsWith(selectedPath + '/') ? value + p.slice(selectedPath.length) : p)));
+        if (activePath === selectedPath || activePath.startsWith(selectedPath + '/')) setActivePath(value + activePath.slice(selectedPath.length));
+        setSelectedPath(value);
+      } else if (pendingInput.mode === 'newfolder') {
+        const folderPath = normalizeVfsPath(raw.includes('/') ? raw : `firmware/${active.id}/${raw}`);
+        onDocChange((d) => createVfsFile(d, `${folderPath}/.gitkeep`, ''));
+        setSelectedPath(folderPath);
+      } else {
+        const path = normalizeVfsPath(raw.includes('/') ? raw : `firmware/${active.id}/src/${raw}`);
+        onDocChange((d) => createVfsFile(d, path, path.endsWith('.py') ? '# New MicroPython file\n' : '// New source file\n'));
+        openFile(path);
+      }
+      setPendingInput(null);
+    } catch (e) {
+      onToast((e as Error).message || 'Invalid file path.');
     }
-    setPendingInput(null);
   };
 
   const onUploadFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     const entries: Array<[string, string]> = [];
+    const failed: string[] = [];
     for (const f of Array.from(fileList)) {
-      const text = await f.text();
-      entries.push([`firmware/${active.id}/src/${f.name}`, text]);
+      try {
+        const text = await f.text();
+        const safeName = sanitizeVfsSegment(f.name.split(/[/\\]/).pop() ?? 'uploaded.cpp', 'uploaded.cpp');
+        entries.push([`firmware/${active.id}/src/${safeName}`, text]);
+      } catch {
+        failed.push(f.name);
+      }
     }
-    onDocChange((d) => {
-      const next = structuredClone(d);
-      for (const [p, c] of entries) next.firmware.files[p] = c;
-      return next;
-    });
-    if (entries[0]) openFile(entries[0][0]);
-    onToast(`Uploaded ${entries.length} file${entries.length === 1 ? '' : 's'} into the VFS.`);
+    if (!mountedRef.current) return;
+    if (entries.length > 0) {
+      onDocChange((d) => {
+        const next = structuredClone(d);
+        for (const [p, c] of entries) next.firmware.files[p] = c;
+        return next;
+      });
+      openFile(entries[0][0]);
+      onToast(`Uploaded ${entries.length} file${entries.length === 1 ? '' : 's'} into the VFS.`);
+    }
+    if (failed.length > 0) {
+      onToast(`Failed to read uploaded file(s): ${failed.join(', ')}`);
+    }
   };
 
   const downloadVfsZip = () => {
     const entries: ZipEntry[] = Object.entries(files).map(([name, content]) => ({ name, data: content }));
+    let skipped = 0;
     if (compileRes?.artifacts) {
       for (const a of compileRes.artifacts) {
-        const bytes = Uint8Array.from(atob(a.base64), (c) => c.charCodeAt(0));
-        entries.push({ name: `firmware/${active.id}/build/${a.name}`, data: bytes });
+        try {
+          const clean = String(a.base64 ?? '').replace(/\s+/g, '');
+          const bytes = Uint8Array.from(atob(clean), (c) => c.charCodeAt(0));
+          entries.push({ name: `firmware/${active.id}/build/${a.name}`, data: bytes });
+        } catch {
+          skipped++;
+        }
       }
     }
     downloadZip(`${doc.meta.name.replace(/\s+/g, '_')}_firmware.zip`, entries);
-    onToast('Firmware ZIP downloaded.');
+    onToast(skipped > 0 ? `Firmware ZIP downloaded (${skipped} malformed artifact(s) skipped).` : 'Firmware ZIP downloaded.');
   };
 
   // ── Board / toolchain switching ────────────────────────────────────────────
@@ -387,17 +426,28 @@ export function CodeIDE(props: Props) {
 
   // ── Compile / run / download ───────────────────────────────────────────────
   const doCompile = async (thenRun = false) => {
+    const seq = ++compileSeqRef.current;
+    const editSeqAtStart = editSeqRef.current;
     setBottomExpanded(true);
     setBottomTab('build');
-    const res = await onCompile();
+    let res: any;
+    try {
+      res = await onCompile();
+    } catch (e) {
+      if (!mountedRef.current || seq !== compileSeqRef.current) return null;
+      setBottomTab('problems');
+      onToast(`Compile failed: ${(e as Error).message}`);
+      return null;
+    }
+    if (!mountedRef.current || seq !== compileSeqRef.current) return res;
     if (res?.success) {
-      setDirtyFiles(new Set());
+      if (editSeqRef.current === editSeqAtStart) setDirtyFiles(new Set());
       if (thenRun) {
         onSetDebugSession(true);
         setDebugLine(firstExecutableLine(activeContent));
         setBottomTab('debugger');
         onRunInSim();
-        onToast('Firmware compiled — running in SIMULATE with debugger attached.');
+        onToast('Firmware compiled — running in SIMULATE.');
       } else {
         onToast(`Build passed · ${formatBytes(res.sizeBytes ?? 0)}${res.memory?.flashPct !== undefined ? ` · ${res.memory.flashPct}% flash` : ''}`);
       }
@@ -414,7 +464,11 @@ export function CodeIDE(props: Props) {
       return;
     }
     if (compileRes.pyBase64) {
-      downloadBase64(`${active.toolchain.entry.split('/').pop() ?? 'main.py'}`, compileRes.pyBase64, 'text/x-python');
+      try {
+        downloadBase64(`${active.toolchain.entry.split('/').pop() ?? 'main.py'}`, compileRes.pyBase64, 'text/x-python');
+      } catch (e) {
+        onToast((e as Error).message);
+      }
       return;
     }
     onDownload();
@@ -431,7 +485,7 @@ export function CodeIDE(props: Props) {
 
   const debugControl = (action: 'continue' | 'pause' | 'stepOver' | 'stepInto' | 'stepOut' | 'reset') => {
     if (!simEngine) {
-      onToast('Click Run & Debug in Sim to start a debug session.');
+      onToast('Click Run & Debug in Sim to start a simulation session.');
       return;
     }
     if (action === 'continue') simEngine.setPaused(false);
@@ -447,6 +501,7 @@ export function CodeIDE(props: Props) {
         const step = action === 'stepOut' ? 3 : 1;
         return executableLines[(idx + step) % executableLines.length];
       });
+      onToast('Stepped simulation by 4 ticks (source-level stepping is not yet supported).');
     }
   };
 
@@ -474,7 +529,14 @@ export function CodeIDE(props: Props) {
   const revertCodeForDrift = (drift: PinDrift) => {
     const content = files[drift.path] ?? '';
     const lines = content.split('\n');
-    lines[drift.line] = lines[drift.line].replace(drift.codeValue, drift.wireValue);
+    if (drift.line >= 0 && drift.line < lines.length) {
+      const escapedName = drift.defineName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escapedVal = drift.codeValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(${escapedName}(?:\\s*=\\s*|\\s+))${escapedVal}\\b`);
+      lines[drift.line] = re.test(lines[drift.line])
+        ? lines[drift.line].replace(re, `$1${drift.wireValue}`)
+        : lines[drift.line].replace(drift.codeValue, drift.wireValue);
+    }
     updateFile(drift.path, lines.join('\n'));
     onToast(`Reverted code to wiring pin ${drift.wirePinId}.`);
   };
@@ -487,7 +549,7 @@ export function CodeIDE(props: Props) {
     const result = localVibecode(doc, catalog, active.id, p);
     setStage({ ...result, rejected: new Set(), accepted: new Set() });
     setStageExplain(false);
-    setChat((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', text: result.summary, plan: result.plan }]);
+    setChat((prev) => [...prev, { id: Date.now() + 1, role: 'assistant', text: `[Local template generator] ${result.summary}`, plan: result.plan }]);
     setAiPrompt('');
     setRightTab('ai');
     setRightOpen(true);
@@ -495,7 +557,7 @@ export function CodeIDE(props: Props) {
 
   const applyStage = (only?: string) => {
     if (!stage) return;
-    const accepted = stage.files.filter((f) => (only ? f.path === only : !stage.rejected.has(f.path)));
+    const accepted = stage.files.filter((f) => (only ? f.path === only : !stage.rejected.has(f.path) && !stage.accepted.has(f.path)));
     if (accepted.length === 0) return;
     onDocChange((d) => {
       const next = structuredClone(d);
@@ -512,14 +574,15 @@ export function CodeIDE(props: Props) {
     setOpenTabs((prev) => [...new Set([...prev, ...accepted.map((f) => f.path)])]);
     const main = accepted.find((f) => f.path.endsWith('/main.cpp') || f.path.endsWith('/main.py'));
     if (main) setActivePath(main.path);
-    setDirtyFiles(new Set(accepted.map((f) => f.path)));
+    setDirtyFiles((prev) => new Set([...prev, ...accepted.map((f) => f.path)]));
     if (only) {
       setStage((prev) => {
         if (!prev) return null;
-        const rejected = new Set(prev.rejected);
-        rejected.add(only);
-        return { ...prev, rejected };
+        const nextAccepted = new Set(prev.accepted);
+        nextAccepted.add(only);
+        return { ...prev, accepted: nextAccepted };
       });
+      onToast(`Applied ${only.split('/').pop()} from the staged proposal.`);
     } else {
       setStage(null);
       onToast(`Applied ${accepted.length} files from the staged proposal.`);
@@ -573,6 +636,7 @@ export function CodeIDE(props: Props) {
 
   const startSplitter = (which: 'left' | 'right' | 'bottom', e: ReactPointerEvent) => {
     e.preventDefault();
+    splitterCleanupRef.current?.();
     const startX = e.clientX;
     const startY = e.clientY;
     const origL = leftWidth;
@@ -583,12 +647,16 @@ export function CodeIDE(props: Props) {
       else if (which === 'right') setRightWidth(Math.max(250, Math.min(520, origR - (ev.clientX - startX))));
       else setBottomHeight(Math.max(120, Math.min(460, origB - (ev.clientY - startY))));
     };
-    const up = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointerup', cleanup);
+      window.removeEventListener('pointercancel', cleanup);
+      if (splitterCleanupRef.current === cleanup) splitterCleanupRef.current = null;
     };
+    splitterCleanupRef.current = cleanup;
     window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
+    window.addEventListener('pointerup', cleanup);
+    window.addEventListener('pointercancel', cleanup);
   };
 
   const renderTree = (nodes: VfsNode[], depth = 0): ReactNode =>
@@ -790,19 +858,22 @@ export function CodeIDE(props: Props) {
         <div className="staged-diff-card" data-testid="staged-diff">
           <div className="staged-head">
             <b>Staged Multi-File Diff</b>
-            <span className="pill is-warn">{stage.files.filter((f) => !stage.rejected.has(f.path)).length} files</span>
+            <span className="pill is-warn">{stage.files.filter((f) => !stage.rejected.has(f.path) && !stage.accepted.has(f.path)).length} pending</span>
           </div>
           <p className="staged-summary">{stage.summary}</p>
           {stage.files.map((f) => {
             const rejected = stage.rejected.has(f.path);
+            const accepted = stage.accepted.has(f.path);
             const lines = simpleLineDiff(f.before, f.after);
             const added = lines.filter((l) => l.startsWith('+')).length;
             const removed = lines.filter((l) => l.startsWith('-')).length;
             return (
-              <div key={f.path} className={`staged-file ${rejected ? 'is-rejected' : ''}`}>
+              <div key={f.path} className={`staged-file ${rejected ? 'is-rejected' : ''} ${accepted ? 'is-accepted' : ''}`}>
                 <div className="staged-file-head">
                   <span className="mono">{f.path.replace(`firmware/${active.id}/`, '')}</span>
-                  <span className="mono staged-stat"><i className="ok-text">+{added}</i> <i className="bad-text">-{removed}</i></span>
+                  <span className="mono staged-stat">
+                    {accepted ? <i className="ok-text">applied</i> : <><i className="ok-text">+{added}</i> <i className="bad-text">-{removed}</i></>}
+                  </span>
                 </div>
                 <div className="staged-file-sub">{f.summary}</div>
                 {stageExplain && (
@@ -813,14 +884,14 @@ export function CodeIDE(props: Props) {
                   </pre>
                 )}
                 <div className="staged-file-actions">
-                  <button type="button" className="mini-btn" onClick={() => applyStage(f.path)} disabled={rejected}>Accept file</button>
-                  <button type="button" className="mini-btn" onClick={() => rejectStageFile(f.path)} disabled={rejected}>Reject</button>
+                  <button type="button" className="mini-btn" onClick={() => applyStage(f.path)} disabled={rejected || accepted}>Accept file</button>
+                  <button type="button" className="mini-btn" onClick={() => rejectStageFile(f.path)} disabled={rejected || accepted}>Reject</button>
                 </div>
               </div>
             );
           })}
           <div className="staged-actions">
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => applyStage()} disabled={stage.files.every((f) => stage.rejected.has(f.path))}>Accept All</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => applyStage()} disabled={stage.files.every((f) => stage.rejected.has(f.path) || stage.accepted.has(f.path))}>Accept All</button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setStage(null)}>Reject All</button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setStageExplain(!stageExplain)}>Explain Changes</button>
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setDiffModal(stage)}>Inspect Full Diff</button>
