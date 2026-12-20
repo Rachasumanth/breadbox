@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 169596,
+  "objects": 14,
+  "triangles": 4530,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#D0D0D0",
+    "Ink_#F5F5F0",
+    "Laser_Glass",
+    "Laser_Metal",
+    "Laser_PCB",
+    "Metal_Silver",
+    "Plastic_Black"
+  ],
+  "bboxMinMm": [
+    -10.7,
+    -6.75,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.7,
+    6.75,
+    10.3
+  ],
+  "sizeMm": [
+    21.4,
+    13.5,
+    10.3
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "laser-ky008",
+  "expectedBboxMm": [
+    21.4,
+    13.5,
+    10.3
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

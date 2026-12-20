@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 195712,
+  "objects": 16,
+  "triangles": 5624,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#1A1A1A",
+    "Spk_Black",
+    "Spk_Cone",
+    "Spk_Dust",
+    "Spk_Label",
+    "Spk_Pad",
+    "Spk_Rib",
+    "Spk_Rim",
+    "Spk_Surround",
+    "Spk_Tab",
+    "Spk_TabBase"
+  ],
+  "bboxMinMm": [
+    -19.3,
+    -19.41,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.3,
+    19.41,
+    13.55
+  ],
+  "sizeMm": [
+    38.6,
+    38.82,
+    13.55
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "speaker-8ohm",
+  "expectedBboxMm": [
+    39.0,
+    39.2,
+    14.2
+  ],
+  "bboxDiffMm": [
+    -0.4,
+    -0.38,
+    -0.65
+  ],
+  "bboxWithinTolerance": true
+}

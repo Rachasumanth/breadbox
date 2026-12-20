@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 343208,
+  "objects": 40,
+  "triangles": 8784,
+  "materials": [
+    "ANIM_LED_Green",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Inductor_Copper",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Pad",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -21.5,
+    -10.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    21.5,
+    10.5,
+    4.99
+  ],
+  "sizeMm": [
+    43.0,
+    21.0,
+    4.99
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "xl6009-boost",
+  "expectedBboxMm": [
+    43.0,
+    21.0,
+    5.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.01
+  ],
+  "bboxWithinTolerance": true
+}

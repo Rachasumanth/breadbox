@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 191048,
+  "objects": 12,
+  "triangles": 4884,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Dupont_#F1F1EC",
+    "Ink_#DCE7F8",
+    "Ink_#FFFFFF",
+    "LiPo_Label",
+    "LiPo_Silver",
+    "Metal_Silver",
+    "Wire_#1B1B1F",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -46.91,
+    -28.2,
+    0.0
+  ],
+  "bboxMaxMm": [
+    46.91,
+    28.2,
+    11.9
+  ],
+  "sizeMm": [
+    93.81,
+    56.4,
+    11.9
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "lipo-battery-2500mah",
+  "expectedBboxMm": [
+    94.4,
+    56.4,
+    11.9
+  ],
+  "bboxDiffMm": [
+    -0.59,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

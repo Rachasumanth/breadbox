@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 155932,
+  "objects": 7,
+  "triangles": 4202,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Cell_Minus",
+    "Cell_MinusCore",
+    "Cell_Plus",
+    "Cell_Wrap",
+    "Ink_#F0F0EA"
+  ],
+  "bboxMinMm": [
+    -33.4,
+    -8.5,
+    -0.0
+  ],
+  "bboxMaxMm": [
+    32.67,
+    8.5,
+    17.11
+  ],
+  "sizeMm": [
+    66.07,
+    17.0,
+    17.11
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "18650-cell",
+  "expectedBboxMm": [
+    66.0,
+    17.0,
+    18.4
+  ],
+  "bboxDiffMm": [
+    0.07,
+    0.0,
+    -1.29
+  ],
+  "bboxWithinTolerance": true
+}

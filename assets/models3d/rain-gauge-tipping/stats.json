@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 179684,
+  "objects": 26,
+  "triangles": 4808,
+  "materials": [
+    "ANIM_Sense_Cyan",
+    "Ink_#1A1A1A",
+    "RG_Base",
+    "RG_Body",
+    "RG_Dark",
+    "RG_DrainDark",
+    "RG_Funnel",
+    "RG_LabelMat",
+    "RG_Rubber",
+    "RG_Sieve",
+    "Wire_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -80.0,
+    -80.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    80.0,
+    80.0,
+    103.5
+  ],
+  "sizeMm": [
+    160.0,
+    160.0,
+    103.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "rain-gauge-tipping",
+  "expectedBboxMm": [
+    160.0,
+    160.0,
+    103.5
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

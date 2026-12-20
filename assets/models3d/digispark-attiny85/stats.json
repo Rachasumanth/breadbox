@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 355136,
+  "objects": 45,
+  "triangles": 8938,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Red",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "DGS_USBShell",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "USB_Contact",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -13.77,
+    -9.5,
+    0.4
+  ],
+  "bboxMaxMm": [
+    13.43,
+    9.5,
+    6.2
+  ],
+  "sizeMm": [
+    27.2,
+    19.0,
+    5.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "digispark-attiny85",
+  "expectedBboxMm": [
+    26.4,
+    19.0,
+    6.3
+  ],
+  "bboxDiffMm": [
+    0.8,
+    0.0,
+    -0.5
+  ],
+  "bboxWithinTolerance": true
+}

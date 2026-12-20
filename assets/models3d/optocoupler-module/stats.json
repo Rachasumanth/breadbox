@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 849200,
+  "objects": 163,
+  "triangles": 23700,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "DIP_Leg",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -27.5,
+    -14.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.5,
+    14.0,
+    14.4
+  ],
+  "sizeMm": [
+    55.0,
+    28.0,
+    14.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "optocoupler-module",
+  "expectedBboxMm": [
+    55.0,
+    28.0,
+    14.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 149540,
+  "objects": 29,
+  "triangles": 4064,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "GT_Bore",
+    "GT_Flange",
+    "GT_Grub",
+    "GT_Hub",
+    "GT_Ridge",
+    "GT_Teeth",
+    "Spin_MarkG"
+  ],
+  "bboxMinMm": [
+    -8.2,
+    -8.2,
+    0.0
+  ],
+  "bboxMaxMm": [
+    8.2,
+    8.2,
+    18.0
+  ],
+  "sizeMm": [
+    16.4,
+    16.4,
+    18.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "gt2-pulley-20t",
+  "expectedBboxMm": [
+    16.4,
+    16.3,
+    18.1
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.1,
+    -0.1
+  ],
+  "bboxWithinTolerance": true
+}

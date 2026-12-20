@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 352260,
+  "objects": 48,
+  "triangles": 8764,
+  "materials": [
+    "ANIM_Sense_Amber",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Px_Dark",
+    "Silk_#F5F5F0",
+    "Thermal_Can",
+    "Thermal_Glass"
+  ],
+  "bboxMinMm": [
+    -9.0,
+    -9.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    9.0,
+    9.0,
+    10.4
+  ],
+  "sizeMm": [
+    18.0,
+    18.0,
+    10.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "amg8833",
+  "expectedBboxMm": [
+    18.0,
+    18.0,
+    10.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

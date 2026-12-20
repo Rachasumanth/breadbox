@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 466704,
+  "objects": 43,
+  "triangles": 12362,
+  "materials": [
+    "ANIM_LED_Blue",
+    "Antenna",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "SIM_Shield",
+    "SIM_Slot",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -42.5,
+    -30.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    42.5,
+    30.0,
+    17.8
+  ],
+  "sizeMm": [
+    85.0,
+    60.0,
+    17.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "sim7600-4g",
+  "expectedBboxMm": [
+    85.0,
+    60.0,
+    17.6
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

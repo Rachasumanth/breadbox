@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 340336,
+  "objects": 43,
+  "triangles": 9080,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "NDIR_Chamber",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "Slot_Dark",
+    "Vent_Dark"
+  ],
+  "bboxMinMm": [
+    -25.5,
+    -16.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    25.5,
+    16.5,
+    16.1
+  ],
+  "sizeMm": [
+    51.0,
+    33.0,
+    16.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "senseair-s8",
+  "expectedBboxMm": [
+    51.0,
+    33.0,
+    15.9
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

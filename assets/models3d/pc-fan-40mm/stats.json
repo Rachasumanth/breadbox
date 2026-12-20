@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 115056,
+  "objects": 15,
+  "triangles": 2776,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Fan_Black",
+    "Fan_Blade",
+    "Fan_Hub",
+    "Fan_Label",
+    "Ink_#D0D0D0",
+    "Spin_Mark5",
+    "Wire_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -24.0,
+    -20.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    24.0,
+    20.0,
+    11.7
+  ],
+  "sizeMm": [
+    48.0,
+    40.0,
+    11.7
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pc-fan-40mm",
+  "expectedBboxMm": [
+    48.0,
+    40.0,
+    11.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

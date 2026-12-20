@@ -1,0 +1,44 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 122220,
+  "objects": 8,
+  "triangles": 3088,
+  "materials": [
+    "Ink_#D0D0D0",
+    "TO220_Black",
+    "TO220_Hole",
+    "TO220_Tab"
+  ],
+  "bboxMinMm": [
+    -4.6,
+    -2.13,
+    0.0
+  ],
+  "bboxMaxMm": [
+    4.6,
+    2.13,
+    14.0
+  ],
+  "sizeMm": [
+    9.2,
+    4.26,
+    14.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "regulator-lm7805",
+  "expectedBboxMm": [
+    9.2,
+    4.3,
+    14.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    -0.04,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

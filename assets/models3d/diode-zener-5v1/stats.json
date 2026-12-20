@@ -1,0 +1,44 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 42560,
+  "objects": 5,
+  "triangles": 1256,
+  "materials": [
+    "Diode_Band",
+    "Diode_Black",
+    "Ink_#C8C8C8",
+    "Metal_Silver"
+  ],
+  "bboxMinMm": [
+    -3.91,
+    -1.28,
+    0.0
+  ],
+  "bboxMaxMm": [
+    3.91,
+    1.28,
+    2.56
+  ],
+  "sizeMm": [
+    7.82,
+    2.56,
+    2.56
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "diode-zener-5v1",
+  "expectedBboxMm": [
+    7.9,
+    3.2,
+    3.2
+  ],
+  "bboxDiffMm": [
+    -0.08,
+    -0.64,
+    -0.64
+  ],
+  "bboxWithinTolerance": true
+}

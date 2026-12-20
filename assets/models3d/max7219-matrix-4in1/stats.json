@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 798944,
+  "objects": 290,
+  "triangles": 13100,
+  "materials": [
+    "ANIM_LED_Red",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "MX_Block",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#C8C8C8"
+  ],
+  "bboxMinMm": [
+    -160.0,
+    -41.05,
+    0.0
+  ],
+  "bboxMaxMm": [
+    160.0,
+    41.05,
+    11.7
+  ],
+  "sizeMm": [
+    320.0,
+    82.1,
+    11.7
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "max7219-matrix-4in1",
+  "expectedBboxMm": [
+    320.0,
+    82.1,
+    11.5
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,3486 @@
+[
+ {
+  "id": "mq-3-gas",
+  "name": "MQ-3 Alcohol Vapour Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-3"
+ },
+ {
+  "id": "mq-4-gas",
+  "name": "MQ-4 Methane / CNG Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-4"
+ },
+ {
+  "id": "mq-5-gas",
+  "name": "MQ-5 LPG / Natural Gas Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-5"
+ },
+ {
+  "id": "mq-6-gas",
+  "name": "MQ-6 LPG / Butane Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-6"
+ },
+ {
+  "id": "mq-7-gas",
+  "name": "MQ-7 Carbon Monoxide Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-7"
+ },
+ {
+  "id": "mq-8-gas",
+  "name": "MQ-8 Hydrogen Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-8"
+ },
+ {
+  "id": "mq-9-gas",
+  "name": "MQ-9 CO / Flammable Gas Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-9"
+ },
+ {
+  "id": "mq-131-gas",
+  "name": "MQ-131 Ozone Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-131"
+ },
+ {
+  "id": "mq-136-gas",
+  "name": "MQ-136 Hydrogen Sulfide Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-136"
+ },
+ {
+  "id": "mq-137-gas",
+  "name": "MQ-137 Ammonia Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-137"
+ },
+ {
+  "id": "mq-138-gas",
+  "name": "MQ-138 VOC / Formaldehyde Sensor",
+  "archetype": "mq_gas",
+  "bbox": [
+   33.0,
+   21.0,
+   16.9
+  ],
+  "marking": "MQ-138"
+ },
+ {
+  "id": "mics-5524",
+  "name": "MiCS-5524 VOC / Hydrogen Sensor",
+  "archetype": "sensor_board",
+  "bbox": [
+   30.0,
+   20.0,
+   12.4
+  ],
+  "marking": "5524"
+ },
+ {
+  "id": "mics-6814",
+  "name": "MiCS-6814 3-Channel Gas Sensor",
+  "archetype": "cell_sensor_board",
+  "bbox": [
+   51.0,
+   26.0,
+   16.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "ze08-ch2o",
+  "name": "ZE08-CH2O Formaldehyde Module",
+  "archetype": "cell_sensor_board",
+  "bbox": [
+   37.0,
+   22.0,
+   13.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "mh-z19b",
+  "name": "MH-Z19B NDIR CO2 Sensor",
+  "archetype": "ndir_co2",
+  "bbox": [
+   59.0,
+   36.0,
+   21.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "scd30",
+  "name": "SCD30 CO2 / RH / Temp Module",
+  "archetype": "ndir_co2",
+  "bbox": [
+   46.0,
+   26.0,
+   15.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "scd40",
+  "name": "SCD40 CO2 Sensor Breakout",
+  "archetype": "ndir_co2",
+  "bbox": [
+   26.0,
+   22.0,
+   9.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "scd41",
+  "name": "SCD41 CO2 Sensor Breakout",
+  "archetype": "ndir_co2",
+  "bbox": [
+   26.0,
+   22.0,
+   9.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "senseair-s8",
+  "name": "Senseair S8 CO2 Sensor",
+  "archetype": "ndir_co2",
+  "bbox": [
+   51.0,
+   33.0,
+   16.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "cm1106",
+  "name": "CM1106 NDIR CO2 Sensor",
+  "archetype": "ndir_co2",
+  "bbox": [
+   57.0,
+   32.0,
+   17.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "sgp30",
+  "name": "SGP30 TVOC / eCO2 Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   18.0,
+   12.0,
+   8.5
+  ],
+  "marking": "SGP30"
+ },
+ {
+  "id": "sgp40",
+  "name": "SGP40 VOC Index Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   18.0,
+   12.0,
+   8.5
+  ],
+  "marking": "SGP40"
+ },
+ {
+  "id": "sgp41",
+  "name": "SGP41 VOC + NOx Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   18.0,
+   12.0,
+   8.5
+  ],
+  "marking": "SGP41"
+ },
+ {
+  "id": "ccs811",
+  "name": "CCS811 eCO2 / TVOC Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "CCS811"
+ },
+ {
+  "id": "bme680",
+  "name": "BME680 4-in-1 Environmental Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   22.0,
+   16.0,
+   8.5
+  ],
+  "marking": "BME680"
+ },
+ {
+  "id": "pms5003",
+  "name": "PMS5003 Laser Dust Sensor (PM1/2.5/10)",
+  "archetype": "dust_sensor",
+  "bbox": [
+   51.5,
+   38.4,
+   21.2
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "pms7003",
+  "name": "PMS7003 Mini Laser Dust Sensor",
+  "archetype": "dust_sensor",
+  "bbox": [
+   43.5,
+   32.4,
+   16.2
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "sds011",
+  "name": "SDS011 PM2.5 Air Quality Sensor",
+  "archetype": "dust_sensor",
+  "bbox": [
+   72.5,
+   70.4,
+   22.2
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "gp2y1010au",
+  "name": "GP2Y1010AU0F Optical Dust Sensor",
+  "archetype": "dust_sensor",
+  "bbox": [
+   47.5,
+   30.4,
+   17.2
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "me2-o2",
+  "name": "ME2-O2 Oxygen Sensor Module",
+  "archetype": "cell_sensor_board",
+  "bbox": [
+   33.0,
+   26.0,
+   17.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "rain-sensor-yl83",
+  "name": "YL-83 Rain Drop Sensor Module",
+  "archetype": "sensor_board",
+  "bbox": [
+   54.0,
+   40.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "ic": "LM393",
+  "pins": 4,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "DO",
+   "AO"
+  ]
+ },
+ {
+  "id": "water-flow-yfs201",
+  "name": "YF-S201 Hall Water Flow Meter",
+  "archetype": "cyl_sensor",
+  "bbox": [
+   64.2,
+   33.3,
+   25.1
+  ],
+  "color": "#1A4B8C",
+  "variant": "flow"
+ },
+ {
+  "id": "tds-sensor",
+  "name": "TDS Water Quality Meter (MeterKit V1.0)",
+  "archetype": "probe_board",
+  "bbox": [
+   49.2,
+   32.0,
+   14.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "ph-4502c",
+  "name": "PH-4502C pH Meter Module",
+  "archetype": "probe_board",
+  "bbox": [
+   59.2,
+   32.0,
+   14.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "turbidity-sensor",
+  "name": "Turbidity Sensor Module",
+  "archetype": "probe_board",
+  "bbox": [
+   47.2,
+   30.0,
+   16.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "ec-conductivity-probe",
+  "name": "EC / Conductivity Probe (K1.0)",
+  "archetype": "probe_board",
+  "bbox": [
+   47.2,
+   28.0,
+   14.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "dissolved-oxygen-probe",
+  "name": "Dissolved Oxygen Sensor Module",
+  "archetype": "probe_board",
+  "bbox": [
+   52.2,
+   32.0,
+   16.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "orp-probe",
+  "name": "ORP Redox Probe Module",
+  "archetype": "probe_board",
+  "bbox": [
+   47.2,
+   28.0,
+   14.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "capacitive-soil-v2",
+  "name": "Capacitive Soil Moisture Sensor v1.2",
+  "archetype": "soil_probe",
+  "bbox": [
+   95.5,
+   23.0,
+   8.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "float-switch",
+  "name": "Vertical Float Level Switch",
+  "archetype": "cyl_sensor",
+  "bbox": [
+   23.0,
+   23.0,
+   29.2
+  ],
+  "color": "#1A1A1A",
+  "variant": "float"
+ },
+ {
+  "id": "water-pressure-0-5mpa",
+  "name": "Water Pressure Transducer 0.5 MPa",
+  "archetype": "cyl_sensor",
+  "bbox": [
+   29.2,
+   29.2,
+   23.2
+  ],
+  "color": "#1A4B8C",
+  "variant": "generic"
+ },
+ {
+  "id": "mlx90614",
+  "name": "MLX90614 IR Thermometer (GY-906)",
+  "archetype": "ir_temp_can",
+  "bbox": [
+   24.0,
+   18.0,
+   10.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "sht31",
+  "name": "SHT31 Temp & Humidity Breakout",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "SHT31"
+ },
+ {
+  "id": "sht40",
+  "name": "SHT40 Temp & Humidity Breakout",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "SHT40"
+ },
+ {
+  "id": "htu21d",
+  "name": "HTU21D Temp & Humidity Breakout",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "HTU21D"
+ },
+ {
+  "id": "si7021",
+  "name": "Si7021 Temp & Humidity Breakout",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "Si7021"
+ },
+ {
+  "id": "aht20",
+  "name": "AHT20 Temp & Humidity Breakout",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "AHT20"
+ },
+ {
+  "id": "am2320",
+  "name": "AM2320 Temp & Humidity Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "AM2320"
+ },
+ {
+  "id": "ntc-thermistor-ky013",
+  "name": "NTC Thermistor Module (KY-013)",
+  "archetype": "sensor_board",
+  "bbox": [
+   30.0,
+   16.0,
+   10.4
+  ]
+ },
+ {
+  "id": "ds3231",
+  "name": "DS3231 RTC Module (ZN-02)",
+  "archetype": "rtc_module",
+  "bbox": [
+   38.0,
+   24.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "marking": "DS3231",
+  "variant": "tcxo"
+ },
+ {
+  "id": "ds1307",
+  "name": "DS1307 RTC Module (Tiny)",
+  "archetype": "rtc_module",
+  "bbox": [
+   38.0,
+   24.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "marking": "DS1307"
+ },
+ {
+  "id": "pcf8563",
+  "name": "PCF8563 RTC Module (Tiny)",
+  "archetype": "rtc_module",
+  "bbox": [
+   38.0,
+   24.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "marking": "PCF8563"
+ },
+ {
+  "id": "tsl2561",
+  "name": "TSL2561 Digital Luminosity Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "TSL2561"
+ },
+ {
+  "id": "tsl2591",
+  "name": "TSL2591 High-Dynamic-Range Lux Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "TSL2591"
+ },
+ {
+  "id": "veml7700",
+  "name": "VEML7700 Precision Lux Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "VEML7700"
+ },
+ {
+  "id": "veml6070",
+  "name": "VEML6070 UV-A Light Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "VEML6070"
+ },
+ {
+  "id": "guva-s12sd",
+  "name": "GUVA-S12SD UV-B Sensor Module",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "S12SD"
+ },
+ {
+  "id": "tcs34725",
+  "name": "TCS34725 Color Sensor (RGB + Clear)",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "TCS3472"
+ },
+ {
+  "id": "apds9960",
+  "name": "APDS-9960 Proximity / Gesture / RGB",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "APDS9960"
+ },
+ {
+  "id": "as7262",
+  "name": "AS7262 6-Channel Visible Spectral Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "AS7262"
+ },
+ {
+  "id": "as7341",
+  "name": "AS7341 11-Channel Spectral Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "AS7341"
+ },
+ {
+  "id": "vcnl4040",
+  "name": "VCNL4040 Proximity + Ambient Light Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "VCNL4040"
+ },
+ {
+  "id": "tcs3200",
+  "name": "TCS3200 / TCS230 Color Sensor",
+  "archetype": "tcs3200",
+  "bbox": [
+   36.0,
+   32.0,
+   12.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "bmp388",
+  "name": "BMP388 Precision Barometer",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   22.0,
+   16.0,
+   8.5
+  ],
+  "marking": "BMP388"
+ },
+ {
+  "id": "dps310",
+  "name": "DPS310 Precision Barometric Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   22.0,
+   16.0,
+   8.5
+  ],
+  "marking": "DPS310"
+ },
+ {
+  "id": "ms5611",
+  "name": "MS5611 Barometric Pressure Sensor (GY-63)",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   22.0,
+   16.0,
+   8.5
+  ],
+  "marking": "MS5611"
+ },
+ {
+  "id": "mpx5010",
+  "name": "MPX5010 Differential Pressure Sensor",
+  "archetype": "mpx5010",
+  "bbox": [
+   19.8,
+   18.2,
+   22.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "mcp9808",
+  "name": "MCP9808 Precision Temp Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "MCP9808"
+ },
+ {
+  "id": "si1145",
+  "name": "Si1145 UV Index / Proximity Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   20.0,
+   16.0,
+   8.5
+  ],
+  "marking": "Si1145"
+ },
+ {
+  "id": "mpu9250",
+  "name": "MPU9250 9-Axis IMU (GY-9250)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "MPU9250"
+ },
+ {
+  "id": "bno055",
+  "name": "BNO055 9-DOF Fusion IMU (GY-BNO055)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "BNO055"
+ },
+ {
+  "id": "adxl335",
+  "name": "ADXL335 Analog 3-Axis Accelerometer (GY-61)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "ADXL335"
+ },
+ {
+  "id": "adxl345",
+  "name": "ADXL345 Digital 3-Axis Accelerometer (GY-291)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "ADXL345"
+ },
+ {
+  "id": "hmc5883l",
+  "name": "HMC5883L 3-Axis Magnetometer (GY-273)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "HMC5883"
+ },
+ {
+  "id": "qmc5883l",
+  "name": "QMC5883L 3-Axis Magnetometer (GY-271)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "QMC5883L"
+ },
+ {
+  "id": "lis3dh",
+  "name": "LIS3DH 3-Axis Accelerometer",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "LIS3DH"
+ },
+ {
+  "id": "lsm6ds3",
+  "name": "LSM6DS3 6-Axis IMU (Nano 33 IoT style)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "LSM6DS3"
+ },
+ {
+  "id": "icm-20948",
+  "name": "ICM-20948 9-Axis IMU (GY-9250 successor)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "ICM-20948"
+ },
+ {
+  "id": "l3g4200d",
+  "name": "L3G4200D 3-Axis Gyroscope (GY-50)",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "L3G4200D"
+ },
+ {
+  "id": "bmi160",
+  "name": "BMI160 6-Axis Inertial Sensor",
+  "archetype": "gy521",
+  "bbox": [
+   24.0,
+   16.0,
+   9.4
+  ],
+  "marking": "BMI160"
+ },
+ {
+  "id": "tilt-sw520d",
+  "name": "Tilt Ball Switch Module (KY-020)",
+  "archetype": "sensor_board",
+  "bbox": [
+   30.0,
+   16.0,
+   10.4
+  ]
+ },
+ {
+  "id": "vibration-sw420",
+  "name": "Vibration Sensor Module (SW-420)",
+  "archetype": "sensor_board",
+  "bbox": [
+   32.0,
+   16.0,
+   10.4
+  ]
+ },
+ {
+  "id": "vl53l1x",
+  "name": "VL53L1X Long-Range ToF Distance Sensor",
+  "archetype": "tof",
+  "bbox": [
+   18.0,
+   14.0,
+   8.5
+  ],
+  "marking": "VL53L1X"
+ },
+ {
+  "id": "vl6180x",
+  "name": "VL6180X ToF + Ambient Light Sensor",
+  "archetype": "tof",
+  "bbox": [
+   18.0,
+   14.0,
+   8.5
+  ],
+  "marking": "VL6180"
+ },
+ {
+  "id": "gp2y0a21yk",
+  "name": "Sharp GP2Y0A21YK IR Distance Sensor",
+  "archetype": "sharp_ir",
+  "bbox": [
+   28.4,
+   14.9,
+   12.7
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "jsn-sr04t",
+  "name": "JSN-SR04T Waterproof Ultrasonic Sensor",
+  "archetype": "sensor_board",
+  "bbox": [
+   46.0,
+   30.0,
+   20.4
+  ],
+  "color": "#1A1A1A",
+  "ic": "LM393",
+  "pins": 5,
+  "pin_labels": [
+   "5V",
+   "GND",
+   "TRIG",
+   "ECHO",
+   "MODE"
+  ],
+  "marking": "JSN-SR04T"
+ },
+ {
+  "id": "us-100",
+  "name": "US-100 Ultrasonic Distance Sensor",
+  "archetype": "sensor_board",
+  "bbox": [
+   46.0,
+   20.0,
+   16.4
+  ],
+  "color": "#1553A0",
+  "ic": "LM393",
+  "pins": 5,
+  "pin_labels": [
+   "5V",
+   "GND",
+   "TRIG",
+   "ECHO",
+   "RX"
+  ],
+  "marking": "US-100"
+ },
+ {
+  "id": "e18-d80nk",
+  "name": "E18-D80NK IR Photoelectric Sensor",
+  "archetype": "cyl_sensor",
+  "bbox": [
+   33.4,
+   27.8,
+   23.5
+  ],
+  "color": "#1A1A1A",
+  "variant": "generic"
+ },
+ {
+  "id": "rcwl-0516",
+  "name": "RCWL-0516 Microwave Radar Sensor",
+  "archetype": "radar_module",
+  "bbox": [
+   31.0,
+   20.0,
+   10.4
+  ],
+  "color": "#1553A0",
+  "variant": "patch",
+  "marking": "RCWL"
+ },
+ {
+  "id": "am312-pir",
+  "name": "AM312 Mini PIR Motion Sensor",
+  "archetype": "pir",
+  "bbox": [
+   17.7,
+   19.3,
+   15.4
+  ]
+ },
+ {
+  "id": "ld2410-mmwave",
+  "name": "HLK-LD2410 24 GHz mmWave Presence Sensor",
+  "archetype": "radar_module",
+  "bbox": [
+   22.0,
+   22.0,
+   8.0
+  ],
+  "color": "#1553A0",
+  "variant": "patch",
+  "marking": "LD2410"
+ },
+ {
+  "id": "hb100-radar",
+  "name": "HB100 10.5 GHz Doppler Radar Module",
+  "archetype": "radar_module",
+  "bbox": [
+   40.0,
+   35.0,
+   10.4
+  ],
+  "color": "#1553A0",
+  "variant": "can",
+  "marking": "HB100"
+ },
+ {
+  "id": "tfmini-plus",
+  "name": "TFmini Plus LiDAR Module",
+  "archetype": "lidar_module",
+  "bbox": [
+   42.4,
+   21.5,
+   12.6
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "rplidar-a1",
+  "name": "RPLidar A1 360\u00b0 Laser Scanner",
+  "archetype": "rplidar",
+  "bbox": [
+   74.0,
+   72.0,
+   36.1
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "amg8833",
+  "name": "AMG8833 8x8 Thermal Camera (Grid-EYE)",
+  "archetype": "thermal_camera",
+  "bbox": [
+   18.0,
+   18.0,
+   10.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "mlx90640",
+  "name": "MLX90640 32x24 Thermal Camera",
+  "archetype": "thermal_camera",
+  "bbox": [
+   26.0,
+   22.0,
+   12.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "max30102",
+  "name": "MAX30102 Pulse Oximeter & HR Sensor",
+  "archetype": "bio_board",
+  "bbox": [
+   30.0,
+   22.0,
+   10.4
+  ],
+  "color": "#1553A0",
+  "marking": "MAX30102",
+  "variant": "optical"
+ },
+ {
+  "id": "ad8232",
+  "name": "AD8232 ECG Heart-Rate Module",
+  "archetype": "bio_board",
+  "bbox": [
+   30.0,
+   22.0,
+   10.4
+  ],
+  "color": "#1553A0",
+  "marking": "AD8232",
+  "variant": "electrode"
+ },
+ {
+  "id": "gsr-sensor",
+  "name": "GSR Galvanic Skin Response Module",
+  "archetype": "bio_board",
+  "bbox": [
+   28.0,
+   20.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "variant": "electrode",
+  "marking": "GSR"
+ },
+ {
+  "id": "max9814",
+  "name": "MAX9814 Electret Microphone AGC Module",
+  "archetype": "bio_board",
+  "bbox": [
+   22.0,
+   18.0,
+   8.4
+  ],
+  "color": "#1553A0",
+  "marking": "MAX9814",
+  "variant": "mic"
+ },
+ {
+  "id": "inmp441",
+  "name": "INMP441 I2S MEMS Microphone Module",
+  "archetype": "bio_board",
+  "bbox": [
+   22.0,
+   18.0,
+   8.4
+  ],
+  "color": "#1553A0",
+  "marking": "INMP441",
+  "variant": "mic"
+ },
+ {
+  "id": "sph0645",
+  "name": "SPH0645 I2S MEMS Microphone",
+  "archetype": "bio_board",
+  "bbox": [
+   22.0,
+   18.0,
+   8.4
+  ],
+  "color": "#1553A0",
+  "marking": "SPH0645",
+  "variant": "mic"
+ },
+ {
+  "id": "ina219",
+  "name": "INA219 DC Current & Voltage Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   26.0,
+   20.0,
+   8.5
+  ],
+  "color": "#1553A0",
+  "marking": "INA219"
+ },
+ {
+  "id": "ina226",
+  "name": "INA226 Precision Current Monitor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   26.0,
+   20.0,
+   8.5
+  ],
+  "color": "#1553A0",
+  "marking": "INA226"
+ },
+ {
+  "id": "ina3221",
+  "name": "INA3221 3-Channel Current Monitor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   26.0,
+   20.0,
+   8.5
+  ],
+  "color": "#1553A0",
+  "marking": "INA3221"
+ },
+ {
+  "id": "zmpt101b",
+  "name": "ZMPT101B AC Voltage Sensor Module",
+  "archetype": "terminal_board",
+  "bbox": [
+   55.0,
+   28.0,
+   26.4
+  ],
+  "color": "#1553A0",
+  "marking": "ZMPT101B",
+  "variant": "transformer",
+  "poles": 3
+ },
+ {
+  "id": "sct-013-030",
+  "name": "SCT-013-030 Non-Invasive Current Clamp",
+  "archetype": "clamp_meter",
+  "bbox": [
+   48.7,
+   45.6,
+   10.3
+  ],
+  "color": "#1553A0",
+  "marking": "SCT-013"
+ },
+ {
+  "id": "pzem-004t",
+  "name": "PZEM-004T 100A Energy Meter Module",
+  "archetype": "terminal_board",
+  "bbox": [
+   55.7,
+   28.0,
+   26.6
+  ],
+  "color": "#1553A0",
+  "marking": "PZEM",
+  "variant": "power",
+  "poles": 4
+ },
+ {
+  "id": "max17043",
+  "name": "MAX17043 LiPo Fuel Gauge",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   26.0,
+   20.0,
+   8.5
+  ],
+  "color": "#1553A0",
+  "marking": "MAX17043"
+ },
+ {
+  "id": "reed-switch-module",
+  "name": "Reed Switch Module (KY-025)",
+  "archetype": "sensor_board",
+  "bbox": [
+   30.7,
+   16.0,
+   10.4
+  ]
+ },
+ {
+  "id": "lj12a3-inductive",
+  "name": "LJ12A3-4-Z/BX Inductive Proximity Switch",
+  "archetype": "cyl_sensor",
+  "bbox": [
+   17.4,
+   16.3,
+   15.7
+  ],
+  "color": "#1A1A1A",
+  "variant": "generic"
+ },
+ {
+  "id": "anemometer-3cup",
+  "name": "Three-Cup Anemometer",
+  "archetype": "anemometer",
+  "bbox": [
+   39.3,
+   43.6,
+   69.4
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "rain-gauge-tipping",
+  "name": "Tipping-Bucket Rain Gauge",
+  "archetype": "rain_gauge",
+  "bbox": [
+   160.0,
+   160.0,
+   103.5
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "max6675-thermocouple",
+  "name": "MAX6675 K-Type Thermocouple Module",
+  "archetype": "terminal_board",
+  "bbox": [
+   32.0,
+   26.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "variant": "power",
+  "poles": 2,
+  "marking": "MAX6675"
+ },
+ {
+  "id": "max31865-rtd",
+  "name": "MAX31865 PT100 RTD Module",
+  "archetype": "terminal_board",
+  "bbox": [
+   37.0,
+   26.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "variant": "power",
+  "poles": 4,
+  "marking": "MAX31865"
+ },
+ {
+  "id": "pn532-nfc",
+  "name": "PN532 NFC/RFID Module (V3)",
+  "archetype": "rfid",
+  "bbox": [
+   43.0,
+   41.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "marking": "PN532"
+ },
+ {
+  "id": "rdm6300-rfid",
+  "name": "RDM6300 125 kHz RFID Reader",
+  "archetype": "rfid",
+  "bbox": [
+   40.0,
+   32.0,
+   8.5
+  ],
+  "color": "#1553A0",
+  "marking": "RDM6300"
+ },
+ {
+  "id": "slide-pot-10k",
+  "name": "Slide Potentiometer 10kOhm Module",
+  "archetype": "slide_pot",
+  "bbox": [
+   70.1,
+   23.3,
+   9.0
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "fsr-402",
+  "name": "FSR-402 Force Sensitive Resistor",
+  "archetype": "flat_sensor",
+  "bbox": [
+   37.8,
+   10.1,
+   3.2
+  ],
+  "color": "#1A1A1A",
+  "variant": "fsr"
+ },
+ {
+  "id": "flex-sensor-22",
+  "name": "2.2-Inch Flex/Bend Sensor",
+  "archetype": "flat_sensor",
+  "bbox": [
+   51.6,
+   3.2,
+   3.2
+  ],
+  "color": "#1A1A1A",
+  "variant": "flex"
+ },
+ {
+  "id": "load-cell-5kg",
+  "name": "5 kg Load Cell (Half-Bridge)",
+  "archetype": "load_cell",
+  "bbox": [
+   60.0,
+   24.4,
+   5.3
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "ttp229-16ch-touch",
+  "name": "TTP229 16-Channel Capacitive Touch Module",
+  "archetype": "ttp229",
+  "bbox": [
+   70.0,
+   30.0,
+   10.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "keypad-4x4",
+  "name": "4x4 Matrix Keypad",
+  "archetype": "keypad_4x4",
+  "bbox": [
+   70.0,
+   69.5,
+   5.2
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "raspberry-pi-camera-v2",
+  "name": "Raspberry Pi Camera Module v2 (IMX219)",
+  "archetype": "pi_camera",
+  "bbox": [
+   25.0,
+   24.0,
+   7.1
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "sps30-dust",
+  "name": "Sensirion SPS30 PM Sensor",
+  "archetype": "dust_sensor",
+  "bbox": [
+   46.1,
+   45.1,
+   22.7
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "mg90s-micro-servo",
+  "name": "MG90S Micro Metal Gear Servo 2kg",
+  "archetype": "servo_large",
+  "bbox": [
+   21.4,
+   23.6,
+   28.4
+  ]
+ },
+ {
+  "id": "ds3218-servo",
+  "name": "DS3218 20kg Digital Servo",
+  "archetype": "servo_large",
+  "bbox": [
+   38.0,
+   30.0,
+   34.7
+  ]
+ },
+ {
+  "id": "fs90r-continuous",
+  "name": "FS90R Micro Continuous Rotation Servo",
+  "archetype": "servo_large",
+  "bbox": [
+   21.4,
+   23.6,
+   28.4
+  ]
+ },
+ {
+  "id": "linear-actuator-100mm",
+  "name": "12 V Linear Actuator 100mm 900N",
+  "archetype": "linear_actuator",
+  "bbox": [
+   258.9,
+   47.6,
+   36.1
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "nema23-stepper",
+  "name": "NEMA 23 Stepper Motor (57HS)",
+  "archetype": "stepper_nema17",
+  "bbox": [
+   54.8,
+   61.3,
+   69.4
+  ]
+ },
+ {
+  "id": "n20-micro-metal",
+  "name": "N20 Micro Metal Gearmotor 6V 200rpm",
+  "archetype": "motor_dc",
+  "bbox": [
+   18.0,
+   9.3,
+   9.8
+  ],
+  "color": "#1A1A1A",
+  "variant": "gearbox"
+ },
+ {
+  "id": "37d-gearmotor-encoder",
+  "name": "37D mm Gearmotor + Encoder 12V 150rpm",
+  "archetype": "motor_dc",
+  "bbox": [
+   59.8,
+   33.0,
+   35.3
+  ],
+  "color": "#1A1A1A",
+  "variant": "encoder"
+ },
+ {
+  "id": "775-dc-motor",
+  "name": "775 DC Motor 12V 12000rpm",
+  "archetype": "motor_dc",
+  "bbox": [
+   54.6,
+   39.2,
+   41.7
+  ],
+  "color": "#1A1A1A",
+  "variant": "plain"
+ },
+ {
+  "id": "130-dc-motor",
+  "name": "130 DC Motor 3-6V",
+  "archetype": "motor_dc",
+  "bbox": [
+   22.1,
+   17.3,
+   17.3
+  ],
+  "color": "#1A1A1A",
+  "variant": "plain"
+ },
+ {
+  "id": "bldc-a2212",
+  "name": "A2212 Brushless Motor 1000KV",
+  "archetype": "bldc_motor",
+  "bbox": [
+   34.4,
+   38.6,
+   32.6
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "esc-30a",
+  "name": "30A Brushless ESC (BLHeli)",
+  "archetype": "esc_module",
+  "bbox": [
+   65.9,
+   27.0,
+   13.0
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "coin-vibration-motor",
+  "name": "Coin Vibration Motor 3V",
+  "archetype": "vibration_coin",
+  "bbox": [
+   17.4,
+   23.4,
+   4.7
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "solenoid-valve-12v",
+  "name": "12 V Solenoid Water Valve 1/2\"",
+  "archetype": "solenoid_valve",
+  "bbox": [
+   60.0,
+   55.5,
+   47.2
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "peristaltic-pump-12v",
+  "name": "12 V Peristaltic Dosing Pump",
+  "archetype": "pump_peristaltic",
+  "bbox": [
+   60.5,
+   28.9,
+   27.8
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "submersible-pump-12v",
+  "name": "12 V Submersible Water Pump 500L/h",
+  "archetype": "pump",
+  "bbox": [
+   61.5,
+   44.0,
+   44.5
+  ]
+ },
+ {
+  "id": "air-pump-12v",
+  "name": "12 V Diaphragm Air Pump",
+  "archetype": "air_pump",
+  "bbox": [
+   77.9,
+   46.6,
+   42.0
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "pc-fan-40mm",
+  "name": "40 mm 5 V Cooling Fan",
+  "archetype": "fan_40mm",
+  "bbox": [
+   48.0,
+   40.0,
+   11.7
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "peltier-tec1-12706",
+  "name": "Peltier Module TEC1-12706",
+  "archetype": "peltier",
+  "bbox": [
+   54.6,
+   54.8,
+   4.9
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "laser-ky008",
+  "name": "Laser Diode Module 650nm (KY-008)",
+  "archetype": "laser_module",
+  "bbox": [
+   21.4,
+   13.5,
+   10.3
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "relay-2ch-5v",
+  "name": "2-Channel 5 V Relay Module",
+  "archetype": "relay_multi",
+  "bbox": [
+   82.2,
+   55.0,
+   19.4
+  ],
+  "color": "#1553A0",
+  "relays": 2,
+  "pins": 4,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "IN1",
+   "IN2"
+  ]
+ },
+ {
+  "id": "relay-4ch-5v",
+  "name": "4-Channel 5 V Relay Module",
+  "archetype": "relay_multi",
+  "bbox": [
+   142.2,
+   55.0,
+   19.4
+  ],
+  "color": "#1553A0",
+  "relays": 4,
+  "pins": 6,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "IN1",
+   "IN2",
+   "IN3",
+   "IN4"
+  ]
+ },
+ {
+  "id": "relay-8ch-5v",
+  "name": "8-Channel 5 V Relay Module",
+  "archetype": "relay_multi",
+  "bbox": [
+   142.2,
+   100.0,
+   19.4
+  ],
+  "color": "#1553A0",
+  "relays": 8,
+  "pins": 10,
+  "pin_labels": [
+   "VCC",
+   "GND",
+   "IN1",
+   "IN2",
+   "IN3",
+   "IN4",
+   "IN5",
+   "IN6",
+   "IN7",
+   "IN8"
+  ]
+ },
+ {
+  "id": "ssr-25da",
+  "name": "SSR-25DA Solid State Relay 25A",
+  "archetype": "ssr_relay",
+  "bbox": [
+   57.0,
+   44.0,
+   28.3
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "drv8825-stepper-driver",
+  "name": "DRV8825 Stepper Driver Module",
+  "archetype": "driver_a4988",
+  "bbox": [
+   20.0,
+   15.0,
+   12.4
+  ],
+  "color": "#5B2A86",
+  "variant": "drv8825"
+ },
+ {
+  "id": "tmc2209-stepper-driver",
+  "name": "TMC2209 Silent Stepper Driver",
+  "archetype": "driver_a4988",
+  "bbox": [
+   20.0,
+   15.0,
+   12.4
+  ],
+  "color": "#5B2A86",
+  "variant": "tmc2209"
+ },
+ {
+  "id": "mx1508-dual-driver",
+  "name": "MX1508 Dual DC Motor Driver",
+  "archetype": "driver_l9110s",
+  "bbox": [
+   24.0,
+   21.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "variant": "mx1508"
+ },
+ {
+  "id": "bts7960-driver",
+  "name": "BTS7960 43A H-Bridge Driver",
+  "archetype": "terminal_board",
+  "bbox": [
+   92.5,
+   55.0,
+   25.4
+  ],
+  "color": "#1553A0",
+  "variant": "motor",
+  "poles": 6,
+  "marking": "BTS7960"
+ },
+ {
+  "id": "drv8871-driver",
+  "name": "DRV8871 Brushed Motor Driver",
+  "archetype": "driver_l9110s",
+  "bbox": [
+   25.0,
+   20.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "variant": "drv8871"
+ },
+ {
+  "id": "l293d-driver-module",
+  "name": "L293D Motor Driver Module",
+  "archetype": "dip_module",
+  "bbox": [
+   55.0,
+   45.0,
+   18.4
+  ],
+  "color": "#1553A0",
+  "variant": "l293d",
+  "chips": 1,
+  "marking": "L293D"
+ },
+ {
+  "id": "vnh2sp30-driver",
+  "name": "VNH2SP30 Monster Moto Shield",
+  "archetype": "terminal_board",
+  "bbox": [
+   70.0,
+   55.0,
+   18.4
+  ],
+  "color": "#1553A0",
+  "variant": "motor",
+  "poles": 4,
+  "marking": "VNH2SP30"
+ },
+ {
+  "id": "ads1115-adc",
+  "name": "ADS1115 16-Bit 4-Ch ADC Module",
+  "archetype": "level_shifter",
+  "bbox": [
+   26.0,
+   20.0,
+   9.4
+  ],
+  "color": "#1553A0",
+  "marking": "ADS1115"
+ },
+ {
+  "id": "mcp3008-adc",
+  "name": "MCP3008 8-Ch 10-Bit ADC (SPI)",
+  "archetype": "dip_module",
+  "bbox": [
+   26.0,
+   20.0,
+   9.4
+  ],
+  "color": "#1553A0",
+  "marking": "MCP3008",
+  "chips": 1
+ },
+ {
+  "id": "pcf8591-adc-dac",
+  "name": "PCF8591 8-Bit ADC + DAC Module",
+  "archetype": "level_shifter",
+  "bbox": [
+   26.0,
+   20.0,
+   9.4
+  ],
+  "color": "#1553A0",
+  "marking": "PCF8591"
+ },
+ {
+  "id": "pcf8574-io-expander",
+  "name": "PCF8574 I2C GPIO Expander",
+  "archetype": "level_shifter",
+  "bbox": [
+   26.0,
+   20.0,
+   9.4
+  ],
+  "color": "#1553A0",
+  "marking": "PCF8574"
+ },
+ {
+  "id": "tca9548a-mux",
+  "name": "TCA9548A I2C 8-Channel Multiplexer",
+  "archetype": "level_shifter",
+  "bbox": [
+   26.0,
+   20.0,
+   9.4
+  ],
+  "color": "#1553A0",
+  "marking": "TCA9548A"
+ },
+ {
+  "id": "mcp4725-dac",
+  "name": "MCP4725 12-Bit DAC Breakout",
+  "archetype": "level_shifter",
+  "bbox": [
+   26.0,
+   20.0,
+   9.4
+  ],
+  "color": "#1553A0",
+  "marking": "MCP4725"
+ },
+ {
+  "id": "pam8403-amp",
+  "name": "PAM8403 3W Class-D Audio Amplifier",
+  "archetype": "dip_module",
+  "bbox": [
+   26.0,
+   22.0,
+   10.4
+  ],
+  "color": "#1A1A1A",
+  "chips": 1,
+  "marking": "PAM8403"
+ },
+ {
+  "id": "max98357a-amp",
+  "name": "MAX98357A I2S Class-D Amplifier",
+  "archetype": "dip_module",
+  "bbox": [
+   22.0,
+   18.0,
+   9.4
+  ],
+  "color": "#1A1A1A",
+  "chips": 1,
+  "marking": "MAX98357"
+ },
+ {
+  "id": "speaker-8ohm",
+  "name": "8 Ohm 0.5W Mini Speaker",
+  "archetype": "speaker_mini",
+  "bbox": [
+   38.6,
+   38.8,
+   13.6
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "oled-13-sh1106",
+  "name": "OLED 1.3\" 128x64 (SH1106) I2C",
+  "archetype": "oled_module",
+  "bbox": [
+   37.0,
+   33.0,
+   8.4
+  ],
+  "marking": "SH1106"
+ },
+ {
+  "id": "oled-091-128x32",
+  "name": "OLED 0.91\" 128x32 I2C",
+  "archetype": "oled_module",
+  "bbox": [
+   38.0,
+   12.2,
+   7.8
+  ],
+  "marking": "SSD1306"
+ },
+ {
+  "id": "oled-242-ssd1309",
+  "name": "OLED 2.42\" 128x64 (SSD1309)",
+  "archetype": "oled_module",
+  "bbox": [
+   75.0,
+   28.0,
+   9.4
+  ],
+  "marking": "SSD1309"
+ },
+ {
+  "id": "tft-114-st7789",
+  "name": "IPS TFT 1.14\" 240x135 (ST7789)",
+  "archetype": "display_tft",
+  "bbox": [
+   40.0,
+   38.0,
+   10.4
+  ]
+ },
+ {
+  "id": "tft-18-st7735",
+  "name": "TFT 1.8\" 160x128 (ST7735) SPI",
+  "archetype": "display_tft",
+  "bbox": [
+   55.0,
+   35.0,
+   12.4
+  ]
+ },
+ {
+  "id": "tft-20-st7789",
+  "name": "IPS TFT 2.0\" 320x240 (ST7789)",
+  "archetype": "display_tft",
+  "bbox": [
+   62.0,
+   42.0,
+   10.4
+  ]
+ },
+ {
+  "id": "tft-35-ili9488",
+  "name": "TFT 3.5\" 480x320 (ILI9488)",
+  "archetype": "display_tft",
+  "bbox": [
+   92.0,
+   56.0,
+   12.4
+  ]
+ },
+ {
+  "id": "tft-round-gc9a01",
+  "name": "Round TFT 1.28\" 240x240 (GC9A01)",
+  "archetype": "tft_round",
+  "bbox": [
+   37.0,
+   38.5,
+   12.4
+  ],
+  "marking": "GC9A01"
+ },
+ {
+  "id": "epaper-154",
+  "name": "E-Paper 1.54\" 200x200 Module",
+  "archetype": "epaper_module",
+  "bbox": [
+   48.0,
+   31.0,
+   8.4
+  ],
+  "marking": "1.54"
+ },
+ {
+  "id": "epaper-213",
+  "name": "E-Paper 2.13\" 122x250 Module",
+  "archetype": "epaper_module",
+  "bbox": [
+   66.0,
+   32.0,
+   9.4
+  ],
+  "marking": "2.13"
+ },
+ {
+  "id": "epaper-29",
+  "name": "E-Paper 2.9\" 296x128 Module",
+  "archetype": "epaper_module",
+  "bbox": [
+   90.0,
+   50.0,
+   10.4
+  ],
+  "marking": "2.9"
+ },
+ {
+  "id": "epaper-42",
+  "name": "E-Paper 4.2\" 400x300 Module",
+  "archetype": "epaper_module",
+  "bbox": [
+   120.0,
+   90.0,
+   10.4
+  ],
+  "marking": "4.2"
+ },
+ {
+  "id": "pcd8544-nokia5110",
+  "name": "Nokia 5110 LCD 84x48 (PCD8544)",
+  "archetype": "lcd_graphic",
+  "bbox": [
+   45.0,
+   43.0,
+   11.4
+  ],
+  "marking": "PCD8544"
+ },
+ {
+  "id": "lcd-12864-st7920",
+  "name": "Graphic LCD 128x64 (ST7920)",
+  "archetype": "lcd_graphic",
+  "bbox": [
+   80.0,
+   50.0,
+   14.4
+  ],
+  "marking": "ST7920"
+ },
+ {
+  "id": "max7219-8seg",
+  "name": "MAX7219 8-Digit 7-Segment Module",
+  "archetype": "display_7seg",
+  "bbox": [
+   80.0,
+   32.0,
+   12.4
+  ]
+ },
+ {
+  "id": "max7219-matrix-4in1",
+  "name": "MAX7219 4-in-1 LED Matrix 32x8",
+  "archetype": "matrix_panel",
+  "bbox": [
+   320.0,
+   82.1,
+   11.7
+  ],
+  "cols": 16,
+  "rows": 4,
+  "marking": "FC-16"
+ },
+ {
+  "id": "ht16k33-14seg",
+  "name": "Adafruit 14-Segment Alphanumeric (HT16K33)",
+  "archetype": "alpha_display",
+  "bbox": [
+   60.0,
+   28.0,
+   12.4
+  ],
+  "digits": 4
+ },
+ {
+  "id": "ws2812-ring-16",
+  "name": "WS2812B RGB Ring 16 LED",
+  "archetype": "led_ring",
+  "bbox": [
+   39.0,
+   39.0,
+   4.1
+  ],
+  "leds": 16
+ },
+ {
+  "id": "ws2812-matrix-8x8",
+  "name": "WS2812B RGB Matrix 8x8 Panel",
+  "archetype": "matrix_panel",
+  "bbox": [
+   64.0,
+   65.0,
+   11.5
+  ],
+  "cols": 8,
+  "rows": 8
+ },
+ {
+  "id": "led-bar-graph-10",
+  "name": "10-Segment LED Bar Graph Module",
+  "archetype": "led_bar_graph",
+  "bbox": [
+   52.0,
+   15.0,
+   12.4
+  ]
+ },
+ {
+  "id": "hub75-64x32",
+  "name": "HUB75 RGB LED Matrix Panel 64x32",
+  "archetype": "matrix_panel",
+  "bbox": [
+   200.0,
+   104.8,
+   11.6
+  ],
+  "cols": 12,
+  "rows": 6,
+  "marking": "P2.5"
+ },
+ {
+  "id": "nextion-28",
+  "name": "Nextion 2.8\" HMI Touch Display",
+  "archetype": "nextion_display",
+  "bbox": [
+   75.0,
+   55.0,
+   14.4
+  ]
+ },
+ {
+  "id": "ssd1351-15-color-oled",
+  "name": "Color OLED 1.5\" 128x128 (SSD1351)",
+  "archetype": "oled_module",
+  "bbox": [
+   40.0,
+   38.0,
+   9.4
+  ],
+  "marking": "SSD1351"
+ },
+ {
+  "id": "ws2811-strip-12v",
+  "name": "WS2811 Addressable Strip 12V (1m)",
+  "archetype": "display_tft",
+  "bbox": [
+   300.0,
+   16.0,
+   6.2
+  ]
+ },
+ {
+  "id": "hc-06-bluetooth",
+  "name": "HC-06 Bluetooth Slave Module",
+  "archetype": "comm_hc05",
+  "bbox": [
+   37.0,
+   16.0,
+   8.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "hm-10-ble",
+  "name": "HM-10 BLE 4.0 Module",
+  "archetype": "comm_hc05",
+  "bbox": [
+   37.0,
+   16.0,
+   8.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "rfm95w-lora",
+  "name": "RFM95W LoRa 868/915 MHz Module",
+  "archetype": "comm_lora",
+  "bbox": [
+   37.0,
+   26.0,
+   13.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "rfm69hcw",
+  "name": "RFM69HCW 433/915 MHz Module",
+  "archetype": "comm_lora",
+  "bbox": [
+   37.0,
+   26.0,
+   13.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "lora-e5-module",
+  "name": "Seeed LoRa-E5 (STM32WLE5JC) Module",
+  "archetype": "comm_lora",
+  "bbox": [
+   28.0,
+   24.0,
+   13.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "sim7600-4g",
+  "name": "SIM7600 4G LTE Module (H-shell)",
+  "archetype": "comm_sim800l",
+  "bbox": [
+   85.0,
+   60.0,
+   17.8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "a7670-4g",
+  "name": "A7670E 4G LTE Module",
+  "archetype": "comm_sim800l",
+  "bbox": [
+   60.0,
+   40.0,
+   17.8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "sim7080-catm1",
+  "name": "SIM7080G Cat-M / NB2 Module",
+  "archetype": "comm_sim800l",
+  "bbox": [
+   35.0,
+   35.0,
+   17.8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "w5500-ethernet",
+  "name": "W5500 Ethernet Module (HR911105A)",
+  "archetype": "ethernet_module",
+  "bbox": [
+   55.0,
+   40.0,
+   14.8
+  ],
+  "color": "#1553A0",
+  "marking": "W5500"
+ },
+ {
+  "id": "enc28j60-ethernet",
+  "name": "ENC28J60 Ethernet Module",
+  "archetype": "ethernet_module",
+  "bbox": [
+   60.0,
+   35.0,
+   14.8
+  ],
+  "color": "#1553A0",
+  "marking": "ENC28J60"
+ },
+ {
+  "id": "cc2530-zigbee",
+  "name": "CC2530 Zigbee Module with IPEX",
+  "archetype": "xbee_module",
+  "bbox": [
+   45.0,
+   30.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "marking": "CC2530"
+ },
+ {
+  "id": "xbee-s2c",
+  "name": "XBee S2C Zigbee Module",
+  "archetype": "xbee_module",
+  "bbox": [
+   33.0,
+   25.0,
+   8.4
+  ],
+  "color": "#1553A0",
+  "marking": "XBEE"
+ },
+ {
+  "id": "rf-433mhz-pair",
+  "name": "433 MHz RF Transmitter + Receiver Pair",
+  "archetype": "rf433_pair",
+  "bbox": [
+   33.5,
+   19.0,
+   13.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "max485-rs485",
+  "name": "MAX485 RS-485 Module",
+  "archetype": "usb_ttl",
+  "bbox": [
+   44.0,
+   15.0,
+   12.6
+  ],
+  "color": "#1553A0",
+  "marking": "MAX485"
+ },
+ {
+  "id": "max3232-rs232",
+  "name": "MAX3232 RS-232 Module",
+  "archetype": "usb_ttl",
+  "bbox": [
+   34.0,
+   16.0,
+   9.8
+  ],
+  "color": "#1553A0",
+  "marking": "MAX3232"
+ },
+ {
+  "id": "mcp2515-can",
+  "name": "MCP2515 CAN Bus Module (TJA1050)",
+  "archetype": "dip_module",
+  "bbox": [
+   66.0,
+   35.0,
+   13.5
+  ],
+  "color": "#1553A0",
+  "chips": 2,
+  "marking": "MCP2515"
+ },
+ {
+  "id": "neo-m8n-gps",
+  "name": "NEO-M8N GNSS Module with Antenna",
+  "archetype": "gps_module",
+  "bbox": [
+   35.0,
+   35.0,
+   15.4
+  ],
+  "color": "#1553A0",
+  "marking": "NEO-M8N"
+ },
+ {
+  "id": "atgm336h-gps",
+  "name": "ATGM336H BDS/GPS Module",
+  "archetype": "gps_module",
+  "bbox": [
+   23.2,
+   22.7,
+   9.4
+  ],
+  "color": "#1553A0",
+  "marking": "ATGM336H"
+ },
+ {
+  "id": "ir-receiver-hx1838",
+  "name": "IR Receiver Module (HX1838 + Remote)",
+  "archetype": "ir_pair",
+  "bbox": [
+   55.0,
+   22.0,
+   12.4
+  ],
+  "color": "#1553A0",
+  "variant": "receiver"
+ },
+ {
+  "id": "ir-emitter-ky005",
+  "name": "IR Emitter Module (KY-005)",
+  "archetype": "ir_pair",
+  "bbox": [
+   30.0,
+   16.0,
+   8.4
+  ],
+  "color": "#1553A0",
+  "variant": "emitter"
+ },
+ {
+  "id": "nrf24l01-pa-lna",
+  "name": "nRF24L01+ PA+LNA Module (SMA)",
+  "archetype": "comm_nrf24",
+  "bbox": [
+   42.0,
+   17.0,
+   15.4
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "esp-12f-module",
+  "name": "ESP-12F Wi-Fi Module (ESP8266EX)",
+  "archetype": "comm_esp01",
+  "bbox": [
+   26.0,
+   17.1,
+   4.5
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "stm32-blue-pill",
+  "name": "STM32 Blue Pill (STM32F103C8T6)",
+  "archetype": "board_stm32pill",
+  "bbox": [
+   56.8,
+   22.0,
+   11.6
+  ],
+  "color": "#1A56A8",
+  "marking": "STM32F103C8"
+ },
+ {
+  "id": "stm32-black-pill",
+  "name": "STM32 Black Pill (STM32F411CE)",
+  "archetype": "board_stm32pill",
+  "bbox": [
+   56.8,
+   22.0,
+   11.6
+  ],
+  "color": "#1A1A1A",
+  "marking": "STM32F411CE"
+ },
+ {
+  "id": "arduino-pro-mini",
+  "name": "Arduino Pro Mini (ATmega328P)",
+  "archetype": "board_nano",
+  "bbox": [
+   36.1,
+   18.0,
+   9.3
+  ],
+  "color": "#116b73"
+ },
+ {
+  "id": "arduino-leonardo",
+  "name": "Arduino Leonardo (ATmega32U4)",
+  "archetype": "board_uno_r4",
+  "bbox": [
+   79.7,
+   53.0,
+   15.8
+  ],
+  "color": "#116b73"
+ },
+ {
+  "id": "arduino-nano-33-iot",
+  "name": "Arduino Nano 33 IoT (SAMD21 + NINA)",
+  "archetype": "board_nano",
+  "bbox": [
+   47.4,
+   18.0,
+   10.8
+  ],
+  "color": "#116b73"
+ },
+ {
+  "id": "microbit-v2",
+  "name": "BBC micro:bit V2 (nRF52833)",
+  "archetype": "board_microbit",
+  "bbox": [
+   52.0,
+   43.0,
+   5.6
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "teensy-4-1",
+  "name": "Teensy 4.1 (600 MHz Cortex-M7)",
+  "archetype": "board_teensy",
+  "bbox": [
+   62.0,
+   21.0,
+   9.6
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "wemos-d1-mini",
+  "name": "Wemos D1 Mini (ESP8266)",
+  "archetype": "board_nodemcu",
+  "bbox": [
+   36.5,
+   26.0,
+   10.2
+  ],
+  "color": "#1A7A44"
+ },
+ {
+  "id": "esp32-c3-supermini",
+  "name": "ESP32-C3 Super Mini",
+  "archetype": "board_supermini",
+  "bbox": [
+   36.5,
+   23.2,
+   7.8
+  ],
+  "color": "#1A1A1A",
+  "marking": "ESP32-C3"
+ },
+ {
+  "id": "esp32-c6-supermini",
+  "name": "ESP32-C6 Super Mini (Wi-Fi 6)",
+  "archetype": "board_supermini",
+  "bbox": [
+   37.7,
+   23.2,
+   7.8
+  ],
+  "color": "#1A1A1A",
+  "marking": "ESP32-C6"
+ },
+ {
+  "id": "seeed-xiao-rp2040",
+  "name": "Seeed XIAO RP2040",
+  "archetype": "board_supermini",
+  "bbox": [
+   21.0,
+   18.1,
+   6.8
+  ],
+  "color": "#1553A0",
+  "marking": "XIAO RP2040"
+ },
+ {
+  "id": "raspberry-pi-pico-w",
+  "name": "Raspberry Pi Pico W",
+  "archetype": "board_pico",
+  "bbox": [
+   55.0,
+   21.0,
+   7.9
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "raspberry-pi-pico-2",
+  "name": "Raspberry Pi Pico 2 (RP2350)",
+  "archetype": "board_pico",
+  "bbox": [
+   56.0,
+   21.0,
+   7.9
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "raspberry-pi-zero-2-w",
+  "name": "Raspberry Pi Zero 2 W",
+  "archetype": "board_sbc_nano",
+  "bbox": [
+   65.9,
+   31.0,
+   5.1
+  ],
+  "color": "#1E7A3C"
+ },
+ {
+  "id": "jetson-nano-devkit",
+  "name": "NVIDIA Jetson Nano Developer Kit",
+  "archetype": "board_sbc_ai",
+  "bbox": [
+   100.0,
+   83.3,
+   27.1
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "adafruit-feather-esp32",
+  "name": "Adafruit Feather ESP32",
+  "archetype": "board_feather",
+  "bbox": [
+   51.7,
+   23.0,
+   10.4
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "m5stack-core2",
+  "name": "M5Stack Core2 ESP32 IoT Kit",
+  "archetype": "board_enclosed",
+  "bbox": [
+   58.4,
+   58.4,
+   20.9
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "digispark-attiny85",
+  "name": "Digispark ATtiny85 Board",
+  "archetype": "board_digispark",
+  "bbox": [
+   27.2,
+   19.0,
+   5.8
+  ],
+  "color": "#1A56A8"
+ },
+ {
+  "id": "stm32-nucleo-f103rb",
+  "name": "STM32 Nucleo-64 (F103RB)",
+  "archetype": "board_nucleo",
+  "bbox": [
+   70.1,
+   60.0,
+   18.8
+  ],
+  "color": "#116b73"
+ },
+ {
+  "id": "18650-cell",
+  "name": "18650 Li-ion Cell 2600mAh (unprotected)",
+  "archetype": "battery_18650",
+  "bbox": [
+   66.1,
+   17.0,
+   17.1
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "18650-holder-1s",
+  "name": "18650 Single Cell Holder",
+  "archetype": "battery_holder_18650",
+  "bbox": [
+   86.5,
+   22.4,
+   18.1
+  ],
+  "color": "#1A4B8C",
+  "cells": 1
+ },
+ {
+  "id": "18650-holder-2s",
+  "name": "18650 2-Cell Holder (2x1)",
+  "archetype": "battery_holder_18650",
+  "bbox": [
+   166.5,
+   22.4,
+   18.1
+  ],
+  "color": "#1A4B8C",
+  "cells": 2
+ },
+ {
+  "id": "cr2032-holder",
+  "name": "CR2032 Coin Cell Holder + Cell",
+  "archetype": "coin_cell_holder",
+  "bbox": [
+   24.4,
+   26.2,
+   8.7
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "ip5306-powerbank-module",
+  "name": "IP5306 Power Bank Module 2A",
+  "archetype": "powerbank_module",
+  "bbox": [
+   66.8,
+   28.0,
+   8.6
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "bms-2s-protect",
+  "name": "2S 3A Li-ion BMS Protection Board",
+  "archetype": "bms_board",
+  "bbox": [
+   52.0,
+   38.0,
+   6.2
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "bms-3s-protect",
+  "name": "3S 10A Li-ion BMS Protection Board",
+  "archetype": "bms_board",
+  "bbox": [
+   60.0,
+   50.0,
+   6.2
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "xl4015-buck",
+  "name": "XL4015 5A Buck Converter Module",
+  "archetype": "power_lm2596",
+  "bbox": [
+   55.6,
+   30.0,
+   11.1
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "mp1584-buck",
+  "name": "MP1584 Mini Buck Converter 3A",
+  "archetype": "mini_module",
+  "bbox": [
+   23.0,
+   17.0,
+   4.5
+  ],
+  "color": "#1A4B8C",
+  "marking": "MP1584"
+ },
+ {
+  "id": "xl6009-boost",
+  "name": "XL6009 Boost Converter 4A",
+  "archetype": "power_mt3608",
+  "bbox": [
+   43.0,
+   21.0,
+   5.0
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "solar-panel-6v-2w",
+  "name": "Solar Panel 6V 2W (110x80)",
+  "archetype": "solar_panel",
+  "bbox": [
+   110.0,
+   80.0,
+   4.0
+  ]
+ },
+ {
+  "id": "cn3065-solar-charger",
+  "name": "CN3065 Solar LiPo Charger Module",
+  "archetype": "mini_module",
+  "bbox": [
+   45.0,
+   26.0,
+   7.2
+  ],
+  "color": "#1A4B8C",
+  "marking": "CN3065"
+ },
+ {
+  "id": "lipo-battery-2500mah",
+  "name": "LiPo Battery 3.7V 2500mAh (flat)",
+  "archetype": "lipo",
+  "bbox": [
+   93.8,
+   56.4,
+   11.9
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "dc-adapter-12v-2a",
+  "name": "12V 2A DC Wall Adapter (5.5x2.1)",
+  "archetype": "wall_adapter",
+  "bbox": [
+   90.0,
+   70.7,
+   30.1
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "ams1117-module",
+  "name": "AMS1117 Regulator Module 3.3V/5V",
+  "archetype": "mini_module",
+  "bbox": [
+   26.0,
+   20.0,
+   8.7
+  ],
+  "color": "#1A4B8C",
+  "variant": "ldo",
+  "marking": "AMS1117"
+ },
+ {
+  "id": "dps5005-bench-module",
+  "name": "DPS5005 Programmable Buck Module",
+  "archetype": "dps_bench",
+  "bbox": [
+   59.2,
+   36.0,
+   10.6
+  ],
+  "color": "#1A4B8C"
+ },
+ {
+  "id": "resistor-100",
+  "name": "Resistor 100\u03a9 (1/4W)",
+  "archetype": "resistor",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "bands": [
+   "#8B5A2B",
+   "#1A1A1A",
+   "#8B5A2B",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-330",
+  "name": "Resistor 330\u03a9 (1/4W)",
+  "archetype": "resistor",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "bands": [
+   "#D22B2B",
+   "#D22B2B",
+   "#8B5A2B",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-470",
+  "name": "Resistor 470\u03a9 (1/4W)",
+  "archetype": "resistor",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "bands": [
+   "#D22B2B",
+   "#D22B2B",
+   "#8B4513",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-4k7",
+  "name": "Resistor 4.7k\u03a9 (1/4W)",
+  "archetype": "resistor",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "bands": [
+   "#D4A437",
+   "#8B5A2B",
+   "#D22B2B",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-15k",
+  "name": "Resistor 15k\u03a9 (1/4W)",
+  "archetype": "resistor",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "bands": [
+   "#8B5A2B",
+   "#22C55E",
+   "#22C55E",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-47k",
+  "name": "Resistor 47k\u03a9 (1/4W)",
+  "archetype": "resistor",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "bands": [
+   "#D4A437",
+   "#8B5A2B",
+   "#D4A437",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-100k",
+  "name": "Resistor 100k\u03a9 (1/4W)",
+  "archetype": "resistor",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "bands": [
+   "#8B5A2B",
+   "#1A1A1A",
+   "#D4A437",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "resistor-1m",
+  "name": "Resistor 1M\u03a9 (1/4W)",
+  "archetype": "resistor",
+  "bbox": [
+   9.6,
+   2.6,
+   2.6
+  ],
+  "bands": [
+   "#8B5A2B",
+   "#1A1A1A",
+   "#22C55E",
+   "#D4A437"
+  ]
+ },
+ {
+  "id": "capacitor-10uf",
+  "name": "Electrolytic Capacitor 10\u00b5F 25V",
+  "archetype": "electrolytic",
+  "bbox": [
+   9.3,
+   9.4,
+   10.6
+  ]
+ },
+ {
+  "id": "capacitor-47uf",
+  "name": "Electrolytic Capacitor 47\u00b5F 25V",
+  "archetype": "electrolytic",
+  "bbox": [
+   11.9,
+   12.0,
+   14.0
+  ]
+ },
+ {
+  "id": "capacitor-100uf",
+  "name": "Electrolytic Capacitor 100\u00b5F 25V",
+  "archetype": "electrolytic",
+  "bbox": [
+   14.1,
+   14.2,
+   16.6
+  ]
+ },
+ {
+  "id": "capacitor-220uf",
+  "name": "Electrolytic Capacitor 220\u00b5F 25V",
+  "archetype": "electrolytic",
+  "bbox": [
+   17.5,
+   17.6,
+   20.7
+  ]
+ },
+ {
+  "id": "capacitor-1000uf",
+  "name": "Electrolytic Capacitor 1000\u00b5F 16V",
+  "archetype": "electrolytic",
+  "bbox": [
+   29.3,
+   29.4,
+   35.3
+  ]
+ },
+ {
+  "id": "capacitor-2200uf",
+  "name": "Electrolytic Capacitor 2200\u00b5F 16V",
+  "archetype": "electrolytic",
+  "bbox": [
+   40.1,
+   40.2,
+   48.6
+  ]
+ },
+ {
+  "id": "capacitor-22pf",
+  "name": "Ceramic Capacitor 22pF (crystal load)",
+  "archetype": "ceramic_cap",
+  "bbox": [
+   3.7,
+   1.5,
+   5.4
+  ]
+ },
+ {
+  "id": "capacitor-10nf",
+  "name": "Ceramic Capacitor 10nF (104 style disc)",
+  "archetype": "ceramic_cap",
+  "bbox": [
+   3.7,
+   1.5,
+   5.4
+  ]
+ },
+ {
+  "id": "capacitor-1uf",
+  "name": "Ceramic Capacitor 1\u00b5F",
+  "archetype": "ceramic_cap",
+  "bbox": [
+   3.7,
+   1.5,
+   5.4
+  ]
+ },
+ {
+  "id": "diode-1n4148",
+  "name": "Switching Diode 1N4148",
+  "archetype": "diode",
+  "bbox": [
+   7.8,
+   2.6,
+   2.6
+  ]
+ },
+ {
+  "id": "diode-zener-5v1",
+  "name": "Zener Diode 5.1V 1W",
+  "archetype": "diode",
+  "bbox": [
+   7.8,
+   2.6,
+   2.6
+  ]
+ },
+ {
+  "id": "diode-1n5819",
+  "name": "Schottky Diode 1N5819 1A",
+  "archetype": "diode",
+  "bbox": [
+   7.8,
+   2.6,
+   2.6
+  ]
+ },
+ {
+  "id": "transistor-2n2222",
+  "name": "NPN Transistor 2N2222 (TO-92)",
+  "archetype": "transistor",
+  "bbox": [
+   3.8,
+   2.1,
+   7.7
+  ]
+ },
+ {
+  "id": "transistor-s8550",
+  "name": "PNP Transistor S8550 (TO-92)",
+  "archetype": "transistor",
+  "bbox": [
+   3.8,
+   2.1,
+   7.7
+  ]
+ },
+ {
+  "id": "transistor-tip120",
+  "name": "Darlington Transistor TIP120",
+  "archetype": "transistor",
+  "bbox": [
+   8.2,
+   4.2,
+   13.0
+  ]
+ },
+ {
+  "id": "mosfet-irlz44n",
+  "name": "Logic-Level MOSFET IRLZ44N (TO-220)",
+  "archetype": "transistor",
+  "bbox": [
+   8.2,
+   4.2,
+   13.0
+  ]
+ },
+ {
+  "id": "led-3mm-red",
+  "name": "LED 3mm (Red)",
+  "archetype": "led",
+  "bbox": [
+   3.1,
+   2.6,
+   5.2
+  ],
+  "color": "#e23b3b",
+  "marking": "Red"
+ },
+ {
+  "id": "led-3mm-green",
+  "name": "LED 3mm (Green)",
+  "archetype": "led",
+  "bbox": [
+   3.1,
+   2.6,
+   5.2
+  ],
+  "color": "#39d353",
+  "marking": "Green"
+ },
+ {
+  "id": "led-3mm-blue",
+  "name": "LED 3mm (Blue)",
+  "archetype": "led",
+  "bbox": [
+   3.1,
+   2.6,
+   5.2
+  ],
+  "color": "#4479ff",
+  "marking": "Blue"
+ },
+ {
+  "id": "led-3mm-yellow",
+  "name": "LED 3mm (Yellow)",
+  "archetype": "led",
+  "bbox": [
+   3.1,
+   2.6,
+   5.2
+  ],
+  "color": "#e6c229",
+  "marking": "Yellow"
+ },
+ {
+  "id": "led-5mm-green",
+  "name": "LED 5mm (Green)",
+  "archetype": "led",
+  "bbox": [
+   4.2,
+   4.2,
+   7.3
+  ],
+  "color": "#39d353",
+  "marking": "Green"
+ },
+ {
+  "id": "led-5mm-blue",
+  "name": "LED 5mm (Blue)",
+  "archetype": "led",
+  "bbox": [
+   4.2,
+   4.2,
+   7.3
+  ],
+  "color": "#4479ff",
+  "marking": "Blue"
+ },
+ {
+  "id": "led-5mm-yellow",
+  "name": "LED 5mm (Yellow)",
+  "archetype": "led",
+  "bbox": [
+   4.2,
+   4.2,
+   7.3
+  ],
+  "color": "#e6c229",
+  "marking": "Yellow"
+ },
+ {
+  "id": "led-5mm-white",
+  "name": "LED 5mm (White)",
+  "archetype": "led",
+  "bbox": [
+   4.2,
+   4.2,
+   7.3
+  ],
+  "color": "#f2f4f8",
+  "marking": "White"
+ },
+ {
+  "id": "led-10mm-red",
+  "name": "LED 10mm (Red)",
+  "archetype": "led",
+  "bbox": [
+   8.5,
+   8.5,
+   12.6
+  ],
+  "color": "#e23b3b",
+  "marking": "Red"
+ },
+ {
+  "id": "led-10mm-blue",
+  "name": "LED 10mm (Blue)",
+  "archetype": "led",
+  "bbox": [
+   8.5,
+   8.5,
+   12.6
+  ],
+  "color": "#4479ff",
+  "marking": "Blue"
+ },
+ {
+  "id": "regulator-lm7805",
+  "name": "LM7805 5V Regulator (TO-220)",
+  "archetype": "mini_module",
+  "bbox": [
+   9.2,
+   4.3,
+   14.0
+  ],
+  "color": "#1A1A1A",
+  "variant": "ldo",
+  "marking": "LM7805"
+ },
+ {
+  "id": "shift-register-74hc595-module",
+  "name": "74HC595 Shift Register Module",
+  "archetype": "dip_module",
+  "bbox": [
+   22.0,
+   21.0,
+   10.4
+  ],
+  "color": "#1553A0",
+  "chips": 1,
+  "marking": "74HC595"
+ },
+ {
+  "id": "pan-tilt-sg90-kit",
+  "name": "Pan-Tilt Camera Bracket Kit (2x SG90)",
+  "archetype": "pan_tilt",
+  "bbox": [
+   58.0,
+   66.0,
+   84.6
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "mecanum-wheel-60",
+  "name": "Mecanum Wheel 60mm",
+  "archetype": "mecanum_wheel",
+  "bbox": [
+   54.4,
+   54.4,
+   34.8
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "omni-wheel-48",
+  "name": "Omni Wheel 48mm (double)",
+  "archetype": "omni_wheel",
+  "bbox": [
+   41.9,
+   41.9,
+   28.4
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "limit-switch-roller",
+  "name": "Roller Lever Limit Switch",
+  "archetype": "limit_switch",
+  "bbox": [
+   35.5,
+   9.9,
+   15.6
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "drone-frame-f450",
+  "name": "F450 Quadcopter Frame",
+  "archetype": "drone_frame",
+  "bbox": [
+   282.5,
+   282.6,
+   50.4
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "propeller-1045",
+  "name": "Propeller 10x4.5 (CW/CCW pair)",
+  "archetype": "propeller_pair",
+  "bbox": [
+   265.7,
+   23.5,
+   11.2
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "bearing-608zz",
+  "name": "Bearing 608ZZ (8x22x7)",
+  "archetype": "bearing_608",
+  "bbox": [
+   21.0,
+   21.0,
+   8.7
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "gt2-pulley-20t",
+  "name": "GT2 Pulley 20 Tooth (6.3mm bore)",
+  "archetype": "gt2_pulley",
+  "bbox": [
+   16.4,
+   16.4,
+   18.0
+  ],
+  "color": "#1A1A1A"
+ },
+ {
+  "id": "dht12",
+  "name": "DHT12 Temp & Humidity Sensor (I2C)",
+  "archetype": "dht",
+  "bbox": [
+   13.0,
+   11.6,
+   4.9
+  ],
+  "marking": "DHT12"
+ },
+ {
+  "id": "shtc3",
+  "name": "SHTC3 Ultra-Low-Power Temp & Humidity Sensor",
+  "archetype": "i2c_sensor",
+  "bbox": [
+   16.0,
+   12.0,
+   8.5
+  ],
+  "marking": "SHTC3"
+ },
+ {
+  "id": "pmw3901",
+  "name": "PMW3901 Optical Flow Sensor",
+  "archetype": "bio_board",
+  "bbox": [
+   32.0,
+   28.0,
+   12.4
+  ],
+  "color": "#1A1A1A",
+  "variant": "optical"
+ },
+ {
+  "id": "as5600-encoder",
+  "name": "AS5600 Magnetic Angle Encoder Module",
+  "archetype": "as5600",
+  "bbox": [
+   19.6,
+   19.7,
+   10.6
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "level-shifter-8ch",
+  "name": "8-Channel Logic Level Shifter (TXS0108E)",
+  "archetype": "level_shifter",
+  "bbox": [
+   26.0,
+   22.0,
+   9.2
+  ]
+ },
+ {
+  "id": "optocoupler-module",
+  "name": "4-Channel Optocoupler Isolation Board (PC817)",
+  "archetype": "dip_module",
+  "bbox": [
+   55.0,
+   28.0,
+   14.4
+  ],
+  "color": "#1553A0",
+  "chips": 4,
+  "marking": "PC817"
+ },
+ {
+  "id": "usb-c-breakout",
+  "name": "USB-C Breakout Board (16-pin)",
+  "archetype": "usb_c_breakout",
+  "bbox": [
+   32.6,
+   12.0,
+   8.8
+  ],
+  "color": "#1553A0"
+ },
+ {
+  "id": "breadboard-400-points",
+  "name": "Half-Size Breadboard 400 Points",
+  "archetype": "breadboard",
+  "bbox": [
+   170.0,
+   55.0,
+   10.2
+  ]
+ },
+ {
+  "id": "tactile-switch-12mm",
+  "name": "Tactile Push Button 12mm (with cap)",
+  "archetype": "push_button",
+  "bbox": [
+   11.0,
+   10.3,
+   7.6
+  ]
+ },
+ {
+  "id": "slide-switch-spdt",
+  "name": "Slide Switch SPDT (panel mount)",
+  "archetype": "custom",
+  "bbox": [
+   18.8,
+   7.2,
+   11.7
+  ],
+  "color": "#1A1A1A",
+  "custom_hint": "Metal slide switch body with actuator nub + 3 solder legs + threaded bushing"
+ },
+ {
+  "id": "motor-mount-lbracket",
+  "name": "N20 Motor Mount L-Bracket",
+  "archetype": "l_bracket",
+  "bbox": [
+   29.2,
+   19.2,
+   17.9
+  ],
+  "color": "#1A1A1A"
+ }
+]

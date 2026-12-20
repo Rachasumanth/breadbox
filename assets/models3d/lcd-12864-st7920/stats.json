@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 609796,
+  "objects": 64,
+  "triangles": 16084,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "ANIM_Sense_Mat",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "GL_Bezel",
+    "GL_Glass",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -40.0,
+    -25.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    40.0,
+    25.0,
+    14.4
+  ],
+  "sizeMm": [
+    80.0,
+    50.0,
+    14.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "lcd-12864-st7920",
+  "expectedBboxMm": [
+    80.0,
+    50.0,
+    14.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

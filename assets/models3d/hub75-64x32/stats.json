@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 755676,
+  "objects": 168,
+  "triangles": 23088,
+  "materials": [
+    "ANIM_LED_Red",
+    "Ink_#C8C8C8",
+    "LED_Pkg",
+    "MX_HUB",
+    "MX_Hole",
+    "MX_Pin",
+    "MX_Slot",
+    "PCB_Main"
+  ],
+  "bboxMinMm": [
+    -100.0,
+    -51.15,
+    0.0
+  ],
+  "bboxMaxMm": [
+    100.0,
+    53.62,
+    11.55
+  ],
+  "sizeMm": [
+    200.0,
+    104.77,
+    11.55
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "hub75-64x32",
+  "expectedBboxMm": [
+    200.0,
+    103.5,
+    11.5
+  ],
+  "bboxDiffMm": [
+    0.0,
+    1.27,
+    0.05
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 48076,
+  "objects": 8,
+  "triangles": 1360,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "DC_Band",
+    "DC_Gear",
+    "DC_Metal",
+    "DC_Shaft",
+    "DC_Tab",
+    "Spin_Mark2"
+  ],
+  "bboxMinMm": [
+    -9.0,
+    -4.67,
+    0.0
+  ],
+  "bboxMaxMm": [
+    9.0,
+    4.67,
+    9.84
+  ],
+  "sizeMm": [
+    18.0,
+    9.34,
+    9.84
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "n20-micro-metal",
+  "expectedBboxMm": [
+    18.0,
+    9.4,
+    10.9
+  ],
+  "bboxDiffMm": [
+    0.0,
+    -0.06,
+    -1.06
+  ],
+  "bboxWithinTolerance": true
+}

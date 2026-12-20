@@ -1,0 +1,61 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 810412,
+  "objects": 114,
+  "triangles": 22864,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Blue",
+    "ANIM_LED_Red",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "FT_Ant",
+    "FT_LiPo",
+    "FT_Shield",
+    "FT_Sw",
+    "FT_USB",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -25.92,
+    -11.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    25.82,
+    11.5,
+    10.4
+  ],
+  "sizeMm": [
+    51.73,
+    23.0,
+    10.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "adafruit-feather-esp32",
+  "expectedBboxMm": [
+    51.3,
+    23.0,
+    10.2
+  ],
+  "bboxDiffMm": [
+    0.43,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

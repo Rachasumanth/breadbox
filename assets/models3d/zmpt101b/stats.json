@@ -1,0 +1,64 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 546940,
+  "objects": 69,
+  "triangles": 14774,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Amber",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#1A1A1A",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6",
+    "Trimpot_#1E5BC6",
+    "ZMPT_Bobbin",
+    "ZMPT_Copper",
+    "ZMPT_Core",
+    "ZMPT_Label",
+    "ZMPT_Turn"
+  ],
+  "bboxMinMm": [
+    -27.5,
+    -14.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.5,
+    14.0,
+    26.36
+  ],
+  "sizeMm": [
+    55.0,
+    28.0,
+    26.36
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "zmpt101b",
+  "expectedBboxMm": [
+    52.5,
+    28.0,
+    28.2
+  ],
+  "bboxDiffMm": [
+    2.5,
+    0.0,
+    -1.84
+  ],
+  "bboxWithinTolerance": true
+}

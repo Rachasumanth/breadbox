@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 101140,
+  "objects": 19,
+  "triangles": 2888,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "BLDC_Bell",
+    "BLDC_Shaft",
+    "BLDC_Stator",
+    "BLDC_Vent",
+    "Spin_Mark3",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2B",
+    "Wire_#D4A437"
+  ],
+  "bboxMinMm": [
+    -17.2,
+    -19.3,
+    0.0
+  ],
+  "bboxMaxMm": [
+    17.2,
+    19.3,
+    32.6
+  ],
+  "sizeMm": [
+    34.4,
+    38.6,
+    32.6
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "bldc-a2212",
+  "expectedBboxMm": [
+    34.4,
+    38.6,
+    32.6
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

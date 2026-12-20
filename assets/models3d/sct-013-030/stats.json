@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 167672,
+  "objects": 9,
+  "triangles": 4556,
+  "materials": [
+    "ANIM_Sense_Amber",
+    "CT_Hinge",
+    "CT_Latch",
+    "CT_LatchClip",
+    "CT_Pin",
+    "CT_Plast",
+    "CT_Rubber",
+    "Ink_#9AA0A8",
+    "Ink_#D0D0D0"
+  ],
+  "bboxMinMm": [
+    -24.35,
+    -22.82,
+    0.0
+  ],
+  "bboxMaxMm": [
+    24.35,
+    22.82,
+    10.28
+  ],
+  "sizeMm": [
+    48.7,
+    45.64,
+    10.28
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "sct-013-030",
+  "expectedBboxMm": [
+    47.0,
+    46.0,
+    11.7
+  ],
+  "bboxDiffMm": [
+    1.7,
+    -0.36,
+    -1.42
+  ],
+  "bboxWithinTolerance": true
+}

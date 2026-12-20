@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 178936,
+  "objects": 75,
+  "triangles": 3492,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Solar_Back",
+    "Solar_Busbar",
+    "Solar_Cell",
+    "Solar_Frame"
+  ],
+  "bboxMinMm": [
+    -55.0,
+    -40.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    55.0,
+    40.0,
+    4.01
+  ],
+  "sizeMm": [
+    110.0,
+    80.0,
+    4.01
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "solar-panel-6v-2w",
+  "expectedBboxMm": [
+    110.0,
+    80.0,
+    4.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.19
+  ],
+  "bboxWithinTolerance": true
+}

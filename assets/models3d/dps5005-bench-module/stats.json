@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 384016,
+  "objects": 58,
+  "triangles": 10146,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Screen_Mat",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "DPS_Enc",
+    "DPS_Frame",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -29.6,
+    -18.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    29.6,
+    18.0,
+    10.64
+  ],
+  "sizeMm": [
+    59.2,
+    36.0,
+    10.64
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "dps5005-bench-module",
+  "expectedBboxMm": [
+    59.2,
+    36.0,
+    12.1
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -1.46
+  ],
+  "bboxWithinTolerance": true
+}

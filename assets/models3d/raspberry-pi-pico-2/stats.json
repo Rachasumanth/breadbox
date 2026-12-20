@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 678708,
+  "objects": 159,
+  "triangles": 17156,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Green",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal",
+    "Flash",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "USB_Micro",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -28.07,
+    -10.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.97,
+    10.5,
+    7.9
+  ],
+  "sizeMm": [
+    56.04,
+    21.0,
+    7.9
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "raspberry-pi-pico-2",
+  "expectedBboxMm": [
+    54.4,
+    21.0,
+    7.9
+  ],
+  "bboxDiffMm": [
+    1.64,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

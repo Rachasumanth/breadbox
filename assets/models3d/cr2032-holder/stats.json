@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 154732,
+  "objects": 9,
+  "triangles": 4648,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "CR_Base",
+    "CR_Cell",
+    "CR_Clip",
+    "CR_Tab",
+    "CR_Wall",
+    "Ink_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -12.2,
+    -13.1,
+    0.0
+  ],
+  "bboxMaxMm": [
+    12.2,
+    13.1,
+    8.68
+  ],
+  "sizeMm": [
+    24.4,
+    26.2,
+    8.68
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "cr2032-holder",
+  "expectedBboxMm": [
+    25.4,
+    26.7,
+    8.4
+  ],
+  "bboxDiffMm": [
+    -1.0,
+    -0.5,
+    0.28
+  ],
+  "bboxWithinTolerance": true
+}

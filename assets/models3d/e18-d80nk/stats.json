@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 248936,
+  "objects": 29,
+  "triangles": 7692,
+  "materials": [
+    "ANIM_LED_Orange",
+    "ANIM_Sense_Mat",
+    "E18_Body",
+    "E18_Face",
+    "E18_Glass",
+    "E18_Label",
+    "E18_Nut",
+    "E18_Rear",
+    "Ink_#1A1A1A",
+    "Wire_#18181B",
+    "Wire_#1F4FA8",
+    "Wire_#7A4A2B"
+  ],
+  "bboxMinMm": [
+    -16.72,
+    -13.88,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.72,
+    13.88,
+    23.5
+  ],
+  "sizeMm": [
+    33.44,
+    27.77,
+    23.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "e18-d80nk",
+  "expectedBboxMm": [
+    32.6,
+    30.0,
+    23.5
+  ],
+  "bboxDiffMm": [
+    0.84,
+    -2.23,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

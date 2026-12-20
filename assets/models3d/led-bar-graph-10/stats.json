@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 220548,
+  "objects": 38,
+  "triangles": 5816,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "BG_Green",
+    "BG_Housing",
+    "BG_Red",
+    "BG_Yellow",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -26.0,
+    -7.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    26.0,
+    7.5,
+    12.4
+  ],
+  "sizeMm": [
+    52.0,
+    15.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "led-bar-graph-10",
+  "expectedBboxMm": [
+    52.0,
+    15.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

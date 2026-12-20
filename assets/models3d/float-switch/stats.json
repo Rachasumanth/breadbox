@@ -1,0 +1,43 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 49304,
+  "objects": 7,
+  "triangles": 1476,
+  "materials": [
+    "Float_Plast",
+    "Stem_Black",
+    "Wire_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -11.5,
+    -11.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    11.5,
+    11.5,
+    29.24
+  ],
+  "sizeMm": [
+    23.0,
+    23.0,
+    29.24
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "float-switch",
+  "expectedBboxMm": [
+    24.0,
+    24.0,
+    29.4
+  ],
+  "bboxDiffMm": [
+    -1.0,
+    -1.0,
+    -0.16
+  ],
+  "bboxWithinTolerance": true
+}

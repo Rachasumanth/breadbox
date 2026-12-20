@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 178724,
+  "objects": 23,
+  "triangles": 5488,
+  "materials": [
+    "ANIM_LED_OrangeMat",
+    "ANIM_Sense_Amber",
+    "Ink_#1F2226",
+    "LJ_Dark",
+    "LJ_FaceMat",
+    "LJ_Nut",
+    "LJ_Rubber",
+    "LJ_Steel",
+    "LJ_ThreadMat",
+    "Wire_#18181B",
+    "Wire_#1F4FA8",
+    "Wire_#7A4A2B"
+  ],
+  "bboxMinMm": [
+    -8.7,
+    -8.13,
+    0.0
+  ],
+  "bboxMaxMm": [
+    8.7,
+    8.13,
+    15.65
+  ],
+  "sizeMm": [
+    17.4,
+    16.27,
+    15.65
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "lj12a3-inductive",
+  "expectedBboxMm": [
+    18.6,
+    16.1,
+    15.8
+  ],
+  "bboxDiffMm": [
+    -1.2,
+    0.17,
+    -0.15
+  ],
+  "bboxWithinTolerance": true
+}

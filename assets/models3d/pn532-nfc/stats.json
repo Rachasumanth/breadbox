@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 765060,
+  "objects": 98,
+  "triangles": 20094,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Amber",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal_Metal",
+    "DIP_Red",
+    "DIP_Slider",
+    "DIP_Slot",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "PN532_CapMat",
+    "Plastic_Black",
+    "RFID_Antenna",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -21.5,
+    -20.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    21.5,
+    20.5,
+    12.4
+  ],
+  "sizeMm": [
+    43.0,
+    41.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pn532-nfc",
+  "expectedBboxMm": [
+    43.0,
+    41.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

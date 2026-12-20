@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 682548,
+  "objects": 121,
+  "triangles": 20612,
+  "materials": [
+    "AI_Blade",
+    "AI_Eth",
+    "AI_Fan",
+    "AI_FanHub",
+    "AI_Fin",
+    "AI_HDMI",
+    "AI_Mod",
+    "AI_USBC",
+    "AI_USBShell",
+    "ANIM_LED_Green",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -50.0,
+    -40.15,
+    0.0
+  ],
+  "bboxMaxMm": [
+    50.0,
+    43.15,
+    27.1
+  ],
+  "sizeMm": [
+    100.0,
+    83.3,
+    27.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "jetson-nano-devkit",
+  "expectedBboxMm": [
+    100.0,
+    83.0,
+    27.1
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.3,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

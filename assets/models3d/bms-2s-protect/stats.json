@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 548664,
+  "objects": 84,
+  "triangles": 14712,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "BMS_Pad",
+    "BMS_Pin",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -26.0,
+    -19.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    26.0,
+    19.0,
+    6.2
+  ],
+  "sizeMm": [
+    52.0,
+    38.0,
+    6.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "bms-2s-protect",
+  "expectedBboxMm": [
+    52.0,
+    38.0,
+    5.3
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.9
+  ],
+  "bboxWithinTolerance": true
+}

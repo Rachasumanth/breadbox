@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 657144,
+  "objects": 100,
+  "triangles": 17424,
+  "materials": [
+    "ANIM_LED_Amber",
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Eth_Contact",
+    "Eth_Shell",
+    "Eth_Slot",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -27.5,
+    -20.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.5,
+    20.0,
+    14.8
+  ],
+  "sizeMm": [
+    55.0,
+    40.0,
+    14.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "w5500-ethernet",
+  "expectedBboxMm": [
+    55.0,
+    40.0,
+    14.8
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

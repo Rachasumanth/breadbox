@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 233916,
+  "objects": 33,
+  "triangles": 6148,
+  "materials": [
+    "Dupont_#1A1B1F",
+    "Hole_Dark",
+    "Horn_Hole",
+    "Horn_Screw",
+    "Ink_#F0F0EA",
+    "Metal_Silver",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Servo_Blue",
+    "Servo_Boss",
+    "Servo_Horn",
+    "Servo_Seam",
+    "Wire_#1B1B1F",
+    "Wire_#D22B2B",
+    "Wire_#F47A20"
+  ],
+  "bboxMinMm": [
+    -19.0,
+    -15.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.0,
+    15.0,
+    34.7
+  ],
+  "sizeMm": [
+    38.0,
+    30.0,
+    34.7
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ds3218-servo",
+  "expectedBboxMm": [
+    38.0,
+    30.0,
+    34.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

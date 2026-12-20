@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 158400,
+  "objects": 21,
+  "triangles": 4556,
+  "materials": [
+    "ANIM_LED_Orange",
+    "ANIM_Sense_Mat",
+    "Flow_Bore",
+    "Flow_Brass",
+    "Flow_Plastic",
+    "Ink_#D0D0D0",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2B",
+    "Wire_#F2C230"
+  ],
+  "bboxMinMm": [
+    -32.1,
+    -16.63,
+    -0.08
+  ],
+  "bboxMaxMm": [
+    32.1,
+    16.63,
+    25.05
+  ],
+  "sizeMm": [
+    64.2,
+    33.26,
+    25.13
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "water-flow-yfs201",
+  "expectedBboxMm": [
+    64.0,
+    34.0,
+    24.6
+  ],
+  "bboxDiffMm": [
+    0.2,
+    -0.74,
+    0.53
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 296432,
+  "objects": 37,
+  "triangles": 8072,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#1A1A1A",
+    "Ink_#F5F5F0",
+    "MPX_Body",
+    "MPX_Bore",
+    "MPX_Brass",
+    "MPX_Label",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -9.9,
+    -9.1,
+    0.0
+  ],
+  "bboxMaxMm": [
+    9.9,
+    9.1,
+    22.4
+  ],
+  "sizeMm": [
+    19.8,
+    18.2,
+    22.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mpx5010",
+  "expectedBboxMm": [
+    19.8,
+    18.2,
+    22.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

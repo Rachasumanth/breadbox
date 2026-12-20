@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 123528,
+  "objects": 16,
+  "triangles": 3672,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#E8EEF8",
+    "Pump_Base",
+    "Pump_Blue",
+    "Pump_Impeller",
+    "Pump_Intake",
+    "Pump_Nozzle",
+    "Pump_Seal",
+    "Wire_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -30.76,
+    -22.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    30.76,
+    22.0,
+    44.55
+  ],
+  "sizeMm": [
+    61.51,
+    44.0,
+    44.55
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "submersible-pump-12v",
+  "expectedBboxMm": [
+    61.0,
+    44.2,
+    45.0
+  ],
+  "bboxDiffMm": [
+    0.51,
+    -0.2,
+    -0.45
+  ],
+  "bboxWithinTolerance": true
+}

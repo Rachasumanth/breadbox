@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 542812,
+  "objects": 52,
+  "triangles": 14318,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "IPEX_Dark",
+    "IPEX_Gold",
+    "Ink_#20242A",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "XB_Pad",
+    "XB_Shield"
+  ],
+  "bboxMinMm": [
+    -16.5,
+    -12.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.5,
+    12.5,
+    8.4
+  ],
+  "sizeMm": [
+    33.0,
+    25.0,
+    8.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "xbee-s2c",
+  "expectedBboxMm": [
+    33.0,
+    25.0,
+    8.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

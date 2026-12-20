@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 60168,
+  "objects": 14,
+  "triangles": 1784,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "LC_Alu",
+    "LC_Gauge",
+    "LC_Hole",
+    "Wire_#1A1A1A",
+    "Wire_#22C55E",
+    "Wire_#D22B2B",
+    "Wire_#E8E8E8"
+  ],
+  "bboxMinMm": [
+    -30.0,
+    -12.2,
+    0.0
+  ],
+  "bboxMaxMm": [
+    30.0,
+    12.2,
+    5.3
+  ],
+  "sizeMm": [
+    60.0,
+    24.4,
+    5.3
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "load-cell-5kg",
+  "expectedBboxMm": [
+    60.0,
+    24.4,
+    5.3
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 184280,
+  "objects": 23,
+  "triangles": 4944,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "ESC_Black",
+    "ESC_Shrink",
+    "Ink_#D0D0D0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "Plastic_Black",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2B",
+    "Wire_#D4A437"
+  ],
+  "bboxMinMm": [
+    -32.95,
+    -13.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    32.95,
+    13.5,
+    13.0
+  ],
+  "sizeMm": [
+    65.9,
+    27.0,
+    13.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "esc-30a",
+  "expectedBboxMm": [
+    65.9,
+    27.0,
+    13.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

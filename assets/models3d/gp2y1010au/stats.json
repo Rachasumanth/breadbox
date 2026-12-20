@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 71000,
+  "objects": 14,
+  "triangles": 1992,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Dust_Body",
+    "Dust_Glass",
+    "Grille_Dark",
+    "Ink_#D0D0D0",
+    "Inlet_Dark",
+    "Socket_Black"
+  ],
+  "bboxMinMm": [
+    -23.0,
+    -15.4,
+    0.0
+  ],
+  "bboxMaxMm": [
+    24.5,
+    15.0,
+    17.2
+  ],
+  "sizeMm": [
+    47.5,
+    30.4,
+    17.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "gp2y1010au",
+  "expectedBboxMm": [
+    46.0,
+    30.0,
+    17.6
+  ],
+  "bboxDiffMm": [
+    1.5,
+    0.4,
+    -0.4
+  ],
+  "bboxWithinTolerance": true
+}

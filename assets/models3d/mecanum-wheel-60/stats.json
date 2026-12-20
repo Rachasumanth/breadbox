@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 94064,
+  "objects": 14,
+  "triangles": 3048,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "MW_Bore",
+    "MW_Hub",
+    "MW_Plate",
+    "MW_Roller",
+    "Spin_Mark7"
+  ],
+  "bboxMinMm": [
+    -27.2,
+    -27.2,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.2,
+    27.2,
+    34.83
+  ],
+  "sizeMm": [
+    54.4,
+    54.4,
+    34.83
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mecanum-wheel-60",
+  "expectedBboxMm": [
+    54.4,
+    55.0,
+    34.5
+  ],
+  "bboxDiffMm": [
+    0.0,
+    -0.6,
+    0.33
+  ],
+  "bboxWithinTolerance": true
+}

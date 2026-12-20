@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 507252,
+  "objects": 64,
+  "triangles": 13014,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Amber",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal_Metal",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "RDM_CapMat",
+    "RFID_Antenna",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -20.0,
+    -16.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    20.0,
+    16.0,
+    8.5
+  ],
+  "sizeMm": [
+    40.0,
+    32.0,
+    8.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "rdm6300-rfid",
+  "expectedBboxMm": [
+    40.0,
+    32.0,
+    8.3
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

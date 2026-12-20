@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 58220,
+  "objects": 7,
+  "triangles": 1848,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "BR_Bore",
+    "BR_Inner",
+    "BR_Seal",
+    "BR_Steel",
+    "Spin_MarkB"
+  ],
+  "bboxMinMm": [
+    -10.5,
+    -10.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.5,
+    10.5,
+    8.73
+  ],
+  "sizeMm": [
+    21.0,
+    21.0,
+    8.73
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "bearing-608zz",
+  "expectedBboxMm": [
+    21.0,
+    21.0,
+    8.6
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.13
+  ],
+  "bboxWithinTolerance": true
+}

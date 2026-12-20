@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 103876,
+  "objects": 15,
+  "triangles": 2908,
+  "materials": [
+    "Ink_#4B5563",
+    "SS_Base",
+    "SS_Bushing",
+    "SS_Leg",
+    "SS_Nub",
+    "SS_Nut",
+    "SS_Shell",
+    "SS_Slot",
+    "SS_Thread"
+  ],
+  "bboxMinMm": [
+    -9.4,
+    -3.6,
+    0.0
+  ],
+  "bboxMaxMm": [
+    9.4,
+    3.6,
+    11.7
+  ],
+  "sizeMm": [
+    18.8,
+    7.2,
+    11.7
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "slide-switch-spdt",
+  "expectedBboxMm": [
+    18.8,
+    7.4,
+    11.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    -0.2,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

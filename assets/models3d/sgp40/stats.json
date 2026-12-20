@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 280356,
+  "objects": 29,
+  "triangles": 7294,
+  "materials": [
+    "ANIM_LED_Green",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Sensor_Lid",
+    "Silk_#F5F5F0",
+    "Vent_Dark"
+  ],
+  "bboxMinMm": [
+    -9.0,
+    -6.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    9.0,
+    6.0,
+    8.5
+  ],
+  "sizeMm": [
+    18.0,
+    12.0,
+    8.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "sgp40",
+  "expectedBboxMm": [
+    18.0,
+    12.0,
+    8.3
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

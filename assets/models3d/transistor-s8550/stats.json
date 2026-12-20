@@ -1,0 +1,43 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 113040,
+  "objects": 5,
+  "triangles": 3040,
+  "materials": [
+    "Ink_#D0D0D0",
+    "Metal_Silver",
+    "TO92_Black"
+  ],
+  "bboxMinMm": [
+    -1.92,
+    -1.07,
+    0.0
+  ],
+  "bboxMaxMm": [
+    1.92,
+    1.03,
+    7.74
+  ],
+  "sizeMm": [
+    3.84,
+    2.1,
+    7.74
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "transistor-s8550",
+  "expectedBboxMm": [
+    6.2,
+    3.2,
+    8.8
+  ],
+  "bboxDiffMm": [
+    -2.36,
+    -1.1,
+    -1.06
+  ],
+  "bboxWithinTolerance": true
+}

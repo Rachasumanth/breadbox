@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 145124,
+  "objects": 17,
+  "triangles": 3782,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Screen_Mat",
+    "Ink_#C8CCD2",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "NX_Bezel",
+    "PCB_Main",
+    "Plastic_Black"
+  ],
+  "bboxMinMm": [
+    -37.5,
+    -27.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    37.5,
+    27.5,
+    14.4
+  ],
+  "sizeMm": [
+    75.0,
+    55.0,
+    14.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "nextion-28",
+  "expectedBboxMm": [
+    75.0,
+    55.0,
+    14.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.3
+  ],
+  "bboxWithinTolerance": true
+}

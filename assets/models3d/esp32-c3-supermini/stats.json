@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 341156,
+  "objects": 58,
+  "triangles": 9644,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Blue",
+    "Button_Base",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "SM_Ant",
+    "SM_Shield",
+    "SM_USB",
+    "Silk_#F5F5F0",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -18.28,
+    -11.6,
+    0.0
+  ],
+  "bboxMaxMm": [
+    18.18,
+    11.6,
+    7.8
+  ],
+  "sizeMm": [
+    36.46,
+    23.2,
+    7.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "esp32-c3-supermini",
+  "expectedBboxMm": [
+    35.1,
+    23.1,
+    8.4
+  ],
+  "bboxDiffMm": [
+    1.36,
+    0.1,
+    -0.6
+  ],
+  "bboxWithinTolerance": true
+}

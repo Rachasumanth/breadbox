@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 70836,
+  "objects": 14,
+  "triangles": 1992,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Dust_Body",
+    "Dust_Glass",
+    "Grille_Dark",
+    "Ink_#D0D0D0",
+    "Inlet_Dark",
+    "Socket_Black"
+  ],
+  "bboxMinMm": [
+    -25.0,
+    -19.4,
+    0.0
+  ],
+  "bboxMaxMm": [
+    26.5,
+    19.0,
+    21.2
+  ],
+  "sizeMm": [
+    51.5,
+    38.4,
+    21.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pms5003",
+  "expectedBboxMm": [
+    50.0,
+    38.0,
+    21.6
+  ],
+  "bboxDiffMm": [
+    1.5,
+    0.4,
+    -0.4
+  ],
+  "bboxWithinTolerance": true
+}

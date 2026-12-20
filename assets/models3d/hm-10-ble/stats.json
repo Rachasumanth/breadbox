@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 294708,
+  "objects": 35,
+  "triangles": 7796,
+  "materials": [
+    "ANIM_LED_Blue",
+    "ANIM_LED_Red",
+    "HC05_Shield",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -18.5,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    18.5,
+    8.0,
+    8.4
+  ],
+  "sizeMm": [
+    37.0,
+    16.0,
+    8.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "hm-10-ble",
+  "expectedBboxMm": [
+    37.0,
+    16.0,
+    8.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

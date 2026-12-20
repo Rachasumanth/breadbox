@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 330780,
+  "objects": 27,
+  "triangles": 8996,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "AS_Hole",
+    "AS_HoleRing",
+    "AS_IC",
+    "AS_Magnet",
+    "AS_Mark",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silkscreen_White"
+  ],
+  "bboxMinMm": [
+    -9.8,
+    -9.85,
+    0.0
+  ],
+  "bboxMaxMm": [
+    9.8,
+    9.85,
+    10.55
+  ],
+  "sizeMm": [
+    19.6,
+    19.7,
+    10.55
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "as5600-encoder",
+  "expectedBboxMm": [
+    20.0,
+    20.9,
+    10.3
+  ],
+  "bboxDiffMm": [
+    -0.4,
+    -1.2,
+    0.25
+  ],
+  "bboxWithinTolerance": true
+}

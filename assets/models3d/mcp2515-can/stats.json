@@ -1,0 +1,59 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 659940,
+  "objects": 78,
+  "triangles": 17368,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal_Can",
+    "DIP_Leg",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Res_Tan",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -33.0,
+    -17.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    33.0,
+    17.5,
+    13.54
+  ],
+  "sizeMm": [
+    66.0,
+    35.0,
+    13.54
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mcp2515-can",
+  "expectedBboxMm": [
+    66.0,
+    35.0,
+    15.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -1.66
+  ],
+  "bboxWithinTolerance": true
+}

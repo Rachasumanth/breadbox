@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 898916,
+  "objects": 163,
+  "triangles": 26486,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Green",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "NUC_Jumper",
+    "NUC_STL",
+    "NUC_USB",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -35.1,
+    -30.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    35.0,
+    30.0,
+    18.8
+  ],
+  "sizeMm": [
+    70.1,
+    60.0,
+    18.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "stm32-nucleo-f103rb",
+  "expectedBboxMm": [
+    70.0,
+    60.0,
+    18.4
+  ],
+  "bboxDiffMm": [
+    0.1,
+    0.0,
+    0.4
+  ],
+  "bboxWithinTolerance": true
+}

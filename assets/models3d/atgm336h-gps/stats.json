@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 344816,
+  "objects": 48,
+  "triangles": 9138,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "GPS_Cell",
+    "GPS_Patch",
+    "GPS_PatchTop",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -12.05,
+    -11.63,
+    0.0
+  ],
+  "bboxMaxMm": [
+    11.15,
+    11.07,
+    9.4
+  ],
+  "sizeMm": [
+    23.2,
+    22.7,
+    9.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "atgm336h-gps",
+  "expectedBboxMm": [
+    23.2,
+    22.7,
+    9.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

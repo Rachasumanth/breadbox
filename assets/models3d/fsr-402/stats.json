@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 150100,
+  "objects": 14,
+  "triangles": 4338,
+  "materials": [
+    "ANIM_Sense_Red",
+    "FSR_Base",
+    "FSR_ConnMat",
+    "FSR_Film",
+    "FSR_Silver",
+    "FSR_Trace",
+    "FS_Tail",
+    "Ink_#C9CCD0"
+  ],
+  "bboxMinMm": [
+    -18.9,
+    -5.05,
+    0.0
+  ],
+  "bboxMaxMm": [
+    18.9,
+    5.05,
+    3.2
+  ],
+  "sizeMm": [
+    37.8,
+    10.1,
+    3.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "fsr-402",
+  "expectedBboxMm": [
+    37.8,
+    10.1,
+    3.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,44 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 43220,
+  "objects": 9,
+  "triangles": 960,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "LB_Alu",
+    "LB_Hole",
+    "LB_Ring"
+  ],
+  "bboxMinMm": [
+    -14.6,
+    -9.61,
+    0.0
+  ],
+  "bboxMaxMm": [
+    14.6,
+    9.61,
+    17.9
+  ],
+  "sizeMm": [
+    29.2,
+    19.22,
+    17.9
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "motor-mount-lbracket",
+  "expectedBboxMm": [
+    29.2,
+    19.2,
+    17.9
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.02,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

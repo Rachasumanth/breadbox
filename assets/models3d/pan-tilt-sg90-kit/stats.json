@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 80832,
+  "objects": 17,
+  "triangles": 2404,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "PT_Acrylic",
+    "PT_Bolt",
+    "PT_Horn",
+    "PT_Servo"
+  ],
+  "bboxMinMm": [
+    -29.0,
+    -33.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    29.0,
+    33.0,
+    84.6
+  ],
+  "sizeMm": [
+    58.0,
+    66.0,
+    84.6
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pan-tilt-sg90-kit",
+  "expectedBboxMm": [
+    58.9,
+    67.8,
+    86.2
+  ],
+  "bboxDiffMm": [
+    -0.9,
+    -1.8,
+    -1.6
+  ],
+  "bboxWithinTolerance": true
+}

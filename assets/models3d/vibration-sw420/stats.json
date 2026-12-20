@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 324264,
+  "objects": 43,
+  "triangles": 8674,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6",
+    "Vib_Body",
+    "Vib_Cap"
+  ],
+  "bboxMinMm": [
+    -16.0,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.0,
+    8.0,
+    10.4
+  ],
+  "sizeMm": [
+    32.0,
+    16.0,
+    10.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "vibration-sw420",
+  "expectedBboxMm": [
+    32.0,
+    16.0,
+    10.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

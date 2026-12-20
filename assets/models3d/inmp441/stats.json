@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 294644,
+  "objects": 36,
+  "triangles": 7812,
+  "materials": [
+    "ANIM_Sense_Cyan",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "MEMS_CapMat",
+    "MEMS_Lid",
+    "MEMS_PortDark",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -11.0,
+    -9.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    11.0,
+    9.0,
+    8.4
+  ],
+  "sizeMm": [
+    22.0,
+    18.0,
+    8.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "inmp441",
+  "expectedBboxMm": [
+    22.0,
+    18.0,
+    8.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

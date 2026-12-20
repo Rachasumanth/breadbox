@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 101568,
+  "objects": 23,
+  "triangles": 3092,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "F450_Arm",
+    "F450_Hole",
+    "F450_Leg",
+    "F450_Plate"
+  ],
+  "bboxMinMm": [
+    -141.23,
+    -141.29,
+    0.0
+  ],
+  "bboxMaxMm": [
+    141.23,
+    141.29,
+    50.35
+  ],
+  "sizeMm": [
+    282.46,
+    282.57,
+    50.35
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "drone-frame-f450",
+  "expectedBboxMm": [
+    282.2,
+    282.2,
+    50.4
+  ],
+  "bboxDiffMm": [
+    0.26,
+    0.37,
+    -0.05
+  ],
+  "bboxWithinTolerance": true
+}

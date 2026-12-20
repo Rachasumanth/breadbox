@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 172072,
+  "objects": 15,
+  "triangles": 4964,
+  "materials": [
+    "ANIM_LED_Orange",
+    "ANIM_Sense_Mat",
+    "Cap_Black",
+    "Face_Dark",
+    "Hex_Steel",
+    "Ink_#D0D0D0",
+    "Sensor_Steel",
+    "Wire_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -14.58,
+    -14.58,
+    0.0
+  ],
+  "bboxMaxMm": [
+    14.58,
+    14.58,
+    23.25
+  ],
+  "sizeMm": [
+    29.16,
+    29.16,
+    23.25
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "water-pressure-0-5mpa",
+  "expectedBboxMm": [
+    30.6,
+    28.0,
+    22.4
+  ],
+  "bboxDiffMm": [
+    -1.44,
+    1.16,
+    0.85
+  ],
+  "bboxWithinTolerance": true
+}

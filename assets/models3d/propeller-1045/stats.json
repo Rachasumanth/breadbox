@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 132096,
+  "objects": 19,
+  "triangles": 3680,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#C8C8C8",
+    "PROP_Blade",
+    "PROP_Hub",
+    "Spin_MarkP"
+  ],
+  "bboxMinMm": [
+    -132.85,
+    -11.76,
+    0.0
+  ],
+  "bboxMaxMm": [
+    132.85,
+    11.76,
+    11.23
+  ],
+  "sizeMm": [
+    265.7,
+    23.51,
+    11.23
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "propeller-1045",
+  "expectedBboxMm": [
+    266.0,
+    23.8,
+    12.3
+  ],
+  "bboxDiffMm": [
+    -0.3,
+    -0.29,
+    -1.07
+  ],
+  "bboxWithinTolerance": true
+}

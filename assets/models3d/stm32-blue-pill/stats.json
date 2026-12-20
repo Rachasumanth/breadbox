@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 767720,
+  "objects": 143,
+  "triangles": 22872,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Green",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Pill_Jmp",
+    "Pill_USB",
+    "Pill_Xtal",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -28.49,
+    -11.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    28.35,
+    11.0,
+    11.6
+  ],
+  "sizeMm": [
+    56.83,
+    22.0,
+    11.6
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "stm32-blue-pill",
+  "expectedBboxMm": [
+    55.3,
+    22.0,
+    11.8
+  ],
+  "bboxDiffMm": [
+    1.53,
+    0.0,
+    -0.2
+  ],
+  "bboxWithinTolerance": true
+}

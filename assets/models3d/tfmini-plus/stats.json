@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 181468,
+  "objects": 21,
+  "triangles": 5090,
+  "materials": [
+    "ANIM_Sense_Cyan",
+    "Cable_Black",
+    "Ink_#1A1A1A",
+    "Lidar_Bezel",
+    "Lidar_Bezel2",
+    "Lidar_Black",
+    "Lidar_Glass",
+    "Lidar_Glass2",
+    "Lidar_Label",
+    "Wire_#1A1A1A",
+    "Wire_#22C55E",
+    "Wire_#D22B2B",
+    "Wire_#E5E7EB"
+  ],
+  "bboxMinMm": [
+    -21.2,
+    -10.75,
+    0.0
+  ],
+  "bboxMaxMm": [
+    21.2,
+    10.75,
+    12.58
+  ],
+  "sizeMm": [
+    42.4,
+    21.5,
+    12.58
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tfmini-plus",
+  "expectedBboxMm": [
+    43.0,
+    19.0,
+    13.7
+  ],
+  "bboxDiffMm": [
+    -0.6,
+    2.5,
+    -1.12
+  ],
+  "bboxWithinTolerance": true
+}

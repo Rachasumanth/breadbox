@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 437632,
+  "objects": 80,
+  "triangles": 11536,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "TP_Inner",
+    "TP_Pad"
+  ],
+  "bboxMinMm": [
+    -35.0,
+    -15.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    35.0,
+    15.0,
+    10.4
+  ],
+  "sizeMm": [
+    70.0,
+    30.0,
+    10.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ttp229-16ch-touch",
+  "expectedBboxMm": [
+    70.0,
+    30.0,
+    10.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 521088,
+  "objects": 40,
+  "triangles": 13716,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "TFT_Dark"
+  ],
+  "bboxMinMm": [
+    -31.0,
+    -21.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    31.0,
+    21.0,
+    10.4
+  ],
+  "sizeMm": [
+    62.0,
+    42.0,
+    10.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tft-20-st7789",
+  "expectedBboxMm": [
+    62.0,
+    42.0,
+    10.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

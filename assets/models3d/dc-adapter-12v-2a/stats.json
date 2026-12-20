@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 148956,
+  "objects": 10,
+  "triangles": 3848,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#6B7280",
+    "WA_Barrel",
+    "WA_Pin",
+    "WA_Tip",
+    "WA_White",
+    "Wire_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -45.0,
+    -35.35,
+    0.0
+  ],
+  "bboxMaxMm": [
+    45.0,
+    35.35,
+    30.15
+  ],
+  "sizeMm": [
+    90.0,
+    70.7,
+    30.15
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "dc-adapter-12v-2a",
+  "expectedBboxMm": [
+    90.0,
+    70.6,
+    30.0
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.1,
+    0.15
+  ],
+  "bboxWithinTolerance": true
+}

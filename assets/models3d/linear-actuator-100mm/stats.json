@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 53324,
+  "objects": 9,
+  "triangles": 1592,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "LA_Black",
+    "LA_Clevis",
+    "LA_Clevis2",
+    "LA_Rod",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -129.45,
+    -23.8,
+    0.0
+  ],
+  "bboxMaxMm": [
+    129.45,
+    23.8,
+    36.1
+  ],
+  "sizeMm": [
+    258.9,
+    47.6,
+    36.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "linear-actuator-100mm",
+  "expectedBboxMm": [
+    258.9,
+    47.6,
+    36.1
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

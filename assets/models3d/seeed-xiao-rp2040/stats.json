@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 453448,
+  "objects": 85,
+  "triangles": 11708,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Blue",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "SM_USB",
+    "Silk_#F5F5F0",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -10.5,
+    -9.05,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.5,
+    9.05,
+    6.8
+  ],
+  "sizeMm": [
+    21.0,
+    18.1,
+    6.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "seeed-xiao-rp2040",
+  "expectedBboxMm": [
+    21.0,
+    18.1,
+    6.6
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

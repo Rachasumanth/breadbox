@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 337088,
+  "objects": 42,
+  "triangles": 9016,
+  "materials": [
+    "ANIM_LED_Green",
+    "Brass_Screw",
+    "Cell_Gold",
+    "Cell_Hole",
+    "Cell_Rim",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -25.5,
+    -13.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    25.5,
+    13.0,
+    16.4
+  ],
+  "sizeMm": [
+    51.0,
+    26.0,
+    16.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mics-6814",
+  "expectedBboxMm": [
+    51.0,
+    26.0,
+    16.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

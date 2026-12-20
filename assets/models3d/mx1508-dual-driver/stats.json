@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 318288,
+  "objects": 49,
+  "triangles": 8800,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -12.0,
+    -10.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    12.0,
+    10.5,
+    12.4
+  ],
+  "sizeMm": [
+    24.0,
+    21.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mx1508-dual-driver",
+  "expectedBboxMm": [
+    24.0,
+    21.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

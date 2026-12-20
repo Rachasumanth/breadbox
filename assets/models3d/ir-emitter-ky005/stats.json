@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 282032,
+  "objects": 33,
+  "triangles": 7532,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "IR_Emit_Dark",
+    "Ink_#F5F5F0",
+    "LED_Leg",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Res_Tan",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -15.0,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    15.0,
+    8.0,
+    8.4
+  ],
+  "sizeMm": [
+    30.0,
+    16.0,
+    8.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ir-emitter-ky005",
+  "expectedBboxMm": [
+    30.0,
+    16.0,
+    8.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

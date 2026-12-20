@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 146208,
+  "objects": 25,
+  "triangles": 4464,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#30343A",
+    "Per_Cap",
+    "Per_Head",
+    "Per_Hub",
+    "Per_Metal",
+    "Spin_Mark4",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2B",
+    "Wire_#E8E6E0"
+  ],
+  "bboxMinMm": [
+    -30.23,
+    -14.43,
+    0.0
+  ],
+  "bboxMaxMm": [
+    30.23,
+    14.43,
+    27.8
+  ],
+  "sizeMm": [
+    60.45,
+    28.85,
+    27.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "peristaltic-pump-12v",
+  "expectedBboxMm": [
+    62.0,
+    28.0,
+    27.4
+  ],
+  "bboxDiffMm": [
+    -1.55,
+    0.85,
+    0.4
+  ],
+  "bboxWithinTolerance": true
+}

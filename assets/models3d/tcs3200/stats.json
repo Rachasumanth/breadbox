@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 397152,
+  "objects": 63,
+  "triangles": 10896,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#6B7280",
+    "Ink_#C9CCD0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#9AA0A6",
+    "TCS_Grid",
+    "TCS_LED",
+    "TCS_PD"
+  ],
+  "bboxMinMm": [
+    -18.0,
+    -16.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    18.0,
+    16.0,
+    12.4
+  ],
+  "sizeMm": [
+    36.0,
+    32.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tcs3200",
+  "expectedBboxMm": [
+    36.0,
+    32.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

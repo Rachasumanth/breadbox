@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 458656,
+  "objects": 45,
+  "triangles": 12174,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "CoinCell",
+    "Holder_Metal",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "TCXO_Can"
+  ],
+  "bboxMinMm": [
+    -19.0,
+    -12.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.0,
+    12.0,
+    12.4
+  ],
+  "sizeMm": [
+    38.0,
+    24.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ds3231",
+  "expectedBboxMm": [
+    38.0,
+    24.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,44 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 65200,
+  "objects": 7,
+  "triangles": 1628,
+  "materials": [
+    "Ink_#D0D0D0",
+    "TO220_Black",
+    "TO220_Hole",
+    "TO220_Tab"
+  ],
+  "bboxMinMm": [
+    -4.1,
+    -2.09,
+    0.0
+  ],
+  "bboxMaxMm": [
+    4.1,
+    2.08,
+    13.0
+  ],
+  "sizeMm": [
+    8.2,
+    4.17,
+    13.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "transistor-tip120",
+  "expectedBboxMm": [
+    6.2,
+    5.7,
+    13.2
+  ],
+  "bboxDiffMm": [
+    2.0,
+    -1.53,
+    -0.2
+  ],
+  "bboxWithinTolerance": true
+}

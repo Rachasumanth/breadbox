@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 339720,
+  "objects": 39,
+  "triangles": 8854,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Screen_Mat",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "OLED_Glass",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -20.0,
+    -19.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    20.0,
+    19.0,
+    9.4
+  ],
+  "sizeMm": [
+    40.0,
+    38.0,
+    9.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ssd1351-15-color-oled",
+  "expectedBboxMm": [
+    40.0,
+    38.0,
+    9.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

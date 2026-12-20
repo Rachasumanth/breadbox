@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 200972,
+  "objects": 22,
+  "triangles": 6344,
+  "materials": [
+    "ANIM_LED_White",
+    "Ink_#C8C8C8",
+    "LR_Hole",
+    "LR_Mount",
+    "PCB_Main"
+  ],
+  "bboxMinMm": [
+    -19.5,
+    -19.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.5,
+    19.5,
+    4.1
+  ],
+  "sizeMm": [
+    39.0,
+    39.0,
+    4.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ws2812-ring-16",
+  "expectedBboxMm": [
+    39.0,
+    39.0,
+    4.1
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

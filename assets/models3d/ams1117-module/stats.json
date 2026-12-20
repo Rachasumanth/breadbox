@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 294544,
+  "objects": 46,
+  "triangles": 8032,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "LDO_Black",
+    "LDO_Tab",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -13.0,
+    -10.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    13.0,
+    10.0,
+    8.7
+  ],
+  "sizeMm": [
+    26.0,
+    20.0,
+    8.7
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ams1117-module",
+  "expectedBboxMm": [
+    26.0,
+    20.0,
+    10.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -1.5
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 581872,
+  "objects": 44,
+  "triangles": 15300,
+  "materials": [
+    "ANIM_LED_Green",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#F5F5F0",
+    "LoRa_Shield",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "UFL",
+    "Wire_#1B1B1F"
+  ],
+  "bboxMinMm": [
+    -18.5,
+    -13.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    18.5,
+    13.0,
+    13.1
+  ],
+  "sizeMm": [
+    37.0,
+    26.0,
+    13.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "rfm69hcw",
+  "expectedBboxMm": [
+    37.0,
+    26.0,
+    12.9
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

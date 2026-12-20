@@ -1,0 +1,59 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 525668,
+  "objects": 71,
+  "triangles": 14116,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "BTS_CapSleeve",
+    "BTS_CapTop",
+    "BTS_Heatsink",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -46.25,
+    -27.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    46.25,
+    27.5,
+    25.4
+  ],
+  "sizeMm": [
+    92.5,
+    55.0,
+    25.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "bts7960-driver",
+  "expectedBboxMm": [
+    90.0,
+    55.0,
+    25.2
+  ],
+  "bboxDiffMm": [
+    2.5,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

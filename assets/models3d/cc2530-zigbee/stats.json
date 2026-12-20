@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 514652,
+  "objects": 52,
+  "triangles": 13540,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "IPEX_Dark",
+    "IPEX_Gold",
+    "Ink_#20242A",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "XB_Pad",
+    "XB_Shield"
+  ],
+  "bboxMinMm": [
+    -22.5,
+    -15.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    22.5,
+    15.0,
+    12.4
+  ],
+  "sizeMm": [
+    45.0,
+    30.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "cc2530-zigbee",
+  "expectedBboxMm": [
+    45.0,
+    30.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

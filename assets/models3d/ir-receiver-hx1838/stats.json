@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 424116,
+  "objects": 57,
+  "triangles": 12048,
+  "materials": [
+    "ANIM_Button_Mat",
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Button_Base",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "IR_Dome",
+    "IR_Led_Dark",
+    "IR_Lens_Core",
+    "IR_Lens_Dark",
+    "IR_Remote",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -27.5,
+    -11.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.5,
+    11.0,
+    12.4
+  ],
+  "sizeMm": [
+    55.0,
+    22.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ir-receiver-hx1838",
+  "expectedBboxMm": [
+    55.0,
+    22.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

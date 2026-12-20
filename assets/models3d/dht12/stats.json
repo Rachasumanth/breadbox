@@ -1,0 +1,45 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 127388,
+  "objects": 27,
+  "triangles": 3492,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "DHT_Pin",
+    "DHT_Plastic",
+    "DHT_Vent",
+    "Ink_#233040"
+  ],
+  "bboxMinMm": [
+    -6.5,
+    -5.79,
+    0.0
+  ],
+  "bboxMaxMm": [
+    6.5,
+    5.79,
+    4.9
+  ],
+  "sizeMm": [
+    13.0,
+    11.57,
+    4.9
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "dht12",
+  "expectedBboxMm": [
+    14.0,
+    11.8,
+    5.9
+  ],
+  "bboxDiffMm": [
+    -1.0,
+    -0.23,
+    -1.0
+  ],
+  "bboxWithinTolerance": true
+}

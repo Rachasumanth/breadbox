@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 470388,
+  "objects": 52,
+  "triangles": 12274,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "EP_Frame",
+    "EP_Ink",
+    "EP_Paper",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -45.0,
+    -25.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    45.0,
+    25.0,
+    10.4
+  ],
+  "sizeMm": [
+    90.0,
+    50.0,
+    10.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "epaper-29",
+  "expectedBboxMm": [
+    90.0,
+    50.0,
+    10.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

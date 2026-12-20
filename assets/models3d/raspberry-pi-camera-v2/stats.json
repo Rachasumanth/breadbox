@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 89996,
+  "objects": 22,
+  "triangles": 2452,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "CAM_Glass",
+    "CAM_Hole",
+    "CAM_Lens",
+    "CAM_Ribbon",
+    "CAM_Sensor",
+    "Hole_Dark",
+    "Hole_Gold",
+    "PCB_Main",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -12.5,
+    -12.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    12.5,
+    12.0,
+    7.1
+  ],
+  "sizeMm": [
+    25.0,
+    24.0,
+    7.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "raspberry-pi-camera-v2",
+  "expectedBboxMm": [
+    25.0,
+    24.0,
+    8.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -1.6
+  ],
+  "bboxWithinTolerance": true
+}

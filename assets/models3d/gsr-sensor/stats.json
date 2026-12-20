@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 386944,
+  "objects": 55,
+  "triangles": 10260,
+  "materials": [
+    "ANIM_Sense_Red",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "ECG_-1",
+    "ECG_1",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -14.0,
+    -10.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    14.0,
+    10.0,
+    12.4
+  ],
+  "sizeMm": [
+    28.0,
+    20.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "gsr-sensor",
+  "expectedBboxMm": [
+    28.0,
+    20.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

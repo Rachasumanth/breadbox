@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 301764,
+  "objects": 44,
+  "triangles": 8102,
+  "materials": [
+    "ANIM_LED_Green",
+    "BNC_Dark",
+    "BNC_Metal",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -27.21,
+    -14.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.99,
+    14.0,
+    14.4
+  ],
+  "sizeMm": [
+    47.2,
+    28.0,
+    14.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ec-conductivity-probe",
+  "expectedBboxMm": [
+    47.2,
+    28.0,
+    14.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 115028,
+  "objects": 12,
+  "triangles": 2966,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#8A8A85",
+    "Pelt_Ceramic",
+    "Pelt_Ceramic2",
+    "Pelt_Seal",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2D"
+  ],
+  "bboxMinMm": [
+    -27.3,
+    -27.4,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.3,
+    27.4,
+    4.9
+  ],
+  "sizeMm": [
+    54.6,
+    54.8,
+    4.9
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "peltier-tec1-12706",
+  "expectedBboxMm": [
+    54.6,
+    54.8,
+    4.9
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

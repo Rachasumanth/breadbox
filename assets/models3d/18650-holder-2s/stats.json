@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 286956,
+  "objects": 21,
+  "triangles": 8176,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "BH_Black",
+    "BH_Spring",
+    "BH_Tab",
+    "Cell_Wrap",
+    "Ink_#F0F0EA",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -85.46,
+    -11.2,
+    0.0
+  ],
+  "bboxMaxMm": [
+    81.0,
+    11.2,
+    18.11
+  ],
+  "sizeMm": [
+    166.46,
+    22.4,
+    18.11
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "18650-holder-2s",
+  "expectedBboxMm": [
+    166.2,
+    23.4,
+    18.1
+  ],
+  "bboxDiffMm": [
+    0.26,
+    -1.0,
+    0.01
+  ],
+  "bboxWithinTolerance": true
+}

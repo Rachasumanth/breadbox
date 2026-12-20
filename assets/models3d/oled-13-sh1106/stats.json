@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 371132,
+  "objects": 40,
+  "triangles": 9630,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Screen_Mat",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "OLED_Glass",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -18.5,
+    -16.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    18.5,
+    16.5,
+    8.4
+  ],
+  "sizeMm": [
+    37.0,
+    33.0,
+    8.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "oled-13-sh1106",
+  "expectedBboxMm": [
+    37.0,
+    33.0,
+    8.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

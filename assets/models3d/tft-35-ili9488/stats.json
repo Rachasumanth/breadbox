@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 550312,
+  "objects": 40,
+  "triangles": 14498,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "TFT_Dark"
+  ],
+  "bboxMinMm": [
+    -46.0,
+    -28.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    46.0,
+    28.0,
+    12.4
+  ],
+  "sizeMm": [
+    92.0,
+    56.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tft-35-ili9488",
+  "expectedBboxMm": [
+    92.0,
+    56.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,44 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 64848,
+  "objects": 15,
+  "triangles": 1876,
+  "materials": [
+    "ANIM_Button_Mat",
+    "Tact_Base",
+    "Tact_Leg",
+    "Tact_Top"
+  ],
+  "bboxMinMm": [
+    -5.49,
+    -5.17,
+    0.0
+  ],
+  "bboxMaxMm": [
+    5.49,
+    5.17,
+    7.6
+  ],
+  "sizeMm": [
+    10.97,
+    10.35,
+    7.6
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tactile-switch-12mm",
+  "expectedBboxMm": [
+    11.0,
+    11.0,
+    7.6
+  ],
+  "bboxDiffMm": [
+    -0.03,
+    -0.65,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

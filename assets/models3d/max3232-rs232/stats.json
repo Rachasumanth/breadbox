@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 544604,
+  "objects": 58,
+  "triangles": 14324,
+  "materials": [
+    "ANIM_LED_Red",
+    "Cap_Pad",
+    "Cap_Tan",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -17.0,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    17.0,
+    8.0,
+    9.8
+  ],
+  "sizeMm": [
+    34.0,
+    16.0,
+    9.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "max3232-rs232",
+  "expectedBboxMm": [
+    34.0,
+    16.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -2.4
+  ],
+  "bboxWithinTolerance": true
+}

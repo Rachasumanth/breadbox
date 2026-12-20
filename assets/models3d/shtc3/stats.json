@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 283492,
+  "objects": 30,
+  "triangles": 7376,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Sensor_Lid",
+    "Silk_#F5F5F0",
+    "Vent_Dark"
+  ],
+  "bboxMinMm": [
+    -8.0,
+    -6.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    8.0,
+    6.0,
+    8.5
+  ],
+  "sizeMm": [
+    16.0,
+    12.0,
+    8.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "shtc3",
+  "expectedBboxMm": [
+    16.0,
+    12.0,
+    8.3
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

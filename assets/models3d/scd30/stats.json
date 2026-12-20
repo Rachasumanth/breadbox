@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 310828,
+  "objects": 43,
+  "triangles": 8328,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "NDIR_Chamber",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "Slot_Dark",
+    "Vent_Dark"
+  ],
+  "bboxMinMm": [
+    -23.0,
+    -13.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    23.0,
+    13.0,
+    15.1
+  ],
+  "sizeMm": [
+    46.0,
+    26.0,
+    15.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "scd30",
+  "expectedBboxMm": [
+    46.0,
+    26.0,
+    14.9
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

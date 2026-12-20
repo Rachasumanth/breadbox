@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 129976,
+  "objects": 22,
+  "triangles": 4144,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "OW_Bore",
+    "OW_Hub",
+    "OW_Plate",
+    "OW_Roller",
+    "Spin_Mark8"
+  ],
+  "bboxMinMm": [
+    -20.94,
+    -20.94,
+    0.0
+  ],
+  "bboxMaxMm": [
+    20.94,
+    20.94,
+    28.42
+  ],
+  "sizeMm": [
+    41.89,
+    41.89,
+    28.42
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "omni-wheel-48",
+  "expectedBboxMm": [
+    43.2,
+    41.4,
+    28.2
+  ],
+  "bboxDiffMm": [
+    -1.31,
+    0.49,
+    0.22
+  ],
+  "bboxWithinTolerance": true
+}

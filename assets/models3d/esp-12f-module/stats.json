@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 186008,
+  "objects": 34,
+  "triangles": 4676,
+  "materials": [
+    "ANIM_LED_Blue",
+    "Antenna",
+    "ESP_Pad",
+    "ESP_Shield",
+    "Ink_#20242A",
+    "PCB_Main"
+  ],
+  "bboxMinMm": [
+    -13.0,
+    -8.55,
+    0.0
+  ],
+  "bboxMaxMm": [
+    13.0,
+    8.55,
+    4.48
+  ],
+  "sizeMm": [
+    26.0,
+    17.1,
+    4.48
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "esp-12f-module",
+  "expectedBboxMm": [
+    26.0,
+    17.1,
+    4.5
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.02
+  ],
+  "bboxWithinTolerance": true
+}

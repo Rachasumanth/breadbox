@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 264192,
+  "objects": 39,
+  "triangles": 7668,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_RX_Mat",
+    "PCB_TX_Mat",
+    "Plastic_Black",
+    "RX_AntPad",
+    "RX_Can",
+    "RX_Coil",
+    "RX_Trim",
+    "RX_Trim_Screw",
+    "TX_Ant",
+    "TX_SAW"
+  ],
+  "bboxMinMm": [
+    -16.75,
+    -9.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.8,
+    9.5,
+    13.4
+  ],
+  "sizeMm": [
+    33.55,
+    19.0,
+    13.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "rf-433mhz-pair",
+  "expectedBboxMm": [
+    34.6,
+    21.2,
+    13.6
+  ],
+  "bboxDiffMm": [
+    -1.05,
+    -2.2,
+    -0.2
+  ],
+  "bboxWithinTolerance": true
+}

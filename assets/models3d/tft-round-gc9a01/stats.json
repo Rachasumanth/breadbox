@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 372572,
+  "objects": 26,
+  "triangles": 10392,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "RT_Bezel"
+  ],
+  "bboxMinMm": [
+    -18.5,
+    -19.25,
+    0.0
+  ],
+  "bboxMaxMm": [
+    18.5,
+    19.25,
+    12.4
+  ],
+  "sizeMm": [
+    37.0,
+    38.5,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tft-round-gc9a01",
+  "expectedBboxMm": [
+    38.0,
+    38.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    -1.0,
+    0.5,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

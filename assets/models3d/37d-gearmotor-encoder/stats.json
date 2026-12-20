@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 123028,
+  "objects": 16,
+  "triangles": 3528,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "DC_Band",
+    "DC_Enc",
+    "DC_Gear",
+    "DC_Metal",
+    "DC_Shaft",
+    "Enc_Mark",
+    "Enc_Plug",
+    "Enc_Slot",
+    "Ink_#D0D0D0",
+    "PCB_Main"
+  ],
+  "bboxMinMm": [
+    -29.9,
+    -16.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    29.9,
+    16.5,
+    35.26
+  ],
+  "sizeMm": [
+    59.8,
+    33.0,
+    35.26
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "37d-gearmotor-encoder",
+  "expectedBboxMm": [
+    59.7,
+    34.1,
+    35.9
+  ],
+  "bboxDiffMm": [
+    0.1,
+    -1.1,
+    -0.64
+  ],
+  "bboxWithinTolerance": true
+}

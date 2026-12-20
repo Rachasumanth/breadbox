@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 124832,
+  "objects": 22,
+  "triangles": 3332,
+  "materials": [
+    "ANIM_Sense_Red",
+    "FS_ConnMat",
+    "FS_InkDark",
+    "FS_InkPlate",
+    "FS_Silver",
+    "FS_Strip",
+    "Ink_#C9CCD0"
+  ],
+  "bboxMinMm": [
+    -25.8,
+    -1.6,
+    0.0
+  ],
+  "bboxMaxMm": [
+    25.8,
+    1.6,
+    3.2
+  ],
+  "sizeMm": [
+    51.6,
+    3.2,
+    3.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "flex-sensor-22",
+  "expectedBboxMm": [
+    51.6,
+    3.2,
+    3.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

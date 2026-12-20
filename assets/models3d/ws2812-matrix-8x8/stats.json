@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 685752,
+  "objects": 138,
+  "triangles": 20940,
+  "materials": [
+    "ANIM_LED_Red",
+    "Ink_#C8C8C8",
+    "LED_Pkg",
+    "MX_HUB",
+    "MX_Hole",
+    "MX_Jack",
+    "PCB_Main"
+  ],
+  "bboxMinMm": [
+    -32.0,
+    -31.97,
+    0.0
+  ],
+  "bboxMaxMm": [
+    32.0,
+    33.03,
+    11.5
+  ],
+  "sizeMm": [
+    64.0,
+    65.0,
+    11.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ws2812-matrix-8x8",
+  "expectedBboxMm": [
+    64.0,
+    65.0,
+    11.5
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

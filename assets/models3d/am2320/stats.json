@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 289128,
+  "objects": 29,
+  "triangles": 7524,
+  "materials": [
+    "ANIM_LED_Green",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Sensor_Lid",
+    "Silk_#F5F5F0",
+    "Vent_Dark"
+  ],
+  "bboxMinMm": [
+    -10.0,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    10.0,
+    8.0,
+    8.5
+  ],
+  "sizeMm": [
+    20.0,
+    16.0,
+    8.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "am2320",
+  "expectedBboxMm": [
+    20.0,
+    16.0,
+    8.3
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

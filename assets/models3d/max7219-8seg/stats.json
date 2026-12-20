@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 508392,
+  "objects": 95,
+  "triangles": 13762,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Bezel_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Seg_Red",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -40.0,
+    -16.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    40.0,
+    16.0,
+    12.4
+  ],
+  "sizeMm": [
+    80.0,
+    32.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "max7219-8seg",
+  "expectedBboxMm": [
+    80.0,
+    32.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

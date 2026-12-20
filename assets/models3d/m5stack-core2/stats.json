@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 150000,
+  "objects": 13,
+  "triangles": 4250,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Ink_#B8BCC2",
+    "M5_Bezel",
+    "M5_Black",
+    "M5_Btn",
+    "M5_Pin",
+    "M5_Sd"
+  ],
+  "bboxMinMm": [
+    -29.2,
+    -29.2,
+    0.0
+  ],
+  "bboxMaxMm": [
+    29.2,
+    29.2,
+    20.92
+  ],
+  "sizeMm": [
+    58.4,
+    58.4,
+    20.92
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "m5stack-core2",
+  "expectedBboxMm": [
+    56.4,
+    56.2,
+    20.3
+  ],
+  "bboxDiffMm": [
+    2.0,
+    2.2,
+    0.62
+  ],
+  "bboxWithinTolerance": true
+}

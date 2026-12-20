@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 147268,
+  "objects": 15,
+  "triangles": 4404,
+  "materials": [
+    "ANIM_Sense_Cyan",
+    "Ink_#C9CCD0",
+    "RPL_BezelMat",
+    "RPL_Black",
+    "RPL_Dark",
+    "RPL_Glass",
+    "RPL_Turret",
+    "RPL_UsbBody",
+    "RPL_UsbPort",
+    "Spin_Mark"
+  ],
+  "bboxMinMm": [
+    -37.01,
+    -36.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    37.01,
+    36.0,
+    36.1
+  ],
+  "sizeMm": [
+    74.03,
+    72.0,
+    36.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "rplidar-a1",
+  "expectedBboxMm": [
+    74.0,
+    74.0,
+    37.8
+  ],
+  "bboxDiffMm": [
+    0.03,
+    -2.0,
+    -1.7
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 407940,
+  "objects": 53,
+  "triangles": 11414,
+  "materials": [
+    "ANIM_LED_Green",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "MQ_Band",
+    "MQ_Dark",
+    "MQ_Mesh",
+    "MQ_Rim",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -16.5,
+    -10.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.5,
+    10.5,
+    16.9
+  ],
+  "sizeMm": [
+    33.0,
+    21.0,
+    16.9
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mq-138-gas",
+  "expectedBboxMm": [
+    33.0,
+    21.0,
+    16.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

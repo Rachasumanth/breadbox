@@ -1,0 +1,48 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 337148,
+  "objects": 18,
+  "triangles": 8816,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#1A1A1A",
+    "SSR_Black",
+    "SSR_Label",
+    "SSR_Plate",
+    "SSR_Screw",
+    "SSR_Slot",
+    "SSR_Term"
+  ],
+  "bboxMinMm": [
+    -28.5,
+    -22.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    28.5,
+    22.0,
+    28.34
+  ],
+  "sizeMm": [
+    57.0,
+    44.0,
+    28.34
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ssr-25da",
+  "expectedBboxMm": [
+    57.0,
+    44.0,
+    28.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.14
+  ],
+  "bboxWithinTolerance": true
+}

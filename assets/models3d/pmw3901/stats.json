@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 298756,
+  "objects": 29,
+  "triangles": 7782,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Bio_Glass",
+    "Bio_Glass2",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -16.0,
+    -14.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    16.0,
+    14.0,
+    12.4
+  ],
+  "sizeMm": [
+    32.0,
+    28.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pmw3901",
+  "expectedBboxMm": [
+    32.0,
+    28.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

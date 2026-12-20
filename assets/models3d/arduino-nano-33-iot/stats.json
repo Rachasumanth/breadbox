@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 764084,
+  "objects": 132,
+  "triangles": 22204,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#20242A",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "NINA_Shield",
+    "PCB_Main",
+    "Plastic_Black",
+    "Reset",
+    "Silk_#F5F5F0",
+    "USB_Micro",
+    "USB_Opening"
+  ],
+  "bboxMinMm": [
+    -23.75,
+    -9.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    23.66,
+    9.0,
+    10.8
+  ],
+  "sizeMm": [
+    47.41,
+    18.0,
+    10.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "arduino-nano-33-iot",
+  "expectedBboxMm": [
+    46.1,
+    18.0,
+    10.4
+  ],
+  "bboxDiffMm": [
+    1.31,
+    0.0,
+    0.4
+  ],
+  "bboxWithinTolerance": true
+}

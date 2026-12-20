@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 401656,
+  "objects": 39,
+  "triangles": 10492,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "DIP_Leg",
+    "Entry_Dark",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -22.0,
+    -7.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    22.0,
+    7.5,
+    12.64
+  ],
+  "sizeMm": [
+    44.0,
+    15.0,
+    12.64
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "max485-rs485",
+  "expectedBboxMm": [
+    44.0,
+    15.0,
+    14.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -1.56
+  ],
+  "bboxWithinTolerance": true
+}

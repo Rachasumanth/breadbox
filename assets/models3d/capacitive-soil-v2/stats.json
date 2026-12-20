@@ -1,0 +1,53 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 275016,
+  "objects": 38,
+  "triangles": 7340,
+  "materials": [
+    "ANIM_LED_Green",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Screw_Slot",
+    "Soil_Gold",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -48.48,
+    -11.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    47.04,
+    11.5,
+    8.4
+  ],
+  "sizeMm": [
+    95.52,
+    23.0,
+    8.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "capacitive-soil-v2",
+  "expectedBboxMm": [
+    96.0,
+    23.0,
+    8.2
+  ],
+  "bboxDiffMm": [
+    -0.48,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

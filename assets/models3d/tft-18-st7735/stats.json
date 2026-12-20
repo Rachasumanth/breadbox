@@ -1,0 +1,49 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 501392,
+  "objects": 40,
+  "triangles": 13192,
+  "materials": [
+    "ANIM_Screen_Mat",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0",
+    "TFT_Dark"
+  ],
+  "bboxMinMm": [
+    -27.5,
+    -17.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.5,
+    17.5,
+    12.4
+  ],
+  "sizeMm": [
+    55.0,
+    35.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "tft-18-st7735",
+  "expectedBboxMm": [
+    55.0,
+    35.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

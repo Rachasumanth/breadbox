@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 365620,
+  "objects": 49,
+  "triangles": 10044,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -12.5,
+    -10.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    12.5,
+    10.0,
+    12.4
+  ],
+  "sizeMm": [
+    25.0,
+    20.0,
+    12.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "drv8871-driver",
+  "expectedBboxMm": [
+    25.0,
+    20.0,
+    12.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

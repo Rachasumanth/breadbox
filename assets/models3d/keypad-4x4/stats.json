@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 313364,
+  "objects": 39,
+  "triangles": 7742,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#1A1A1A",
+    "KP_Base",
+    "KP_Contact",
+    "KP_Key",
+    "KP_Tail"
+  ],
+  "bboxMinMm": [
+    -35.0,
+    -34.75,
+    0.0
+  ],
+  "bboxMaxMm": [
+    35.0,
+    34.75,
+    5.2
+  ],
+  "sizeMm": [
+    70.0,
+    69.5,
+    5.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "keypad-4x4",
+  "expectedBboxMm": [
+    70.0,
+    69.5,
+    5.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

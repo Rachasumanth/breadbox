@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 342372,
+  "objects": 61,
+  "triangles": 9120,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F0F0EA",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Relay_Blue",
+    "Relay_Move",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -41.1,
+    -27.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    41.1,
+    27.5,
+    19.4
+  ],
+  "sizeMm": [
+    82.2,
+    55.0,
+    19.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "relay-2ch-5v",
+  "expectedBboxMm": [
+    82.2,
+    55.0,
+    19.4
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

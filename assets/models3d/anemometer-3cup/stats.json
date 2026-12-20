@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 157616,
+  "objects": 25,
+  "triangles": 4740,
+  "materials": [
+    "ANIM_Sense_Cyan",
+    "An_Arm",
+    "An_Cup",
+    "An_CupInner",
+    "An_Hub",
+    "An_Mast",
+    "An_Rubber",
+    "An_Screw",
+    "Spin_Mark",
+    "Wire_#1A1A1A"
+  ],
+  "bboxMinMm": [
+    -19.64,
+    -21.78,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.64,
+    21.78,
+    69.38
+  ],
+  "sizeMm": [
+    39.27,
+    43.57,
+    69.38
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "anemometer-3cup",
+  "expectedBboxMm": [
+    39.1,
+    43.7,
+    69.2
+  ],
+  "bboxDiffMm": [
+    0.17,
+    -0.13,
+    0.18
+  ],
+  "bboxWithinTolerance": true
+}

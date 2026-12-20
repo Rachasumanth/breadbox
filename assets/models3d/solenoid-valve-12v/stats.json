@@ -1,0 +1,50 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 94372,
+  "objects": 16,
+  "triangles": 2784,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "Ink_#D0D0D0",
+    "SV_Brass",
+    "SV_Coil",
+    "SV_Move",
+    "SV_Nut",
+    "SV_Post",
+    "SV_Thread",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -30.0,
+    -27.77,
+    0.0
+  ],
+  "bboxMaxMm": [
+    30.0,
+    27.77,
+    47.2
+  ],
+  "sizeMm": [
+    60.0,
+    55.54,
+    47.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "solenoid-valve-12v",
+  "expectedBboxMm": [
+    60.2,
+    57.1,
+    46.6
+  ],
+  "bboxDiffMm": [
+    -0.2,
+    -1.56,
+    0.6
+  ],
+  "bboxWithinTolerance": true
+}

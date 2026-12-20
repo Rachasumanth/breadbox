@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 107704,
+  "objects": 14,
+  "triangles": 2988,
+  "materials": [
+    "Ink_#D0D0D0",
+    "Metal_Silver",
+    "NEMA_Black",
+    "NEMA_Boss",
+    "NEMA_Face",
+    "NEMA_Plug",
+    "NEMA_Shaft"
+  ],
+  "bboxMinMm": [
+    -27.4,
+    -30.65,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.4,
+    30.65,
+    69.4
+  ],
+  "sizeMm": [
+    54.8,
+    61.3,
+    69.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "nema23-stepper",
+  "expectedBboxMm": [
+    54.8,
+    61.3,
+    69.4
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

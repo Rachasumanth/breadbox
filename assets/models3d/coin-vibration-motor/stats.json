@@ -1,0 +1,46 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 52452,
+  "objects": 8,
+  "triangles": 1572,
+  "materials": [
+    "VC_Ecc",
+    "VC_Metal",
+    "VC_Pad",
+    "VC_Rim",
+    "Wire_#1A1A1A",
+    "Wire_#D22B2B"
+  ],
+  "bboxMinMm": [
+    -8.7,
+    -11.7,
+    0.0
+  ],
+  "bboxMaxMm": [
+    8.7,
+    11.7,
+    4.7
+  ],
+  "sizeMm": [
+    17.4,
+    23.4,
+    4.7
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "coin-vibration-motor",
+  "expectedBboxMm": [
+    17.4,
+    23.4,
+    4.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

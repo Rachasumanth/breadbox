@@ -1,0 +1,47 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 81448,
+  "objects": 9,
+  "triangles": 2636,
+  "materials": [
+    "ANIM_Sense_Mat",
+    "DC_Band",
+    "DC_EndBell",
+    "DC_Metal",
+    "DC_Shaft",
+    "DC_Tab",
+    "Ink_#D0D0D0"
+  ],
+  "bboxMinMm": [
+    -27.3,
+    -19.58,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.3,
+    19.58,
+    41.68
+  ],
+  "sizeMm": [
+    54.6,
+    39.16,
+    41.68
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "775-dc-motor",
+  "expectedBboxMm": [
+    53.6,
+    39.1,
+    40.9
+  ],
+  "bboxDiffMm": [
+    1.0,
+    0.06,
+    0.78
+  ],
+  "bboxWithinTolerance": true
+}

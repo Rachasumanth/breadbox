@@ -1,0 +1,52 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 401132,
+  "objects": 32,
+  "triangles": 10384,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Screen_Mat",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "OLED_Glass",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -19.0,
+    -6.1,
+    0.0
+  ],
+  "bboxMaxMm": [
+    19.0,
+    6.1,
+    7.8
+  ],
+  "sizeMm": [
+    38.0,
+    12.2,
+    7.8
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "oled-091-128x32",
+  "expectedBboxMm": [
+    38.0,
+    12.2,
+    7.6
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

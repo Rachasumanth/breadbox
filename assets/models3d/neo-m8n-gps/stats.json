@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 310292,
+  "objects": 48,
+  "triangles": 8232,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "GPS_Cell",
+    "GPS_Patch",
+    "GPS_PatchTop",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -17.5,
+    -17.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    17.5,
+    17.5,
+    15.4
+  ],
+  "sizeMm": [
+    35.0,
+    35.0,
+    15.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "neo-m8n-gps",
+  "expectedBboxMm": [
+    35.0,
+    35.0,
+    15.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

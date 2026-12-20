@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 307280,
+  "objects": 46,
+  "triangles": 7906,
+  "materials": [
+    "ANIM_LED_Green",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Entry_Dark",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Inductor_Copper",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Screw_Silver",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Terminal_#1E5BC6",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -27.82,
+    -15.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    27.82,
+    15.0,
+    11.14
+  ],
+  "sizeMm": [
+    55.64,
+    30.0,
+    11.14
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "xl4015-buck",
+  "expectedBboxMm": [
+    55.3,
+    30.0,
+    11.1
+  ],
+  "bboxDiffMm": [
+    0.34,
+    0.0,
+    0.04
+  ],
+  "bboxWithinTolerance": true
+}

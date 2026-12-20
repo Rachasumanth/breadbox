@@ -1,0 +1,58 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 321688,
+  "objects": 41,
+  "triangles": 8336,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Brass_Screw",
+    "Cap_Tan",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#E8E8E2",
+    "Ink_#F5F5F0",
+    "MP_Diode",
+    "MP_Pad",
+    "Mini_Ind",
+    "PCB_Main",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -11.5,
+    -8.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    11.5,
+    8.5,
+    4.5
+  ],
+  "sizeMm": [
+    23.0,
+    17.0,
+    4.5
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "mp1584-buck",
+  "expectedBboxMm": [
+    23.0,
+    17.0,
+    4.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.2
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,68 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 340148,
+  "objects": 58,
+  "triangles": 8654,
+  "materials": [
+    "ANIM_LED_RGB_0",
+    "ANIM_LED_RGB_1",
+    "ANIM_LED_RGB_10",
+    "ANIM_LED_RGB_11",
+    "ANIM_LED_RGB_12",
+    "ANIM_LED_RGB_13",
+    "ANIM_LED_RGB_14",
+    "ANIM_LED_RGB_15",
+    "ANIM_LED_RGB_16",
+    "ANIM_LED_RGB_17",
+    "ANIM_LED_RGB_18",
+    "ANIM_LED_RGB_19",
+    "ANIM_LED_RGB_2",
+    "ANIM_LED_RGB_20",
+    "ANIM_LED_RGB_21",
+    "ANIM_LED_RGB_3",
+    "ANIM_LED_RGB_4",
+    "ANIM_LED_RGB_5",
+    "ANIM_LED_RGB_6",
+    "ANIM_LED_RGB_7",
+    "ANIM_LED_RGB_8",
+    "ANIM_LED_RGB_9",
+    "Cut_Silk",
+    "Ink_#C8C8C8",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "Pixel_White",
+    "Strip_Pad"
+  ],
+  "bboxMinMm": [
+    -150.0,
+    -8.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    150.0,
+    8.0,
+    6.2
+  ],
+  "sizeMm": [
+    300.0,
+    16.0,
+    6.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "ws2811-strip-12v",
+  "expectedBboxMm": [
+    300.0,
+    16.0,
+    8.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -2.0
+  ],
+  "bboxWithinTolerance": true
+}

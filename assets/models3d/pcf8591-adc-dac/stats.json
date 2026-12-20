@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 536036,
+  "objects": 66,
+  "triangles": 14338,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Mat",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Resistor_Black",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -13.0,
+    -10.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    13.0,
+    10.0,
+    9.4
+  ],
+  "sizeMm": [
+    26.0,
+    20.0,
+    9.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "pcf8591-adc-dac",
+  "expectedBboxMm": [
+    26.0,
+    20.0,
+    9.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

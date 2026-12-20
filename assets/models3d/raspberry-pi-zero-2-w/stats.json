@@ -1,0 +1,57 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 604008,
+  "objects": 105,
+  "triangles": 14590,
+  "materials": [
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "HDMI_Opening",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "PCB_Main",
+    "SD_Slot_Dark",
+    "Silk_#F5F5F0",
+    "USB_Opening",
+    "Z2W_Cam",
+    "Z2W_HDMI",
+    "Z2W_Pin",
+    "Z2W_SD",
+    "Z2W_USB",
+    "Z2W_Wifi"
+  ],
+  "bboxMinMm": [
+    -32.81,
+    -15.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    33.12,
+    15.5,
+    5.1
+  ],
+  "sizeMm": [
+    65.93,
+    31.0,
+    5.1
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "raspberry-pi-zero-2-w",
+  "expectedBboxMm": [
+    65.5,
+    31.0,
+    5.1
+  ],
+  "bboxDiffMm": [
+    0.43,
+    0.0,
+    0.0
+  ],
+  "bboxWithinTolerance": true
+}

@@ -1,0 +1,51 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 160824,
+  "objects": 21,
+  "triangles": 4028,
+  "materials": [
+    "ANIM_Sense_Purple",
+    "Ink_#F5F5F0",
+    "SP_Black",
+    "SP_Grip",
+    "SP_Hole",
+    "SP_Knob",
+    "SP_PinMetal",
+    "SP_Tab",
+    "SP_Track",
+    "SP_TrackLine",
+    "Silkscreen_White"
+  ],
+  "bboxMinMm": [
+    -35.05,
+    -11.65,
+    0.0
+  ],
+  "bboxMaxMm": [
+    35.05,
+    11.65,
+    9.0
+  ],
+  "sizeMm": [
+    70.1,
+    23.3,
+    9.0
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "slide-pot-10k",
+  "expectedBboxMm": [
+    70.1,
+    23.3,
+    9.1
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -0.1
+  ],
+  "bboxWithinTolerance": true
+}

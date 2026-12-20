@@ -1,0 +1,54 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 436908,
+  "objects": 72,
+  "triangles": 12064,
+  "materials": [
+    "ANIM_LED_Green",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Crystal",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "SMA_Diel",
+    "SMA_Gold",
+    "Silk_#F5F5F0"
+  ],
+  "bboxMinMm": [
+    -21.0,
+    -8.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    21.0,
+    8.5,
+    15.4
+  ],
+  "sizeMm": [
+    42.0,
+    17.0,
+    15.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "nrf24l01-pa-lna",
+  "expectedBboxMm": [
+    42.0,
+    17.0,
+    15.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

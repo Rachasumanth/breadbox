@@ -1,0 +1,56 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 289564,
+  "objects": 45,
+  "triangles": 7816,
+  "materials": [
+    "ANIM_LED_Green",
+    "ANIM_Sense_Cyan",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#C9CCD0",
+    "Ink_#F5F5F0",
+    "Metal_Silver",
+    "PCB_Main",
+    "Plastic_Black",
+    "Radar_Can",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -20.0,
+    -17.5,
+    0.0
+  ],
+  "bboxMaxMm": [
+    20.0,
+    17.5,
+    10.4
+  ],
+  "sizeMm": [
+    40.0,
+    35.0,
+    10.4
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "hb100-radar",
+  "expectedBboxMm": [
+    40.0,
+    35.0,
+    10.2
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    0.2
+  ],
+  "bboxWithinTolerance": true
+}

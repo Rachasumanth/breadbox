@@ -1,0 +1,55 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 302232,
+  "objects": 35,
+  "triangles": 7448,
+  "materials": [
+    "ANIM_LED_Red",
+    "ANIM_Sense_Mat",
+    "Brass_Screw",
+    "Chip_#1A1B1F",
+    "Chip_Pin",
+    "Hole_Dark",
+    "Hole_Gold",
+    "Ink_#F5F5F0",
+    "Mini_Ind",
+    "Mini_Pin",
+    "Mini_Pin2",
+    "PCB_Main",
+    "Screw_Slot",
+    "Silk_#F5F5F0",
+    "Trimpot_#1E5BC6"
+  ],
+  "bboxMinMm": [
+    -22.5,
+    -13.0,
+    0.0
+  ],
+  "bboxMaxMm": [
+    22.5,
+    13.0,
+    7.2
+  ],
+  "sizeMm": [
+    45.0,
+    26.0,
+    7.2
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "cn3065-solar-charger",
+  "expectedBboxMm": [
+    45.0,
+    26.0,
+    9.7
+  ],
+  "bboxDiffMm": [
+    0.0,
+    0.0,
+    -2.5
+  ],
+  "bboxWithinTolerance": true
+}

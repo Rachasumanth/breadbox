@@ -1,0 +1,43 @@
+{
+  "glb": "model.glb",
+  "glbBytes": 47136,
+  "objects": 5,
+  "triangles": 1632,
+  "materials": [
+    "ANIM_LED_Red",
+    "LED_Rim_Red",
+    "Metal_Silver"
+  ],
+  "bboxMinMm": [
+    -4.23,
+    -4.23,
+    0.0
+  ],
+  "bboxMaxMm": [
+    4.23,
+    4.23,
+    12.6
+  ],
+  "sizeMm": [
+    8.46,
+    8.46,
+    12.6
+  ],
+  "renders": [
+    "shots/iso.png",
+    "shots/top.png",
+    "shots/front.png"
+  ],
+  "partId": "led-10mm-red",
+  "expectedBboxMm": [
+    9.2,
+    9.2,
+    12.9
+  ],
+  "bboxDiffMm": [
+    -0.74,
+    -0.74,
+    -0.3
+  ],
+  "bboxWithinTolerance": true
+}
