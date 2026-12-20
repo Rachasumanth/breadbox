@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Score a Breadbox pilot results file and print the go / no-go decision.
  *

@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """Build a 3x2 contact sheet for a model batch from its iso QA renders.
 
 Usage: python3 scripts/models-batch-sheet.py batch-01

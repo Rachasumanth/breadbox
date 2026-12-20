@@ -4,17 +4,61 @@ import { compileFirmware, detectQemu, mergeEsp32FlashImage, Esp32QemuRuntime } f
 import { AvrSimulator } from '@breadbox/sim/runtime';
 import { Rp2040Simulator } from '@breadbox/sim';
 import { compactDiagnostic, type ToolContext, type ToolDefinition, type ToolResult } from './types.js';
+import { FORBIDDEN_OBJECT_KEYS } from './validate.js';
+
+const PART_CATEGORIES = [
+  'board',
+  'sensor',
+  'actuator',
+  'display',
+  'driver',
+  'power',
+  'passive',
+  'mechanical',
+  'connectivity',
+] as const;
+
+function isSafeKey(key: unknown): key is string {
+  return typeof key === 'string' && key.length > 0 && !FORBIDDEN_OBJECT_KEYS.has(key);
+}
+
+function isSafeVfsPath(rawPath: unknown): rawPath is string {
+  if (typeof rawPath !== 'string' || !rawPath || rawPath.length > 512) return false;
+  if (/[\0-\x1f\x7f\\]/.test(rawPath) || rawPath.startsWith('/')) return false;
+  const segments = rawPath.split('/');
+  if (segments.some((seg) => seg === '..' || seg === '.' || seg === '' || FORBIDDEN_OBJECT_KEYS.has(seg))) return false;
+  return true;
+}
+
+/** Extrinsic global XYZ Euler degrees → quaternion [x, y, z, w] (q = qz * qy * qx), matching agent-sdk verifiers.ts. */
+function eulerDegToQuaternion(deg: number[]): [number, number, number, number] {
+  const rx = ((deg[0] ?? 0) * Math.PI) / 180;
+  const ry = ((deg[1] ?? 0) * Math.PI) / 180;
+  const rz = ((deg[2] ?? 0) * Math.PI) / 180;
+  const cx = Math.cos(rx / 2), sx = Math.sin(rx / 2);
+  const cy = Math.cos(ry / 2), sy = Math.sin(ry / 2);
+  const cz = Math.cos(rz / 2), sz = Math.sin(rz / 2);
+  return [
+    cz * sx * cy - sz * cx * sy,
+    cz * cx * sy + sz * sx * cy,
+    sz * cx * cy - cz * sx * sy,
+    cz * cx * cy + sz * sx * sy,
+  ];
+}
 
 function parseRef(ref: string): PinRef | undefined {
   if (typeof ref !== 'string') return undefined;
   const idx = ref.indexOf('.');
-  if (idx <= 0) return undefined;
-  return { componentId: ref.slice(0, idx), pinId: ref.slice(idx + 1) };
+  if (idx <= 0 || idx === ref.length - 1) return undefined;
+  const componentId = ref.slice(0, idx);
+  const pinId = ref.slice(idx + 1);
+  if (!isSafeKey(componentId) || !pinId) return undefined;
+  return { componentId, pinId };
 }
 
 function partOf(ctx: ToolContext, componentId: string) {
+  if (!isSafeKey(componentId) || !Object.hasOwn(ctx.doc.components, componentId)) return undefined;
   const comp = ctx.doc.components[componentId];
-  if (!comp) return undefined;
   return ctx.catalog.get(comp.partId);
 }
 
@@ -47,9 +91,10 @@ function removePinFromNet(doc: ProjectDoc, netId: string, ref: PinRef): void {
 }
 
 function nextId(prefix: string, existing: Record<string, unknown>): string {
+  const safePrefix = FORBIDDEN_OBJECT_KEYS.has(prefix) ? 'part' : prefix;
   let i = 1;
-  while (existing[`${prefix}-${i}`]) i++;
-  return `${prefix}-${i}`;
+  while (Object.hasOwn(existing, `${safePrefix}-${i}`)) i++;
+  return `${safePrefix}-${i}`;
 }
 
 // ───────────────────────────── Read-only tools ─────────────────────────────
@@ -101,12 +146,17 @@ const getSceneSummary: ToolDefinition = {
 
 const listCatalog: ToolDefinition = {
   name: 'list_catalog',
-  description: 'List available catalog parts (optionally filtered by search query or category). Use this to find parts before placing them.',
+  description: 'List available catalog parts (optionally filtered by search query, category, or limit). Use this to find parts before placing them.',
   parameters: {
     type: 'object',
     properties: {
       query: { type: 'string', description: 'Optional case-insensitive search over id, name, category and summary' },
-      category: { type: 'string', description: 'Optional category filter: board, sensor, actuator, display, driver, power, passive, mechanical' },
+      category: {
+        type: 'string',
+        enum: [...PART_CATEGORIES],
+        description: `Optional category filter: ${PART_CATEGORIES.join(', ')}`,
+      },
+      limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Optional maximum number of matching parts to return' },
     },
     additionalProperties: false,
   },
@@ -114,9 +164,11 @@ const listCatalog: ToolDefinition = {
   handler: (ctx, args) => {
     const q = typeof args?.query === 'string' ? args.query.toLowerCase() : undefined;
     const cat = typeof args?.category === 'string' ? args.category : undefined;
-    const parts = ctx.catalog
+    const limit = typeof args?.limit === 'number' && Number.isInteger(args.limit) && args.limit >= 1 ? args.limit : undefined;
+    const filtered = ctx.catalog
       .all()
-      .filter((p) => (!cat || p.category === cat) && (!q || `${p.id} ${p.name} ${p.category} ${p.education?.summary ?? ''}`.toLowerCase().includes(q)))
+      .filter((p) => (!cat || p.category === cat) && (!q || `${p.id} ${p.name} ${p.category} ${p.education?.summary ?? ''}`.toLowerCase().includes(q)));
+    const parts = (limit ? filtered.slice(0, limit) : filtered)
       .map((p) => ({
         id: p.id,
         name: p.name,
@@ -134,7 +186,7 @@ const getComponentSpec: ToolDefinition = {
   description: 'Get the full specification of a catalog part: pins (role, voltage, capabilities, reservedReason), board rules, behavioral params and wiring notes.',
   parameters: {
     type: 'object',
-    properties: { partId: { type: 'string', description: 'Catalog part id, e.g. "hc-sr04"' } },
+    properties: { partId: { type: 'string', minLength: 1, description: 'Catalog part id, e.g. "hc-sr04"' } },
     required: ['partId'],
     additionalProperties: false,
   },
@@ -272,11 +324,12 @@ const placeComponent: ToolDefinition = {
   parameters: {
     type: 'object',
     properties: {
-      partId: { type: 'string' },
-      id: { type: 'string', description: 'Optional component id (must be unique)' },
+      partId: { type: 'string', minLength: 1 },
+      id: { type: 'string', minLength: 1, description: 'Optional component id (must be unique)' },
       label: { type: 'string' },
       position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
-      rotation: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+      rotation: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4, description: 'Optional quaternion [x, y, z, w]' },
+      rotationDeg: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'Optional Euler rotation [rx, ry, rz] in degrees (extrinsic XYZ: R = Rz * Ry * Rx); ignored if rotation is provided' },
     },
     required: ['partId', 'position'],
     additionalProperties: false,
@@ -285,16 +338,30 @@ const placeComponent: ToolDefinition = {
   handler: (ctx, args) => {
     const part = ctx.catalog.get(args?.partId);
     if (!part) return { ok: false, error: `Unknown partId "${args?.partId}". Use list_catalog first.` };
+    if (args.id !== undefined && !isSafeKey(args.id)) {
+      return { ok: false, error: `Invalid component id "${String(args.id)}".` };
+    }
     const id = typeof args.id === 'string' && args.id ? args.id : nextId(part.id.split('-')[0], ctx.doc.components);
-    if (ctx.doc.components[id]) return { ok: false, error: `Component id "${id}" already exists.` };
+    if (Object.hasOwn(ctx.doc.components, id)) return { ok: false, error: `Component id "${id}" already exists.` };
     const pos = Array.isArray(args.position) && args.position.length === 3 ? args.position.map(Number) : [0, 0, 0];
+    if (!pos.every(Number.isFinite)) return { ok: false, error: 'position must contain 3 finite numbers.' };
+    let rotation: [number, number, number, number] = [0, 0, 0, 1];
+    if (Array.isArray(args.rotation) && args.rotation.length === 4) {
+      const q = args.rotation.map(Number);
+      if (!q.every(Number.isFinite)) return { ok: false, error: 'rotation must contain 4 finite numbers.' };
+      rotation = [q[0], q[1], q[2], q[3]];
+    } else if (Array.isArray(args.rotationDeg) && args.rotationDeg.length === 3) {
+      const deg = args.rotationDeg.map(Number);
+      if (!deg.every(Number.isFinite)) return { ok: false, error: 'rotationDeg must contain 3 finite numbers.' };
+      rotation = eulerDegToQuaternion(deg);
+    }
     ctx.doc.components[id] = {
       id,
       partId: part.id,
       ...(args.label ? { label: String(args.label) } : {}),
       transform: {
         position: [pos[0], pos[1], pos[2]] as [number, number, number],
-        rotation: Array.isArray(args.rotation) && args.rotation.length === 4 ? args.rotation : [0, 0, 0, 1],
+        rotation,
       },
     };
     return { ok: true, data: { componentId: id, partId: part.id, name: part.name } };
@@ -303,24 +370,39 @@ const placeComponent: ToolDefinition = {
 
 const moveComponent: ToolDefinition = {
   name: 'move_component',
-  description: 'Move (and optionally rotate) an existing component.',
+  description: 'Move (and optionally rotate via quaternion `rotation` or Euler degrees `rotationDeg`) an existing component.',
   parameters: {
     type: 'object',
     properties: {
-      componentId: { type: 'string' },
+      componentId: { type: 'string', minLength: 1 },
       position: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 },
-      rotation: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+      rotation: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4, description: 'Optional quaternion [x, y, z, w]' },
+      rotationDeg: { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3, description: 'Optional Euler rotation [rx, ry, rz] in degrees (extrinsic XYZ: R = Rz * Ry * Rx); ignored if rotation is provided' },
     },
     required: ['componentId', 'position'],
     additionalProperties: false,
   },
   mutates: true,
   handler: (ctx, args) => {
-    const comp = ctx.doc.components[args?.componentId];
-    if (!comp) return { ok: false, error: `Unknown componentId "${args?.componentId}".` };
-    comp.transform.position = args.position.map(Number) as [number, number, number];
-    if (Array.isArray(args.rotation) && args.rotation.length === 4) comp.transform.rotation = args.rotation;
-    return { ok: true, data: { componentId: args.componentId, position: comp.transform.position } };
+    if (!isSafeKey(args?.componentId) || !Object.hasOwn(ctx.doc.components, args.componentId)) {
+      return { ok: false, error: `Unknown componentId "${args?.componentId}".` };
+    }
+    const comp = ctx.doc.components[args.componentId];
+    const pos = Array.isArray(args.position) ? args.position.map(Number) : [];
+    if (pos.length !== 3 || !pos.every(Number.isFinite)) {
+      return { ok: false, error: 'position must contain 3 finite numbers.' };
+    }
+    comp.transform.position = [pos[0], pos[1], pos[2]];
+    if (Array.isArray(args.rotation) && args.rotation.length === 4) {
+      const q = args.rotation.map(Number);
+      if (!q.every(Number.isFinite)) return { ok: false, error: 'rotation must contain 4 finite numbers.' };
+      comp.transform.rotation = [q[0], q[1], q[2], q[3]];
+    } else if (Array.isArray(args.rotationDeg) && args.rotationDeg.length === 3) {
+      const deg = args.rotationDeg.map(Number);
+      if (!deg.every(Number.isFinite)) return { ok: false, error: 'rotationDeg must contain 3 finite numbers.' };
+      comp.transform.rotation = eulerDegToQuaternion(deg);
+    }
+    return { ok: true, data: { componentId: args.componentId, position: comp.transform.position, rotation: comp.transform.rotation } };
   },
 };
 
@@ -329,14 +411,14 @@ const removeComponent: ToolDefinition = {
   description: 'Remove a component and all of its net connections and wires.',
   parameters: {
     type: 'object',
-    properties: { componentId: { type: 'string' } },
+    properties: { componentId: { type: 'string', minLength: 1 } },
     required: ['componentId'],
     additionalProperties: false,
   },
   mutates: true,
   handler: (ctx, args) => {
     const id = args?.componentId;
-    if (!ctx.doc.components[id]) return { ok: false, error: `Unknown componentId "${id}".` };
+    if (!isSafeKey(id) || !Object.hasOwn(ctx.doc.components, id)) return { ok: false, error: `Unknown componentId "${id}".` };
     delete ctx.doc.components[id];
     for (const [nid, net] of Object.entries(ctx.doc.nets)) {
       net.connections = net.connections.filter((c) => c.componentId !== id);
@@ -355,10 +437,10 @@ const connectPins: ToolDefinition = {
   parameters: {
     type: 'object',
     properties: {
-      from: { type: 'string', description: 'componentId.pinId' },
-      to: { type: 'string', description: 'componentId.pinId' },
-      netId: { type: 'string', description: 'Optional existing net id to join' },
-      color: { type: 'string', description: 'Optional wire color (e.g. "#ff0000" or "red")' },
+      from: { type: 'string', minLength: 3, description: 'componentId.pinId' },
+      to: { type: 'string', minLength: 3, description: 'componentId.pinId' },
+      netId: { type: 'string', minLength: 1, description: 'Optional existing net id to join' },
+      color: { type: 'string', minLength: 1, description: 'Optional wire color (e.g. "#ff0000" or "red")' },
     },
     required: ['from', 'to'],
     additionalProperties: false,
@@ -368,12 +450,15 @@ const connectPins: ToolDefinition = {
     const a = parseRef(args?.from);
     const b = parseRef(args?.to);
     if (!a || !b) return { ok: false, error: 'from/to must be "componentId.pinId" strings.' };
+    if (args.netId !== undefined && !isSafeKey(args.netId)) {
+      return { ok: false, error: `Invalid netId "${String(args.netId)}".` };
+    }
     for (const ref of [a, b]) {
       const err = validatePinRef(ctx, ref);
       if (err) return { ok: false, error: err };
     }
     if (a.componentId === b.componentId && a.pinId === b.pinId) return { ok: false, error: 'Cannot connect a pin to itself.' };
-    let netIdA = args.netId && ctx.doc.nets[args.netId] ? args.netId : netOfPin(ctx.doc, a);
+    let netIdA = args.netId && Object.hasOwn(ctx.doc.nets, args.netId) ? args.netId : netOfPin(ctx.doc, a);
     let netIdB = netOfPin(ctx.doc, b);
     if (netIdA && netIdB && netIdA !== netIdB) {
       // Merge net B into net A
@@ -426,7 +511,7 @@ const disconnectPin: ToolDefinition = {
   description: 'Disconnect a pin from its net (removes the pin from the net and any wires touching it).',
   parameters: {
     type: 'object',
-    properties: { pin: { type: 'string', description: 'componentId.pinId' } },
+    properties: { pin: { type: 'string', minLength: 3, description: 'componentId.pinId' } },
     required: ['pin'],
     additionalProperties: false,
   },
@@ -443,26 +528,34 @@ const disconnectPin: ToolDefinition = {
 
 const writeFirmware: ToolDefinition = {
   name: 'write_firmware',
-  description: 'Replace the firmware source files. Provide all files (typically one .ino). Must be valid Arduino C++ for the project board.',
+  description: 'Replace the firmware source files (Arduino C++, MicroPython, CircuitPython, or ESP-IDF depending on the project board and framework). Provide all files using safe relative paths.',
   parameters: {
     type: 'object',
     properties: {
-      files: { type: 'object', additionalProperties: { type: 'string' } },
-      entry: { type: 'string' },
-      libraries: { type: 'array', items: { type: 'string' } },
+      files: { type: 'object', minProperties: 1, additionalProperties: { type: 'string' } },
+      entry: { type: 'string', minLength: 1 },
+      libraries: { type: 'array', items: { type: 'string', minLength: 1 } },
     },
     required: ['files'],
     additionalProperties: false,
   },
   mutates: true,
   handler: (ctx, args) => {
-    if (!args?.files || typeof args.files !== 'object' || Object.keys(args.files).length === 0) {
+    if (!args?.files || typeof args.files !== 'object' || Array.isArray(args.files) || Object.keys(args.files).length === 0) {
       return { ok: false, error: 'files must be a non-empty object mapping filename to source.' };
     }
-    ctx.doc.firmware.files = args.files;
-    ctx.doc.firmware.entry = typeof args.entry === 'string' && args.entry ? args.entry : Object.keys(args.files)[0];
+    const entries = Object.entries(args.files);
+    for (const [name, content] of entries) {
+      if (!isSafeVfsPath(name)) return { ok: false, error: `Unsafe firmware file path "${name}".` };
+      if (typeof content !== 'string') return { ok: false, error: `Firmware file "${name}" must have string contents.` };
+    }
+    if (args.entry !== undefined && !isSafeVfsPath(args.entry)) {
+      return { ok: false, error: `Unsafe firmware entry path "${String(args.entry)}".` };
+    }
+    ctx.doc.firmware.files = Object.fromEntries(entries) as Record<string, string>;
+    ctx.doc.firmware.entry = typeof args.entry === 'string' && args.entry ? args.entry : entries[0][0];
     if (Array.isArray(args.libraries)) ctx.doc.firmware.libraries = args.libraries;
-    return { ok: true, data: { entry: ctx.doc.firmware.entry, files: Object.keys(args.files) } };
+    return { ok: true, data: { entry: ctx.doc.firmware.entry, files: Object.keys(ctx.doc.firmware.files) } };
   },
 };
 
@@ -616,23 +709,24 @@ function applyEnvValueToComponent(ctx: ToolContext, sim: AvrSimulator, cid: stri
 
 const runSimulationTool: ToolDefinition = {
   name: 'run_simulation',
-  description: 'Compile (if needed) and run the firmware on the instruction-accurate AVR emulator. Optionally inject timed digital inputs, environment changes (per-component or global keys like light/temperatureC/humidity/rain/waterLevel/pressureHpa/distanceM), button presses, motor stalls, and faults at exact simulated times (atMs). Returns timestamped serial output, eventsApplied, timeline snapshots, and actuator/display/power state.',
+  description: 'Compile (if needed) and run the firmware on the headless simulator (AVR avr8js, RP2040 rp2040js, or ESP32 QEMU serial-only when available). Optionally inject timed digital inputs, environment changes (per-component or global keys like light/temperatureC/humidity/rain/waterLevel/pressureHpa/distanceM), button presses, motor stalls, and faults at exact simulated times (atMs). Returns timestamped serial output, eventsApplied, timeline snapshots, and actuator/display/power state.',
   parameters: {
     type: 'object',
     properties: {
-      durationMs: { type: 'number', description: 'How long to run, in simulated milliseconds (default 800, max 5000)' },
+      durationMs: { type: 'number', minimum: 10, maximum: 5000, description: 'How long to run, in simulated milliseconds (default 800, min 10, max 5000)' },
       inputs: {
         type: 'array',
         description: 'Digital input injections',
         items: {
           type: 'object',
           properties: {
-            atMs: { type: 'number' },
-            componentId: { type: 'string' },
-            pinId: { type: 'string' },
-            value: { type: 'number', description: '0 or 1 logic level on the component pin' },
+            atMs: { type: 'number', minimum: 0 },
+            componentId: { type: 'string', minLength: 1 },
+            pinId: { type: 'string', minLength: 1 },
+            value: { type: 'number', enum: [0, 1], description: '0 or 1 logic level on the component pin' },
           },
           required: ['atMs', 'componentId', 'pinId', 'value'],
+          additionalProperties: false,
         },
       },
       stalls: {
@@ -641,17 +735,18 @@ const runSimulationTool: ToolDefinition = {
         items: {
           type: 'object',
           properties: {
-            atMs: { type: 'number' },
-            componentId: { type: 'string' },
+            atMs: { type: 'number', minimum: 0 },
+            componentId: { type: 'string', minLength: 1 },
             stalled: { type: 'boolean' },
           },
           required: ['atMs', 'componentId', 'stalled'],
+          additionalProperties: false,
         },
       },
       environment: {
         type: 'object',
         description: 'Initial (t=0) physical environment readings for generic IoT sensors: componentId → normalized 0..1 (soil moisture 0=dry/1=wet, light 0=dark/1=bright, gas 0=clean/1=high)',
-        additionalProperties: { type: 'number' },
+        additionalProperties: { type: 'number', minimum: 0, maximum: 1 },
       },
       arenaEnvironment: {
         type: 'object',
@@ -664,12 +759,13 @@ const runSimulationTool: ToolDefinition = {
         items: {
           type: 'object',
           properties: {
-            atMs: { type: 'number' },
-            componentId: { type: 'string' },
+            atMs: { type: 'number', minimum: 0 },
+            componentId: { type: 'string', minLength: 1 },
             key: { type: 'string', enum: [...SIM_ENV_KEY_LIST] },
             value: { type: 'number' },
           },
           required: ['atMs', 'value'],
+          additionalProperties: false,
         },
       },
       buttonEvents: {
@@ -678,11 +774,12 @@ const runSimulationTool: ToolDefinition = {
         items: {
           type: 'object',
           properties: {
-            atMs: { type: 'number' },
-            componentId: { type: 'string' },
+            atMs: { type: 'number', minimum: 0 },
+            componentId: { type: 'string', minLength: 1 },
             pressed: { type: 'boolean' },
           },
           required: ['atMs', 'componentId', 'pressed'],
+          additionalProperties: false,
         },
       },
       faultEvents: {
@@ -691,12 +788,13 @@ const runSimulationTool: ToolDefinition = {
         items: {
           type: 'object',
           properties: {
-            atMs: { type: 'number' },
-            componentId: { type: 'string' },
+            atMs: { type: 'number', minimum: 0 },
+            componentId: { type: 'string', minLength: 1 },
             type: { type: 'string', enum: ['open', 'short_gnd', 'stuck', 'rail_sag', 'stall', 'clear'] },
             value: { type: 'number' },
           },
           required: ['atMs', 'componentId', 'type'],
+          additionalProperties: false,
         },
       },
     },
@@ -1210,18 +1308,27 @@ const generateChassisTool: ToolDefinition = {
   parameters: {
     type: 'object',
     properties: {
-      thicknessMm: { type: 'number', description: 'Plate thickness in mm (min 2.5, default 3)' },
-      marginMm: { type: 'number', description: 'Margin around components in mm (default 8)' },
-      filletMm: { type: 'number', description: 'Corner fillet radius in mm (default 6)' },
-      slotCount: { type: 'number', description: 'Wire routing slots (default 2)' },
-      holeDiameterMm: { type: 'number', description: 'Corner mounting hole diameter in mm (default 3.2)' },
+      thicknessMm: { type: 'number', minimum: 0.5, description: 'Plate thickness in mm (min 2.5, default 3)' },
+      marginMm: { type: 'number', minimum: 0, description: 'Margin around components in mm (default 8)' },
+      filletMm: { type: 'number', minimum: 0, description: 'Corner fillet radius in mm (default 6)' },
+      slotCount: { type: 'integer', minimum: 0, description: 'Wire routing slots (default 2)' },
+      holeDiameterMm: { type: 'number', minimum: 0.5, description: 'Corner mounting hole diameter in mm (default 3.2)' },
     },
     additionalProperties: false,
   },
   mutates: true,
   handler: async (ctx, args) => {
     const { generateCad } = await import('@breadbox/cad');
-    const options = { thicknessMm: 3, marginMm: 8, filletMm: 6, slotCount: 2, holeDiameterMm: 3.2, ...args };
+    const cutouts = (ctx.doc as any).build?.cadCutouts;
+    const options = {
+      thicknessMm: 3,
+      marginMm: 8,
+      filletMm: 6,
+      slotCount: 2,
+      holeDiameterMm: 3.2,
+      ...args,
+      ...(Array.isArray(cutouts) && cutouts.length ? { cutouts } : {}),
+    };
     const res = generateCad(ctx.doc, ctx.catalog, 'plate', options);
     if (res.ok) recordCadPlan(ctx, 'plate', options);
     return summarizeCad(res);
@@ -1234,18 +1341,28 @@ const generateEnclosureTool: ToolDefinition = {
   parameters: {
     type: 'object',
     properties: {
-      wallMm: { type: 'number', description: 'Wall thickness in mm (>= 2.0, default 2.4)' },
-      marginMm: { type: 'number', description: 'Margin around components in mm (default 8)' },
-      clearanceMm: { type: 'number', description: 'Fit clearance in mm (default 0.3)' },
-      ventCount: { type: 'number', description: 'Ventilation slots per wall (default 4)' },
-      filletMm: { type: 'number', description: 'Corner fillet radius in mm (default 5)' },
+      wallMm: { type: 'number', minimum: 0.5, description: 'Wall thickness in mm (>= 2.0, default 2.4)' },
+      marginMm: { type: 'number', minimum: 0, description: 'Margin around components in mm (default 8)' },
+      clearanceMm: { type: 'number', minimum: 0, description: 'Fit clearance in mm (default 0.3)' },
+      ventCount: { type: 'integer', minimum: 0, description: 'Ventilation slots per wall (default 4)' },
+      filletMm: { type: 'number', minimum: 0, description: 'Corner fillet radius in mm (default 5)' },
     },
     additionalProperties: false,
   },
   mutates: true,
   handler: async (ctx, args) => {
     const { generateCad } = await import('@breadbox/cad');
-    const options = { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3, ventCount: 4, filletMm: 5, ...args };
+    const cutouts = (ctx.doc as any).build?.cadCutouts;
+    const options = {
+      wallMm: 2.4,
+      marginMm: 8,
+      clearanceMm: 0.3,
+      ventCount: 4,
+      filletMm: 5,
+      multiPart: true,
+      ...args,
+      ...(Array.isArray(cutouts) && cutouts.length ? { cutouts } : {}),
+    };
     const res = generateCad(ctx.doc, ctx.catalog, 'enclosure', options);
     if (res.ok) recordCadPlan(ctx, 'enclosure', options);
     return summarizeCad(res);
@@ -1259,10 +1376,10 @@ const addMountForPartTool: ToolDefinition = {
     type: 'object',
     properties: {
       kind: { type: 'string', enum: ['standoffs', 'bracket-motor', 'bracket-servo', 'bracket-ultrasonic'], description: 'Mount type' },
-      targetComponentId: { type: 'string', description: 'Component instance id (defaults to first board or selected part)' },
-      pillarHeightMm: { type: 'number', description: 'Standoff pillar height in mm' },
-      holeDiameterMm: { type: 'number', description: 'Screw hole diameter in mm' },
-      thicknessMm: { type: 'number', description: 'Bracket wall thickness in mm' },
+      targetComponentId: { type: 'string', minLength: 1, description: 'Component instance id (defaults to first board or selected part)' },
+      pillarHeightMm: { type: 'number', minimum: 1, description: 'Standoff pillar height in mm' },
+      holeDiameterMm: { type: 'number', minimum: 0.5, description: 'Screw hole diameter in mm' },
+      thicknessMm: { type: 'number', minimum: 0.5, description: 'Bracket wall thickness in mm' },
     },
     additionalProperties: false,
   },
@@ -1271,7 +1388,11 @@ const addMountForPartTool: ToolDefinition = {
     const { generateCad } = await import('@breadbox/cad');
     const kind = args.kind ?? 'standoffs';
     const target = args.targetComponentId ?? Object.entries(ctx.doc.components).find(([, c]) => ctx.catalog.get(c.partId)?.electrical.boardRules)?.[0] ?? Object.keys(ctx.doc.components)[0];
-    const options: Record<string, number | string> = { ...args, ...(target ? { targetComponentId: target } : {}) };
+    const options: Record<string, number | string | boolean> = {
+      ...args,
+      ...(target ? { targetComponentId: target } : {}),
+      ...(kind === 'standoffs' ? { multiPart: true } : {}),
+    };
     const res = generateCad(ctx.doc, ctx.catalog, kind, options);
     if (res.ok) recordCadPlan(ctx, kind, options);
     return summarizeCad(res);
@@ -1284,11 +1405,11 @@ const addCadCutoutTool: ToolDefinition = {
   parameters: {
     type: 'object',
     properties: {
-      name: { type: 'string' },
+      name: { type: 'string', minLength: 1 },
       target: { type: 'string', enum: ['enclosure', 'plate'] },
-      widthMm: { type: 'number' },
-      heightMm: { type: 'number' },
-      depthMm: { type: 'number' },
+      widthMm: { type: 'number', minimum: 0.1 },
+      heightMm: { type: 'number', minimum: 0.1 },
+      depthMm: { type: 'number', minimum: 0.1 },
       xMm: { type: 'number' },
       zMm: { type: 'number' },
     },
@@ -1307,12 +1428,12 @@ const addCadCutoutTool: ToolDefinition = {
 
 const autoArrangeForChassisTool: ToolDefinition = {
   name: 'auto_arrange_for_chassis',
-  description: 'Neatly arrange all placed components in a compact grid on the Y=0 build plane so they fit a 3D-printable chassis.',
+  description: 'Neatly arrange all placed components in a compact grid on the Z=0 build plane (XY workbench) so they fit a 3D-printable chassis.',
   parameters: {
     type: 'object',
     properties: {
-      spacingMm: { type: 'number', description: 'Gap between parts in mm (default 10)' },
-      columns: { type: 'number', description: 'Number of columns (default auto)' },
+      spacingMm: { type: 'number', minimum: 0, description: 'Gap between parts in mm (default 10)' },
+      columns: { type: 'integer', minimum: 1, maximum: 50, description: 'Number of columns (default auto)' },
     },
     additionalProperties: false,
   },
@@ -1363,7 +1484,14 @@ const runPrintabilityCheckTool: ToolDefinition = {
   handler: async (ctx, args) => {
     const { generateCad } = await import('@breadbox/cad');
     const kind = args.kind ?? 'enclosure';
-    const defaults = kind === 'plate' ? { thicknessMm: 3, marginMm: 8 } : kind === 'enclosure' ? { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3 } : { thicknessMm: 3 };
+    const defaults =
+      kind === 'plate'
+        ? { thicknessMm: 3, marginMm: 8 }
+        : kind === 'enclosure'
+          ? { wallMm: 2.4, marginMm: 8, clearanceMm: 0.3, multiPart: true }
+          : kind === 'standoffs'
+            ? { thicknessMm: 3, multiPart: true }
+            : { thicknessMm: 3 };
     const res = generateCad(ctx.doc, ctx.catalog, kind, { ...defaults, ...(args.options ?? {}) });
     const result = summarizeCad(res) as any;
     if (result.ok) {

@@ -348,7 +348,7 @@ Original prompt questions, retained for reference (1–5 resolved above; 6–7 s
 ## 11. Sources (accessed 18 Dec 2026)
 
 **Supplied input**
-- *Architectural Blueprint for an Agentic, Hybrid Web Platform for 3D Robotics and IoT Design* (PDF, 20 pp., `/home/sumanth/Downloads/Agentic Web Robotics Platform Architecture.pdf`).
+- *Architectural Blueprint for an Agentic, Hybrid Web Platform for 3D Robotics and IoT Design* (PDF, 20 pp., supplied locally — not checked into repo).
 
 **Competitors / landscape**
 - FloMotion — home, electronics features: https://flomotion.app/ , https://flomotion.app/features/electronics ; ESP32-S3 WASM emulator article (3 Dec 2026): https://flomotion.app/article/doom-on-an-emulated-esp32 ; credits/pricing: https://flomotion.app/pricing

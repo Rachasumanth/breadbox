@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """Compose a 10x10 contact sheet of all 100 working IoT models from their iso renders."""
 import json
 import os

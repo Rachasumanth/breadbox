@@ -19,8 +19,8 @@ async function openTemplate(page: Page, name: string) {
 
 async function openRlStudio(page: Page) {
   await page.getByRole('tab', { name: /SIMULATE/i }).click();
-  await page.waitForTimeout(900);
-  await page.locator('.sim-subswitch button', { hasText: 'RL Studio' }).click();
+  await page.getByTestId('sim-tab-rl').waitFor({ timeout: 20_000 });
+  await page.getByTestId('sim-tab-rl').click();
   await page.locator('.rl-studio').waitFor({ timeout: 15_000 });
 }
 
@@ -68,8 +68,9 @@ test.describe('QA — real tiny RL training, detached persistence, artifacts & b
     await page.locator('.share-modal .modal-head .mini-icon').click();
     await page.waitForTimeout(400);
     await openRlStudio(page);
-    await expect(page.locator('.sim-badge', { hasText: /Connected/i }).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.locator('.rl-head .pill')).toContainText(/RL Backend: Connected/i, { timeout: 15_000 });
     await expect(page.getByTestId('rl-auth-gate')).toHaveCount(0);
+    await expect(page.getByTestId('error-boundary')).toHaveCount(0);
     // Configure tiny fast budget: 1024 timesteps, 1 env
     const selects = page.locator('.rl-hp-grid select');
     await selects.nth(0).selectOption('1024');
@@ -153,6 +154,7 @@ test.describe('QA — real tiny RL training, detached persistence, artifacts & b
     const simText = await page2.locator('.sim-layer').innerText();
     expect(simText).not.toContain('NaN');
     expect(simText).not.toContain('Infinity');
+    await expect(page2.getByTestId('error-boundary')).toHaveCount(0);
     await page2.screenshot({ path: resolve(OUT, '24-rl-policy-in-sandbox.png') });
     expect(errors).toEqual([]);
     await ctx2.close();

@@ -72,17 +72,24 @@ async function setupOwner(browser: Browser, errors: string[]) {
   return { ctx, page, inviteUrl };
 }
 
+async function acceptInviteJoin(page: Page) {
+  await page.locator('.join-invite-head h1').waitFor({ timeout: 20_000 });
+  await page.locator('.join-btn, [data-testid="email-auth-card"]').first().waitFor({ timeout: 15_000 });
+  if (await page.getByTestId('email-auth-card').isVisible()) {
+    await completeEmailAuth(page, uniq('chaoseditor'));
+  }
+  await page.locator('.join-btn').waitFor({ timeout: 15_000 });
+  await page.locator('.join-btn').click();
+  await expect.poll(async () => page.locator('.topbar').count(), { timeout: 20_000 }).toBeGreaterThan(0);
+  await page.waitForTimeout(700);
+}
+
 async function joinViaInvite(browser: Browser, errors: string[], inviteUrl: string) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(inviteUrl);
-  await page.locator('.join-invite-head h1').waitFor({ timeout: 20_000 });
-  await completeEmailAuth(page, uniq('chaoseditor'));
-  await page.locator('.join-btn').waitFor({ timeout: 15_000 });
-  await page.locator('.join-btn').click();
-  await expect.poll(async () => page.locator('.topbar').count(), { timeout: 20_000 }).toBeGreaterThan(0);
-  await page.waitForTimeout(700);
+  await acceptInviteJoin(page);
   return { ctx, page };
 }
 
@@ -137,12 +144,7 @@ test.describe('QA — chaos, offline, slow network, revoked invites', () => {
       activeServer = ws.connectToServer();
     });
     await B.goto(owner.inviteUrl);
-    await B.locator('.join-invite-head h1').waitFor({ timeout: 20_000 });
-    await completeEmailAuth(B, uniq('chaoseditor'));
-    await B.locator('.join-btn').waitFor({ timeout: 15_000 });
-    await B.locator('.join-btn').click();
-    await expect.poll(async () => B.locator('.topbar').count(), { timeout: 20_000 }).toBeGreaterThan(0);
-    await B.waitForTimeout(800);
+    await acceptInviteJoin(B);
     await waitOnline(owner.page, 2);
     await waitOnline(B, 2);
     // Force-close the editor socket with code 1011.
@@ -291,7 +293,7 @@ test.describe('QA — client condition fallbacks', () => {
     await expect(fallbacks).toHaveCount(4);
     await expect(fallbacks.nth(0)).toContainText('Download Ready Binary');
     await expect(fallbacks.nth(1)).toContainText('CLI Flash Command');
-    await expect(fallbacks.nth(2)).toContainText('OTA / Wi-Fi Upload Pack');
+    await expect(fallbacks.nth(2)).toContainText('OTA / Wi-Fi Upload Instructions (.txt)');
     await expect(fallbacks.nth(3)).toContainText('Desktop Handoff Link');
     const [dl] = await Promise.all([page.waitForEvent('download'), fallbacks.nth(0).click()]);
     expect(dl.suggestedFilename()).toMatch(/\.(hex|bin|uf2|py)$/);
@@ -302,15 +304,19 @@ test.describe('QA — client condition fallbacks', () => {
     const [ota] = await Promise.all([page.waitForEvent('download'), fallbacks.nth(2).click()]);
     expect(ota.suggestedFilename()).toContain('ota_pack');
     await page.screenshot({ path: resolve(OUT, '17-client-fallbacks-usb.png') });
-    // SIMULATE fallbacks: WebGL2 badge, WASM single-thread badge, low-power, cloud sim
+    // SIMULATE fallbacks: WebGL2 badge, WASM single-thread status in engine popover, low-power, cloud sim
     await page.getByRole('tab', { name: /SIMULATE/i }).click();
-    await page.waitForTimeout(1800);
-    await expect(page.locator('.sim-badge', { hasText: /WebGL2 Fallback/i }).first()).toBeVisible();
-    await expect(page.getByTestId('sim-sab-fallback')).toBeVisible();
-    await page.getByTestId('sim-low-power-btn').click();
-    await expect(page.getByTestId('sim-low-power-btn')).toHaveClass(/is-on/);
+    await expect(page.getByTestId('sim-engine-popover-btn')).toBeVisible({ timeout: 20_000 });
+    await expect(page.locator('.sim-hw-pill', { hasText: /Client: WebGL2 Fallback/i }).first()).toBeVisible();
+    await page.getByTestId('sim-engine-popover-btn').click();
+    await expect(page.locator('.sim-status-popover')).toContainText('WebGL2');
+    await expect(page.locator('.sim-status-popover')).toContainText('WASM 1-thread');
     await page.getByTestId('cloud-sim-btn').click();
     await expect(page.getByTestId('cloud-sim-btn')).toContainText(/Cloud Sim: (OK|.*fault)/, { timeout: 20_000 });
+    await page.keyboard.press('Escape');
+    await page.getByTestId('sim-low-power-btn').click();
+    await expect(page.getByTestId('sim-low-power-btn')).toHaveClass(/is-on/);
+    await expect(page.getByTestId('error-boundary')).toHaveCount(0);
     await page.screenshot({ path: resolve(OUT, '18-client-fallbacks-simulate.png') });
     expect(errors).toEqual([]);
     await ctx.close();

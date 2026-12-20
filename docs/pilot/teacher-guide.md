@@ -57,4 +57,4 @@
 | Flash via USB button unavailable | Use Chrome/Edge on desktop (WebSerial); Safari/iOS not supported — download HEX and use Arduino IDE |
 | Vendor sync fails (429/403) | Vendor storefronts rate-limit/block some networks; curated INR prices remain usable |
 | ESP32 simulation unavailable | ESP32 compile/checks work; emulation needs `qemu-system-xtensa` (cloud QEMU worker) |
-| CAD generation fails | Python worker needs `build123d` and `trimesh` (`pip install build123d trimesh numpy`) |
+| CAD generation fails | Default CAD uses the in-process `manifold-3d` WASM kernel (STL + 3MF). The optional Python `build123d` worker (for exact B-rep STEP) needs `pip install build123d trimesh numpy` |

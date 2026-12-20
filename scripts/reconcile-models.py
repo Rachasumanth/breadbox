@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """Reconcile the 90 Wave-2 model configs/catalog bboxes with the final re-imported GLB stats.
 
 - Collects the final `batch.json` configs from all 15 batches.

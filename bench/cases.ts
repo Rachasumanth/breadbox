@@ -1,4 +1,4 @@
-import type { ProjectDoc, PinRef, Vec3 } from '@breadbox/schema';
+import type { ProjectDoc, Vec3 } from '@breadbox/schema';
 import { TEMPLATES, getTemplate } from '@breadbox/projects';
 
 export interface BenchCase {
@@ -13,13 +13,26 @@ export interface BenchCase {
   build: () => ProjectDoc;
 }
 
-const clone = (d: ProjectDoc): ProjectDoc => structuredClone(d);
-const base = (id: string): ProjectDoc => structuredClone(getTemplate(id)!);
+const base = (id: string): ProjectDoc => {
+  const tpl = getTemplate(id);
+  if (!tpl) {
+    throw new Error(`Unknown bench base template: "${id}"`);
+  }
+  return structuredClone(tpl);
+};
+
+function splitPinRef(ref: string): [string, string] {
+  const dot = ref.indexOf('.');
+  if (dot <= 0 || dot >= ref.length - 1) {
+    throw new Error(`Invalid pin reference: "${ref}" (expected "<componentId>.<pinId>")`);
+  }
+  return [ref.slice(0, dot), ref.slice(dot + 1)];
+}
 
 function removePinFromNet(doc: ProjectDoc, netId: string, ref: string): void {
   const net = doc.nets[netId];
   if (!net) return;
-  const [componentId, pinId] = ref.split('.');
+  const [componentId, pinId] = splitPinRef(ref);
   net.connections = net.connections.filter((c) => !(c.componentId === componentId && c.pinId === pinId));
   for (const [wid, w] of Object.entries(doc.wires)) {
     if (
@@ -39,15 +52,16 @@ function setNetPins(doc: ProjectDoc, netId: string, pins: string[]): void {
   for (const otherId of Object.keys(doc.nets)) {
     if (otherId === netId) continue;
     for (const p of pins) {
-      const [componentId, pinId] = p.split('.');
       const other = doc.nets[otherId];
+      if (!other) break;
+      const [componentId, pinId] = splitPinRef(p);
       if (other.connections.some((c) => c.componentId === componentId && c.pinId === pinId)) {
         removePinFromNet(doc, otherId, p);
       }
     }
   }
   net.connections = pins.map((p) => {
-    const [componentId, pinId] = p.split('.');
+    const [componentId, pinId] = splitPinRef(p);
     return { componentId, pinId };
   });
   // rebuild wires for this net
@@ -60,7 +74,7 @@ function setNetPins(doc: ProjectDoc, netId: string, pins: string[]): void {
 function movePinToNet(doc: ProjectDoc, fromNetId: string, toNetId: string, ref: string): void {
   removePinFromNet(doc, fromNetId, ref);
   const net = doc.nets[toNetId];
-  const [componentId, pinId] = ref.split('.');
+  const [componentId, pinId] = splitPinRef(ref);
   if (net) net.connections.push({ componentId, pinId });
 }
 
@@ -79,7 +93,12 @@ function removeComponent(doc: ProjectDoc, componentId: string): void {
 }
 
 function addComponent(doc: ProjectDoc, id: string, partId: string, position: Vec3, label?: string): void {
-  doc.components[id] = { id, partId, label, transform: { position, rotation: [0, 0, 0, 1] } };
+  doc.components[id] = {
+    id,
+    partId,
+    ...(label !== undefined ? { label } : {}),
+    transform: { position, rotation: [0, 0, 0, 1] },
+  };
 }
 
 function replacePart(doc: ProjectDoc, componentId: string, partId: string): void {
@@ -95,7 +114,7 @@ function addNet(doc: ProjectDoc, netId: string, kind: 'signal' | 'power' | 'grou
     id: netId,
     kind,
     connections: pins.map((p) => {
-      const [componentId, pinId] = p.split('.');
+      const [componentId, pinId] = splitPinRef(p);
       return { componentId, pinId };
     }),
   };
@@ -446,7 +465,6 @@ export const BENCH_CASES: BenchCase[] = [
     expect: ['ERC_PIN_IN_MULTIPLE_NETS'],
     build: () => {
       const d = base('weather-station');
-      d.nets['dht-data'].connections.push({ componentId: 'dht', pinId: 'DATA' });
       d.nets['gnd'].connections.push({ componentId: 'dht', pinId: 'DATA' });
       return d;
     },

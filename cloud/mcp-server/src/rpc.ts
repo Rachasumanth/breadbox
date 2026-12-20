@@ -1,6 +1,6 @@
 import type { Catalog } from '@breadbox/catalog';
 import type { ProjectDoc } from '@breadbox/schema';
-import type { ToolDefinition } from '@breadbox/tool-registry';
+import { validateToolArgs, type ToolDefinition } from '@breadbox/tool-registry';
 
 export interface McpState {
   doc: ProjectDoc;
@@ -57,10 +57,14 @@ export async function handleRpc(msg: any, state: McpState, ctx: RpcContext): Pro
         if (typeof name !== 'string' || !name.trim()) return fail(-32602, 'Invalid params: "name" must be a non-empty string');
         const tool = Object.hasOwn(ctx.toolMap, name) ? ctx.toolMap[name] : undefined;
         if (!tool) return fail(-32602, `Unknown tool "${name}"`);
-        const args = params.arguments ?? {};
+        const args = params.arguments === undefined ? {} : params.arguments;
+        const validation = validateToolArgs(tool.parameters, args);
+        if (!validation.ok) {
+          return fail(-32602, `Invalid arguments for "${name}": ${validation.errors.join('; ')}`);
+        }
         let result;
         try {
-          result = await tool.handler({ doc: state.doc, catalog: state.catalog }, args);
+          result = await tool.handler({ doc: state.doc, catalog: state.catalog }, validation.value);
         } catch (e) {
           result = { ok: false, error: `Tool ${name} threw: ${(e as Error).message}` };
         }

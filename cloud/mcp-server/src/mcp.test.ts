@@ -89,6 +89,36 @@ describe('Breadbox MCP server (stdio JSON-RPC)', () => {
       // Unknown tool → JSON-RPC error
       const bad = await srv.request({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'nope', arguments: {} } });
       expect(bad.error.code).toBe(-32602);
+
+      // Invalid / malformed tool arguments are rejected cleanly with -32602 (never crash or mutate)
+      const invalidArgCases: Array<[number, string, unknown]> = [
+        [8, 'place_component', { partId: 'led-5mm' }], // missing required position
+        [9, 'place_component', { partId: 'led-5mm', position: [1, 2] }], // wrong tuple length
+        [10, 'place_component', { partId: 'led-5mm', position: [1, 2, 3], bogusKey: true }], // additionalProperties: false
+        [11, 'place_component', 'not-an-object'], // non-object arguments
+        [12, 'place_component', null], // null arguments
+        [13, 'list_catalog', { category: 'unknown-cat' }], // invalid enum
+        [14, 'run_simulation', { durationMs: 99999 }], // exceeds maximum
+        [15, 'run_simulation', { inputs: [{ atMs: 0, componentId: 'b1', pinId: 'S', value: 2 }] }], // invalid enum
+        [16, 'write_firmware', { files: {} }], // minProperties: 1
+      ];
+      for (const [id, name, args] of invalidArgCases) {
+        const res = await srv.request({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } });
+        expect(res.error?.code, `tool=${name} args=${JSON.stringify(args)}`).toBe(-32602);
+        expect(res.error?.message).toContain(`Invalid arguments for "${name}"`);
+        expect(res.result).toBeUndefined();
+      }
+
+      // Raw JSON containing __proto__ key is rejected by strict validation
+      const protoRes = await srv.rawRequest(
+        '{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"place_component","arguments":{"partId":"led-5mm","position":[0,0,0],"__proto__":{"polluted":true}}}}',
+      );
+      expect(protoRes.error?.code).toBe(-32602);
+      expect(protoRes.error?.message).toContain('forbidden key');
+
+      // Server remains healthy after invalid argument rejections
+      const summary3 = await srv.request({ jsonrpc: '2.0', id: 18, method: 'tools/call', params: { name: 'get_scene_summary', arguments: {} } });
+      expect(JSON.parse(summary3.result.content[0].text).data.components.length).toBe(10);
     } finally {
       srv.child.kill();
       rmSync(tempDir, { recursive: true, force: true });

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Copy accepted Wave-1 3D models from assets/models3d/<part-id>/model.glb into
  * apps/web/public/models/<part-id>.glb so Vite serves them with the web app.

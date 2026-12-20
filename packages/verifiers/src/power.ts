@@ -205,8 +205,8 @@ export function simulatePowerBudget(
     // Board MCU draw (not for boards whose USB is absent and VIN absent → still count if board exists)
     if (board) {
       const params = board.part.behavioral?.params ?? {};
-      const idle = typeof params.idleMa === 'number' ? params.idleMa : 50;
-      const burst = typeof params.burstMa === 'number' ? params.burstMa : 80;
+      const idle = typeof params.idleMa === 'number' && Number.isFinite(params.idleMa) && params.idleMa >= 0 ? params.idleMa : 50;
+      const burst = typeof params.burstMa === 'number' && Number.isFinite(params.burstMa) && params.burstMa >= 0 ? params.burstMa : 80;
       const mcuMa = scenario === 'wifi_burst' ? burst : idle;
       let supply: Load['supply'];
       if (vinSourceId) supply = { kind: 'source', componentId: vinSourceId };

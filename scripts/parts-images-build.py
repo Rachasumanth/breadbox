@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """Optimise agy-generated component images into web-ready WebP thumbnails.
 
 Reads raw PNGs from --raw (default /tmp/opencode/parts-images/raw), trims the

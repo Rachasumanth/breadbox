@@ -213,13 +213,14 @@ Rebuilt `apps/web` to the mockups in `UI/` (all 12 images inspected; 7 desktop +
 1. **Physical WebSerial flashing / HIL on real boards** — protocol-tested (STK500 mock bootloader, telemetry from emulated UART), but requires physical boards + Chromium desktop to execute end-to-end.
 2. **Student pilot gates (5–10 and 10–20 students)** — pilot pack, bench report, scorecard and HIL replay are ready (`docs/pilot/`), but real students + kits are required to run the gates.
 3. **Live vendor storefronts** — Robocraze returns HTTP 429 and Zbotic HTTP 403 from this network; adapters are fixture-tested and fall back to curated INR prices gracefully.
-4. **Docker / GitHub Actions** — `Dockerfile`, `infra/docker-compose.yml`, `.github/workflows/ci.yml` are provided; Docker is not installed in this environment and Actions cannot be run locally.
+4. **Docker / GitHub Actions** — `Dockerfile`, root `docker-compose.yml` (production-ready stack with optional `--profile rl`), legacy `infra/docker-compose.yml`, and `.github/workflows/ci.yml` are provided; Docker is not installed in this environment and Actions cannot be run locally.
 
 ### Runtime / product limitations
 5. **ESP32 emulation (QEMU)** — runs real firmware over UART0, but the emulated ESP32 has no Wi-Fi/BT radio (Wi-Fi sketches crash under QEMU; compile/ERC/power still work) and external GPIO peripherals are not bridged to virtual Breadbox devices yet. RP2040 (Pico) emulation is fully in-browser; AVR is instruction-accurate with full device models.
-6. Persistence remains a JSON file (`.data/store.json`); Postgres/Redis were not introduced.
-7. Ten Wave-1 parts now use bundled GLB meshes (`apps/web/public/models`); the other 19 parts still render as dimension-accurate primitives. Remaining 3D limitations are listed in `docs/3d-models/QA-REPORT.md`.
-8. ngspice and MuJoCo are host-installed tools (`~/.local/opt/ngspice/bin/ngspice`, `pip install mujoco`); the co-simulation tests skip cleanly if either is missing.
+6. Persistence uses `.data/store.json` (projects/proposals/comments/shares) plus SQLite `.data/breadbox.sqlite` via `sql.js` (auth, users, memberships, invites, commits, chat). Atomic backups are handled by `scripts/backup-data.sh`.
+7. All 100 catalog parts use bundled GLBs (`apps/web/public/models`). Remaining 3D limitations are listed in `docs/3d-models/QA-REPORT.md` and `docs/3d-models/QA-REPORT-WAVE2.md`.
+8. Default CAD runs in-process via `manifold-3d` WASM (watertight STL + 3MF); exact B-rep STEP export is unavailable on that path (`STEP_UNAVAILABLE` diagnostic) unless the optional Python `build123d` worker (`services/cad/generate.py`) is used.
+9. ngspice and MuJoCo are host-installed tools (`~/.local/opt/ngspice/bin/ngspice`, `pip install mujoco`); the co-simulation tests skip cleanly if either is missing.
 
 ## Commit history
 

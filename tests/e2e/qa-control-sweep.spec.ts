@@ -120,7 +120,7 @@ test.describe('QA — control sweep across every mode', () => {
     await page.keyboard.press('Escape');
     await recordClick(page, 'design', page.locator('.outliner-row button[title="Hide"]'), 'Outliner hide');
     await recordClick(page, 'design', page.locator('.outliner-row button[title="Show"]'), 'Outliner show');
-    await recordClick(page, 'design', page.locator('.outliner-row button[title="Lock"]'), 'Outliner lock');
+    await recordClick(page, 'design', page.locator('.outliner-row button[title="Lock position"]'), 'Outliner lock');
     await recordClick(page, 'design', page.locator('.outliner-row button[title="Unlock"]'), 'Outliner unlock');
     await recordClick(page, 'design', page.locator('.topbar button[title*="Undo"]'), 'Undo');
     await recordClick(page, 'design', page.locator('.topbar button[title*="Redo"]'), 'Redo');
@@ -146,14 +146,14 @@ test.describe('QA — control sweep across every mode', () => {
     await page.waitForTimeout(800);
     await recordClick(page, 'wire', page.locator('.wire-mode-chip button', { hasText: /Auto-Arrange/i }), 'Auto-Arrange 2D');
     await page.waitForTimeout(500);
-    const swatches = page.locator('.wire-toolbar .wire-color-btn, .wire-toolbar button[title*="wire"], .w2d-swatch');
+    const swatches = page.locator('.wire-bar .wire-swatch');
     const swatchCount = Math.min(4, await swatches.count());
     for (let i = 0; i < swatchCount; i++) {
       await swatches.nth(i).click({ timeout: 1200 }).catch(() => {});
       clicked.push({ mode: 'wire', label: `Wire color ${i + 1}` });
     }
-    for (const label of ['Snap to Pins', 'Orthogonal', 'Auto-Route']) {
-      const btn = page.locator('.wire-toolbar label, .wire-toolbar button', { hasText: new RegExp(label, 'i') }).first();
+    for (const label of ['Snap to Pins', 'Wire Style|Orthogonal', 'Auto-Route']) {
+      const btn = page.locator('.wire-bar label', { hasText: new RegExp(label, 'i') }).first();
       if (await btn.count()) {
         await btn.click({ timeout: 1200 }).catch(() => {});
         clicked.push({ mode: 'wire', label: `Wire toggle ${label}` });
@@ -161,7 +161,7 @@ test.describe('QA — control sweep across every mode', () => {
         await page.waitForTimeout(120);
       }
     }
-    const filterInput = page.locator('input[placeholder*="Filter pins"], input[aria-label*="Filter"]').first();
+    const filterInput = page.locator('input[placeholder*="Filter pins"], input[aria-label*="Filter pins"]').first();
     if (await filterInput.count()) {
       await filterInput.fill('D7');
       clicked.push({ mode: 'wire', label: 'Netlist filter' });
@@ -183,7 +183,7 @@ test.describe('QA — control sweep across every mode', () => {
       await recordClick(page, 'code', page.locator('.ide-side-tab', { hasText: rightTab }), `Right tab ${rightTab}`);
       await page.waitForTimeout(400);
     }
-    for (const wb of ['Problems', 'Serial Monitor', 'Serial Plotter', 'Logic Analyzer', 'Debugger', 'Build']) {
+    for (const wb of ['Problems', 'Serial Monitor', 'Serial Plotter', 'Logic Analyzer', 'Debugger', 'Build & Output']) {
       await recordClick(page, 'code', page.locator('.wb-tab', { hasText: wb }), `Workbench tab ${wb}`);
       await page.waitForTimeout(150);
     }
@@ -219,10 +219,17 @@ test.describe('QA — control sweep across every mode', () => {
     // ── SIMULATE controls ──
     await page.getByRole('tab', { name: /SIMULATE/i }).click();
     await page.waitForTimeout(1600);
-    await recordClick(page, 'simulate', page.locator('.sim-subswitch button', { hasText: 'RL Studio' }), 'RL Studio subtab');
-    await page.waitForTimeout(400);
-    await recordClick(page, 'simulate', page.locator('.sim-subswitch button', { hasText: 'Sandbox Test' }), 'Sandbox subtab');
-    await page.waitForTimeout(500);
+    await recordClick(page, 'simulate', page.getByTestId('sim-tab-scenarios'), 'Scenarios subtab');
+    await page.waitForTimeout(350);
+    await recordClick(page, 'simulate', page.locator('.sim-subswitch button', { hasText: 'Bench Test' }), 'Bench Test subtab');
+    await page.waitForTimeout(450);
+    const arenaAccordion = page.locator('.sim-accordion-head', { hasText: /Arena Sandbox/i });
+    if (await arenaAccordion.count()) {
+      await recordClick(page, 'simulate', arenaAccordion, 'Expand Arena Sandbox accordion');
+      await page.waitForTimeout(250);
+    }
+    const arenaTab = page.locator('.sim-left-tabs [role="tab"]', { hasText: /Arena & Pose/i });
+    if (await arenaTab.count()) await recordClick(page, 'simulate', arenaTab, 'Arena & Pose tab');
     for (const tool of ['Select', 'Poke', 'Wall', 'Box', 'Cylinder', 'Ramp', 'Carpet', 'Gravel', 'Line', 'Delete', 'Select']) {
       await recordClick(page, 'simulate', page.locator('.arena-tool', { hasText: new RegExp(`^${tool}$`) }), `Arena tool ${tool}`);
       await page.waitForTimeout(80);
@@ -255,7 +262,10 @@ test.describe('QA — control sweep across every mode', () => {
       await soc.fill('50');
       clicked.push({ mode: 'simulate', label: 'Battery SoC slider' });
     }
-    await recordClick(page, 'simulate', page.locator('.telemetry-drawer button[title*="Toggle"], .telemetry-head button, button[aria-label*="Toggle telemetry"]'), 'Telemetry toggle');
+    for (const teleTab of ['Pins & Logic', 'Serial / UART', 'Power & Rails']) {
+      await recordClick(page, 'simulate', page.getByTestId('sim-telemetry-panel').locator('[role="tab"]', { hasText: teleTab }), `Telemetry tab ${teleTab}`);
+    }
+    await expect(page.getByTestId('error-boundary')).toHaveCount(0);
     await page.waitForTimeout(350);
     await page.screenshot({ path: resolve(OUT, '26-simulate-control-sweep.png') });
 

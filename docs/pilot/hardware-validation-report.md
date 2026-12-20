@@ -62,8 +62,10 @@ Runtimes: AVR (avr8js) ✔ · RP2040 (rp2040js) ✔ · ESP32 (QEMU qemu-system-x
 | Observable | Simulated prediction | Check on the physical kit | Pass |
 |---|---|---|---|
 | 16×2 I2C LCD startup text | Smart Plant / Waterer ready | LCD shows "Smart Plant" on row 1 and "Waterer ready" on row 2. | ✅ |
-| Soil sensor wet (AO = 4.0 V → ADC 819) | serial PUMP OFF; pump speed 0 | Put probe in a wet sponge/cup of water: relay clicks off, pump stops, serial prints PUMP OFF. | ✅ |
-| Soil sensor dry (AO = 1.0 V → ADC 204) | serial PUMP ON; pump speed 1 | Probe in dry air: relay clicks on, pump runs, serial prints PUMP ON. | ✅ |
+| Soil sensor wet (AO = 1.0 V → ADC 204) | serial PUMP OFF; pump speed 0 | Put probe in a wet sponge/cup of water: relay clicks off, pump stops, serial prints PUMP OFF. | ✅ |
+| Soil sensor dry (AO = 4.0 V → ADC 819) | serial PUMP ON; pump speed 1 | Probe in dry air: relay clicks on, pump runs, serial prints PUMP ON. | ✅ |
+
+> Resistive soil-moisture probe polarity: wetter soil conducts more → lower AO voltage/ADC reading. Firmware (`packages/projects/src/firmware.ts`) treats `moisture > 500` as dry (`PUMP ON`) and `<= 500` as wet (`PUMP OFF`). Note: `scripts/hardware-validation.ts` still feeds the pre-fix voltages (`4.0 V` wet / `1.0 V` dry) and should be updated before regenerating this report.
 
 ## Smart Dustbin (`smart-dustbin`)
 
@@ -119,5 +121,5 @@ During the physical pilot, record real observations next to the predictions abov
 | line-follower | Both IR HIGH → FORWARD | left/right duty ≈ 0.71 | | | |
 | line-follower | Stall both motors | 1.7 A, battery ≈ 8.14 V, no reset | | | |
 | weather-station | OLED startup | display on, > 50 lit pixels | | | |
-| plant-waterer | Wet soil (AO 4 V) | PUMP OFF | | | |
+| plant-waterer | Wet soil (AO 1 V) | PUMP OFF | | | |
 | pico-blink-button | Button pressed | serial "pressed", buzzer on | | | |

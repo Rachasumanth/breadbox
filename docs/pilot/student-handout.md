@@ -47,7 +47,7 @@ Nothing changes until you press **Accept**. Always read the summary and check th
 ## 6. Build it for real (BOM, CAD, Firmware)
 
 - **BOM tab** → **⬇ Build guide + CSV files**: parts list with prices, wiring table, step-by-step assembly guide.
-- **CAD tab** → **Generate** an enclosure or mounting plate. Check DFM results (watertight, wall thickness, overhang). Download STL/STEP.
+- **CAD tab** → **Generate** an enclosure or mounting plate. Check DFM results (watertight, wall thickness, overhang). Download STL/3MF (exact STEP export is unavailable on the default `manifold-3d` path; it requires the optional Python `build123d` worker).
 - **Firmware tab** → **⚡ Flash via USB** (Chrome/Edge) or **⬇ HEX** for Arduino IDE.
 - Assemble following the guide. If something does not work, compare with the simulation and check your wiring.
 

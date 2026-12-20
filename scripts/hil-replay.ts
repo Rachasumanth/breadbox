@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: AGPL-3.0-only
 /**
  * Replay a recorded HIL serial log (from a real board or the simulator) and check telemetry.
  *

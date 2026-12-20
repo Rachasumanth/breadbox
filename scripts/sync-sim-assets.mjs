@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
 // Copy runtime WASM assets for the client simulation engine into apps/web/public.
 // Generated files are gitignored; run automatically before dev/build.
 // NOTE: ONNX Runtime Web assets are served/copied from node_modules by

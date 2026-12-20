@@ -1,4 +1,15 @@
 import { defineConfig } from '@playwright/test';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+function resolveChromeExecutable(): string | undefined {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH;
+  const candidates = ['/usr/bin/google-chrome', join(homedir(), '.local/bin/google-chrome')];
+  return candidates.find((p) => existsSync(p));
+}
+
+const executablePath = resolveChromeExecutable();
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -13,7 +24,7 @@ export default defineConfig({
     viewport: { width: 1440, height: 900 },
     headless: true,
     launchOptions: {
-      executablePath: process.env.CHROME_PATH ?? '/usr/bin/google-chrome',
+      ...(executablePath ? { executablePath } : {}),
       args: ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-webgl', '--ignore-gpu-blocklist'],
     },
   },

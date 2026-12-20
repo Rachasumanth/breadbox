@@ -9,17 +9,32 @@ Drag Arduino modules onto a 3D workbench, wire pins, catch electrical/power/mech
 
 ## Quick start
 
-Requirements: Node 24+; `arduino-cli` with the `arduino:avr` core and libraries (`Servo`, `Adafruit GFX Library`, `Adafruit SSD1306`, `DHT sensor library`, `LiquidCrystal I2C`); `esp32:esp32` core for ESP32 builds; `rp2040:rp2040` (arduino-pico) for Pico builds; Python 3 with `build123d`, `trimesh`, `numpy` (CAD/DFM) and `mujoco` (T3 co-simulation); `ngspice` binary (`BREADBOX_NGSPICE_BIN` or `~/.local/opt/ngspice/bin/ngspice` or PATH); Espressif QEMU `qemu-system-xtensa` (`BREADBOX_QEMU_BIN` or `~/.local/opt/esp-qemu/qemu/bin/qemu-system-xtensa` or PATH) for ESP32 simulation.
+Requirements: Node 24+; `arduino-cli` with the `arduino:avr` core and libraries (`Servo`, `Adafruit GFX Library`, `Adafruit SSD1306`, `DHT sensor library`, `LiquidCrystal I2C`); `esp32:esp32` core for ESP32 builds; `rp2040:rp2040` (arduino-pico) for Pico builds. Default CAD uses the in-process `manifold-3d` WASM kernel (STL + 3MF); Python 3 with `build123d`, `trimesh`, `numpy` is only needed for optional B-rep/STEP exports (`services/cad/generate.py`). Optional co-sim and ESP32 emulation require `mujoco`, `ngspice` (`BREADBOX_NGSPICE_BIN` or `~/.local/opt/ngspice/bin/ngspice` or PATH), and Espressif QEMU `qemu-system-xtensa` (`BREADBOX_QEMU_BIN` or `~/.local/opt/esp-qemu/qemu/bin/qemu-system-xtensa` or PATH).
 
 ```bash
-cp .env.example .env        # then set FIREWORKS_API_KEY (and FIREWORKS_PROJECT_ID)
+cp .env.example .env        # then set AUTH_SECRET (prod) and provider keys (e.g. FIREWORKS_API_KEY)
 npm install
-npm run build:web           # builds apps/web/dist (served by the API; also syncs MuJoCo/ORT wasm assets)
+npm run build:web           # builds apps/web/dist (served by the API; syncs mujoco.wasm via scripts/sync-sim-assets.mjs)
 npm run start:api           # http://localhost:4311  (API + web UI)
 
 # Optional: detached RL training engine (FastAPI + MuJoCo + Stable-Baselines3) on :8000
 cd backend/rl_engine && python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt
-.venv/bin/python -m uvicorn rl_engine.main:app --host 0.0.0.0 --port 8000   # or: npm run rl:dev
+.venv/bin/python -m uvicorn rl_engine.main:app --host 127.0.0.1 --port 8000   # or: npm run rl:dev
+```
+
+For containerized deployment (root `docker-compose.yml`, non-root `10001:10001`, localhost-bound by default; optional internal-only `--profile rl` network):
+
+```bash
+cp .env.example .env        # fill in AUTH_SECRET, RL_INTERNAL_TOKEN (if using RL), and provider keys
+docker compose up -d --build
+# optional detached RL engine (build RL image first):
+docker compose --profile rl up -d
+```
+
+For safe atomic backups of `.data/` (`store.json`, `breadbox.sqlite` with integrity check, `offers-snapshot.json`; excludes `auth-secret` unless `--include-auth-secret`, writes SHA-256 checksums, rotates old archives):
+
+```bash
+scripts/backup-data.sh [--data-dir .data] [--out-dir .backups] [--keep 14] [--dry-run] [--include-auth-secret]
 ```
 
 For frontend development with hot reload:
@@ -29,25 +44,22 @@ npm run dev:api             # API on :4311
 npm run dev:web             # Vite on :5173 (proxies API routes to :4311)
 ```
 
-### Environment (`.env`, gitignored)
+### Environment (`.env`, gitignored — full template in [`.env.example`](.env.example))
 
 | Variable | Purpose |
 |---|---|
-| `FIREWORKS_API_KEY` | Fireworks API key (the project key from the Fireworks project) |
-| `FIREWORKS_PROJECT_ID` | Fireworks project id (informational, shown in `/health`) |
-| `FIREWORKS_BASE_URL` | `https://api.fireworks.ai/inference/v1` |
-| `FIREWORKS_MODEL` | Default model, e.g. `accounts/fireworks/models/deepseek-v4p1-flash-1214` |
-| `FIREWORKS_MODEL_FRONTIER` | Escalation model (`auto`) |
-| `ARENA_API_KEY` / `ARENA_API_KEYS` | Arena AI fallback key(s) for the agent backend (`https://api.arena.ai/v1`, OpenAI-compatible). Auto chain: Fireworks → Arena (per key, in order) → local deterministic |
-| `ARENA_API_KEY_2..5` | Additional Arena keys, tried in order |
-| `ARENA_BASE_URL` | `https://api.arena.ai/v1` |
-| `ARENA_MODEL` | Arena model, e.g. `deepseek-v4p1-flash-1214` |
-| `AGENT_PROVIDER` | Pin the agent backend provider: `auto` \| `fireworks` \| `arena` \| `local` (default `auto`) |
-| `TAVILY_API_KEY` / `BRAVE_API_KEY` / `SERPER_API_KEY` | Optional web-search API keys for the agent's `research_web` tool (used first, in that order; without keys it falls back to DuckDuckGo/Bing/Wikipedia) |
-| `API_PORT` | API port (default `4311`) |
-| `RL_ENGINE_URL` | Detached RL engine URL proxied by the API at `/api/rl/*` (default `http://127.0.0.1:8000`) |
+| `NODE_ENV` / `API_PORT` / `LOG_LEVEL` | Runtime mode (`production` enables Secure cookies and disables OTP logs), API port (`4311`), Fastify log level (`info`) |
+| `PUBLIC_ORIGIN` / `AUTH_SECRET` / `COOKIE_SECURE` / `AUTH_DEV_LOG_OTP` | Auth magic-link origin, HMAC session secret (required in production; auto-generated `.data/auth-secret` in dev), cookie flag, dev OTP logging |
+| `AUTH_EMAIL_FROM` / `RESEND_API_KEY` / `SMTP_*` | Optional email delivery for magic links and OTP codes (Resend preferred, SMTP fallback) |
+| `FIREWORKS_API_KEY` / `FIREWORKS_PROJECT_ID` / `FIREWORKS_BASE_URL` / `FIREWORKS_MODEL` / `FIREWORKS_MODEL_FRONTIER` / `FIREWORKS_AUDIO_MODEL` | Primary Fireworks OpenAI-compatible inference, routing, and optional audio transcription |
+| `ARENA_API_KEYS` / `ARENA_API_KEY..5` / `ARENA_BASE_URL` / `ARENA_MODEL*` / `AGENT_PROVIDER` | Optional Arena AI fallback chain (`auto` tries Fireworks → Arena → deterministic local fallback) |
+| `AGENT_MAX_*` / `AGENT_GUEST_MAX_*` / `AGENT_ALLOW_EXTERNAL_TOOLS` / `ALLOW_LOCAL_SKILL_URLS` | Server-enforced agent concurrency/budget ceilings and security toggles (keep external tools & local skill URLs `false` in production) |
+| `TAVILY_API_KEY` / `BRAVE_API_KEY` / `SERPER_API_KEY` | Optional web-search API keys for `research_web` (fallback: public search scraping) |
+| `TRANSCRIBE_API_URL` / `TRANSCRIBE_API_KEY` / `TRANSCRIBE_MODEL` / `TRANSCRIBE_WHISPER_MODEL` / `TRANSCRIBE_DISABLE_LOCAL` | Optional voice transcription endpoint and local Whisper fallback controls |
+| `RL_ENGINE_URL` / `RL_INTERNAL_TOKEN` / `RL_CORS_ORIGINS` / `RL_MAX_WORKERS` / `BREADBOX_RL_DATA` | Detached RL engine proxy URL (`http://127.0.0.1:8000`; `http://rl-engine:8000` in Compose), shared internal token, CORS allowlist, worker limits |
+| `BREADBOX_PYTHON` / `BREADBOX_ARDUINO_CLI` / `BREADBOX_NGSPICE_BIN` / `BREADBOX_QEMU_BIN` / `SOURCING_DELAY_MS` | Optional local binary overrides and sourcing request delay |
 
-The AI backend uses Fireworks' OpenAI-compatible `/chat/completions` endpoint with tool calling. See `cloud/agent-service/src/fireworks.ts`.
+See `.env.example` for every variable, comment, and default, and `packages/breadbox-agent-sdk/src/providers.ts` (plus legacy `cloud/agent-service/src/fireworks.ts`) for provider wiring.
 
 ---
 
@@ -55,7 +67,7 @@ The AI backend uses Fireworks' OpenAI-compatible `/chat/completions` endpoint wi
 
 | Area | Status | Evidence |
 |---|---|---|
-| Component catalog ("digital DNA") | **29 parts** including ESP32 DevKit V1 and Raspberry Pi Pico (RP2040) with board rules | `npm run catalog:validate` → `catalog ok: 29 parts` |
+| Component catalog ("digital DNA") | **100 parts** (29 curated base + 71 global top-100 additions), including Uno, Nano, ESP32 DevKit V1, and Raspberry Pi Pico (RP2040) | `npm run catalog:validate` → `catalog ok: 100 parts, version 0.1.0` |
 | Deterministic verifiers (T0 ERC + mechanical + T2 power) | **20+ ERC rules** (AVR + ESP32 strapping/input-only/flash/ADC2+Wi-Fi/5V-on-3.3V, UART/PWM/ADC/I2C/GPIO overload/missing ground/voltage/VIN/collisions) + algebraic DC power-rail solver (5 V and 3.3 V boards) + deterministic one-click fixes | `npm run bench` → **54 cases, 41/41 faults caught (100%), 0/13 controls flagged** |
 | Real firmware compile | `arduino-cli` with `arduino:avr` core; structured compile diagnostics | `compile: true 18184 bytes` in ~1.5 s (cached in memory) |
 | Instruction-accurate simulation (T1) | `avr8js` CPU + timers + USART + GPIO + TWI + ADC; device models for LED, button, buzzer, SSD1306 OLED (I2C framebuffer), 16×2 LCD (PCF8574 I2C), HC-SR04, servo, TT motor via L298N/TB6612, relay/pump, analog sensors | `packages/sim/src/sim.test.ts` — 6 tests, all 5 AVR projects compile & simulate |
@@ -63,24 +75,24 @@ The AI backend uses Fireworks' OpenAI-compatible `/chat/completions` endpoint wi
 | T3 co-simulation (ngspice + MuJoCo) | ngspice 47 SPICE transient (battery Rint, driver drop, motor R/L/back-EMF, bulk cap, base load) coupled to a MuJoCo articulated 2-wheel rover (torque = kt·I(t)); API `POST /cosim` | `packages/physics` tests (4): 2S pack 0.70→1.72 A / 8.30→8.14 V, rover 0.78 m; 9V PP3 deeper sag; blocked wheels stop; matches analytic solver within 2% |
 | T3 coupled power physics (AVR in-browser) | Motor current from real PWM duty/stall → battery Rint sag → regulator dropout → bulk-cap RC smoothing → **brownout reset restarts firmware** | `packages/sim/src/t3.test.ts` — 3 tests (2S pack stable, 9V PP3 sags, weak pack browns out) |
 | ESP32 (M2) | ESP32 DevKit V1 catalog part + board rules, ESP32-specific ERC, 3.3 V power rail (`wifi_burst`), real `esp32:esp32` compile → `.bin`, **working QEMU runtime** (`qemu-system-xtensa`, flash image merge, UART0 serial) + `esp32-blink-button` template | `packages/sim/src/esp32.test.ts` (4) + `esp32-qemu.test.ts` (4): boots real firmware, captures `ESP32 ready` + loop output; Wi-Fi radio not emulated |
-| Parametric CAD + DFM (M2) | build123d exact B-rep: mounting plate (mount-frame holes) and enclosure + lid (screw bosses, USB cutout) → STL + STEP; trimesh DFM (watertight, volume, overhang %, wall thickness, clearance, interference) | `packages/cad` tests (4) + `services/cad/generate.py`; CAD tab with 3D STL preview |
+| Parametric CAD + DFM (M2) | Default in-process **`manifold-3d` WASM** kernel (watertight STL + 3MF; mounting plates, enclosures, custom boolean solids); optional Python `build123d` + `trimesh` worker (`services/cad/generate.py`) adds exact B-rep STEP when configured | `packages/cad` tests; `ExportKit` honestly reports `STEP_UNAVAILABLE` when no real STEP payload is produced |
 | Regional sourcing (M2) | Robocraze (Shopify) + Zbotic (WooCommerce) adapters, token matching, snapshot overlay, graceful 429/403 fallback; BOM shows pricing source + sync button | `packages/sourcing` tests (6); live endpoints rate-limited/blocked from this network |
 | Sharing, classroom & comments (M2) | Read-only `/share/<token>` workbench, share modal, teacher classroom overview (assignments + checks + comments), comments API/UI | API + UI tested via HTTP; read-only route |
 | Yjs multiplayer (M3) | Granular Yjs document mapping, WebSocket hub `/collab/:projectId` with presence + persistence, browser client with online pill + selection presence | `packages/collab` tests (3) + `apps/api/src/collab.test.ts` (two-client WS sync) |
-| Pilot & hardware validation scripts (M3) | `pilot:validate` (full bench report for all 7 projects incl. RP2040), `pilot:score` (go/no-go scorecard from results JSON), `hil:replay` (parse recorded `@B:` serial logs + compare pins) | `npm run pilot:validate` → 7/7 projects PASS; `npm run pilot:score` → GO; `npm run hil:replay` → matches |
-| Catalog contribution workflow | Done | `CONTRIBUTING.md`, `docs/catalog-contribution.md`, PR template, draft JSON validation in `catalog:validate`, catalog invariant tests | `CONTRIBUTING.md`, `docs/catalog-contribution.md`, `packages/catalog/src/catalog.test.ts` |
+| Pilot & hardware validation scripts (M3) | `pilot:validate` (full bench report for all 8 templates incl. RP2040 and ESP32 QEMU), `pilot:score` (go/no-go scorecard from results JSON), `hil:replay` (parse recorded `@B:` serial logs + compare pins) | `npm run pilot:validate` → 8/8 projects PASS; `npm run pilot:score` → GO; `npm run hil:replay` → matches |
+| Catalog contribution workflow | `CONTRIBUTING.md`, `docs/catalog-contribution.md`, PR template, draft JSON validation in `catalog:validate`, catalog invariant tests | `CONTRIBUTING.md`, `docs/catalog-contribution.md`, `packages/catalog/src/catalog.test.ts` |
 | HIL telemetry (M3) | `@B:{json}` serial protocol, firmware instrumentation (`breadbox_telemetry.h`, 115200 baud), parser + compare, UI HIL bench connect | `packages/sim/src/hil.test.ts` instruments + compiles + simulates telemetry frames from emulated UART |
-| MCP adapter (M3) | stdio JSON-RPC MCP server exposing all 15 tools to external agents | `cloud/mcp-server` test (initialize/list/call/mutate) |
-| Bench export + CI/Docker | `bench:export` → cases.jsonl/predictions.jsonl/summary.json; GitHub Actions (core/AVR/ESP32/CAD); Dockerfile + compose | `npm run bench:export`; files in `.github/workflows`, `Dockerfile`, `infra/` |
+| MCP adapter (M3) | stdio JSON-RPC MCP server exposing Breadbox tools to external agents | `cloud/mcp-server` tests |
+| Bench export + CI/Docker | `bench:export` → cases.jsonl/predictions.jsonl/summary.json; GitHub Actions; `Dockerfile` + root `docker-compose.yml` + `scripts/backup-data.sh` | `npm run bench:export`; `.github/workflows`, `Dockerfile`, `docker-compose.yml` |
 | 100-part IoT catalog + working 3D | 29 curated parts + 71 global top-100 additions (boards, sensors, actuators, drivers, displays, connectivity, power, passives, mechanical); **100 GLB models**, 90 built in Wave 2 with simulation-bound `ANIM_*` nodes; 1,034,823 triangles, 36.7 MB | `npm run catalog:validate` → 100 parts; `npm run models:sync` → 100/100; `docs/3d-models/QA-REPORT-WAVE2.md`; `assets/models3d/_qa/all-100-contact-sheet.png` |
-| 5 canonical student projects | Line follower, obstacle-avoiding rover, weather station, smart plant waterer, smart dustbin — full wiring + Arduino sketches | `packages/projects`, all pass ERC + power with zero diagnostics |
-| AI agent harness (Fireworks) | 15 typed tools over the same tool surface as the UI (scene, catalog, wiring, ERC, power, firmware, compile, simulation incl. stall events, BOM); staged proposals with diff, verifier report, accept/reject; anchor locks; turn/token budgets | 4 live runs: `led-button`, `from-scratch`, `fix-9v` (diagnosed 9V sag → 2S pack + TB6612 swap), HTTP `/agent` |
-| Web app ("Figma for robotics") | **Tactile Hardware UI** + 100 working GLB component models (light workbench chrome, Inter + JetBrains Mono, signal-orange actions): Welcome dashboard, Design, Wire, Code (split editor + live 3D pin reference), Simulate (3D fault callouts, virtual-environment sliders, power/scope/serial telemetry, AI Co-Pilot), Export Kit (BOM / STL / step-by-step wiring / flash; real `.zip` download). Three.js workbench (orbit/zoom, click-select, labels, wire tubes, 3D pin picking, ghost-diff preview, STL preview), live collaboration presence, Share, Classroom | `apps/web/dist` served at `http://localhost:4311/`; verified at 1512×900, 1280×800, 1024×768 and 390×844 (no console errors) |
-| API server | Fastify modular monolith: projects, templates, catalog, verify, power, compile, simulate (T3 stalls), bom, fix, agent, proposals, artifacts/guide, cad/generate, sourcing, share, comments, classroom, WebSocket collab | `GET /health` etc. |
+| 8 starter project templates | Line follower, obstacle rover, weather station, smart plant waterer, smart dustbin, ESP32 weather station, Pico blink+button, ESP32 blink+button | `packages/projects` |
+| AI agent runtime & SDK | Production runs use `packages/breadbox-agent-sdk` + `backend/agent-runtime` (SSE streaming, session auth, verifier gate, staged proposals). Shared API/MCP tool registry (`packages/tool-registry`) exposes **21 tools**; legacy `cloud/agent-service` remains for `npm run smoke` | `packages/breadbox-agent-sdk`, `backend/agent-runtime`, `packages/tool-registry` |
+| Web app ("Tactile Hardware UI") | Light workbench chrome, Inter + JetBrains Mono, signal-orange actions: Welcome, Design, Wire, Code, Simulate (WebGPU/WebGL2 + MuJoCo WASM), Export Kit (BOM / STL / 3MF / honest STEP status / wiring steps / flash; client-side ZIP). `apps/web/dist` is ~80 MB (`models/` 37 MB, `ort-assets/` 28 MB, `assets/` 6.6 MB, `wasm/` 5.9 MB, `parts/` 3.3 MB, `fonts/` 84 KB); `ort-assets/` is served/copied from `node_modules` by `ortAssetsPlugin()` in `apps/web/vite.config.ts` rather than duplicated in `public/` | `apps/web/dist` served at `http://localhost:4311/` |
+| API server & auth | Fastify modular monolith with cookie/Bearer sessions (`apps/api/src/auth.ts`: guest session, email OTP, magic link) + SQLite (`breadbox.sqlite` via `sql.js`) alongside JSON (`store.json`). Session required for agent, transcribe, fix, sourcing sync, classroom, and opening projects; verified email required for cloud project writes and backend VM RL jobs | `GET /health`, `/api/auth/*`, `/api/rl/*`, etc. |
 
 ### Frontend — Tactile Hardware UI
 
-The web client (`apps/web`) was rebuilt to match the mockups in `UI/` (desktop ≥1024px floating chrome; mobile <768px bottom sheet + 4-tab nav):
+The web client (`apps/web`) uses a tactile hardware chrome (desktop ≥1024px floating cards; mobile <768px bottom sheet + 4-tab nav):
 
 - **Design tokens** — `apps/web/src/styles.css`: `#F4F4F2` dot-grid canvas, white/putty floating cards with 1px `#D8D8D2` hairlines, `#FF5500` signal orange, `#00B86B` emerald, `#F59E0B` amber, `#E02424` crimson, `#EAEAE5` LCD readout wells; self-hosted Inter + JetBrains Mono (`apps/web/public/fonts`) with tabular numerals; 1.5px monoline icons (`src/ui/icons.tsx`).
 - **Screens** — Welcome dashboard & onboarding (starter templates, AI prompt, recent projects, parts rail, AI welcome panel) · Design (Parts/Outliner, 2-col isometric part tiles with drag ghost, 3D overlays, Inspector with Transform / Electrical Specs / Pinout + Auto-wire, AI Agent panel with Guide/Co-Build/Auto-Pilot dial, tool dock + layers card) · Wire (grouped Netlist & Pins with Connected/Active Route/Floating badges, wire colour swatches + snap/orthogonal/auto-route toggles, net inspector with length/resistance/current) · Code (file tabs, syntax-highlighted editor with transparent textarea overlay, gutter pin tracing → live 3D pin callout, output terminal, AI Code Assistant) · Simulate (3D fault callouts pinned to anchored components, virtual-environment sliders, power budget + LCD-style scopes + serial monitor, telemetry drawer, AI fix proposal) · Export Kit (BOM with checkable rows, STL cards from real build123d output, step-by-step wiring with active-step wire tags in 3D, WebSerial flash checklist; client-side ZIP writer in `src/zip.ts`).
@@ -131,7 +143,7 @@ Breadbox now carries a **100-part global top-100 IoT catalog** with **100 workin
 - **Unified Digital Twin Compiler** (`packages/digital-twin`): `ProjectDoc + catalog → DigitalTwinManifest` embedding canonical **MJCF + URDF** strings, mechanical graph (bodies, inertia, wheel/servo joints), sensor mounts (HC-SR04 cone on the scan-servo child joint, IR line sensors, IMU, encoders), electrical netlist (2S 18650 OCV curve, regulator foldback, L298N drop, wiring faults), arena spec, real-time electrical solver and analytic raycast. TS ↔ Python parity is locked by fixtures.
 - **Client WebGPU sandbox** (`apps/web/src/sim/`): Three.js `WebGPURenderer` (automatic WebGL2 fallback) + Web Worker running **MuJoCo WASM** at 240 Hz substeps / 60 Hz frames, closed-loop with AVR firmware (`avr8js`), ONNX Runtime Web policies (WebGPU → WASM), real electromechanical coupling (battery sag, back-EMF, stall current, 5V rail foldback → real MCU brownout reset), 9-ray ultrasonic raycast, TSL compute batched raycast (WebGPU) with CPU fallback, arena builder (walls/boxes/cylinders/ramps/friction patches, drag/scale/rotate/delete), poke tool, battery SoC, domain randomization preview, 4 camera modes, passive real telemetry.
 - **Detached RL engine** (`backend/rl_engine/`): FastAPI + SQLite (WAL) + detached OS-process workers, Gymnasium env built from the same manifest/MJCF, Stable-Baselines3 PPO with domain randomization, 4 task presets + Fireworks prompt-to-reward, WebSocket stream of real metrics + eval rollout keyframes, artifacts `policy.onnx`, `policy.json`, int8 `policy_weights.h` + zero-dependency `breadbox_policy.h`, policy-driven `.ino` + `firmware_bundle.zip`. Jobs keep training if the browser closes or the API restarts; the browser reconnects and can load the checkpoint into the 3D arena.
-- **Sim-to-real export**: `Export Kit → RL Policy` compiles the generated policy sketch with `arduino-cli`, exposes the `.hex`, and “Download Complete Kit” bundles BOM, wiring guide, STLs/STEP, policy ONNX/headers/sketch/zip under `rl-policy/`.
+- **Sim-to-real export**: `Export Kit → RL Policy` compiles the generated policy sketch with `arduino-cli`, exposes the `.hex`, and “Download Complete Kit” bundles BOM, wiring guide, STLs/3MF (plus STEP only when produced by the optional `build123d` worker), and policy ONNX/headers/sketch/zip under `rl-policy/`.
 
 ### Live agent runs (Fireworks, project key `fw_…`)
 
@@ -149,31 +161,40 @@ breadbox/
     web/                  React + Vite + Three.js editor (built to apps/web/dist)
     api/                  Fastify API + static serving of the web build
     worker/               (reserved for cloud jobs: compile/CAD/QEMU)
+  backend/
+    agent-runtime/        Production agent HTTP/SSE runtime (session-authenticated)
+    compiler/             Compiler backend helper package
+    rl_engine/            FastAPI + MuJoCo + Stable-Baselines3 detached RL training engine
   cloud/
-    agent-service/        PROPRIETARY: Fireworks client, prompt, orchestrator, diff, smoke CLI
+    agent-service/        PROPRIETARY: legacy Fireworks smoke CLI & orchestrator
+    mcp-server/           MCP stdio server exposing Breadbox tools to external agents
   packages/
     schema/               Zod schemas: ProjectDoc, ComponentPackage, Diagnostic
     catalog/              100 parts (29 base + 71 top-100 additions) + validation scripts
-    projects/             5 canonical project fixtures + Arduino sketches
+    projects/             8 starter project templates + Arduino/ESP32/RP2040 sketches
     verifiers/            netlist, ERC rules, power-rail solver, deterministic fix patches
-    sim/                  arduino-cli compile service, Intel HEX parser, avr8js runtime + devices
-    tool-registry/        Typed tools shared by UI/API/agent (OpenAI tool schemas)
+    sim/                  arduino-cli compile service, Intel HEX parser, avr8js/rp2040/ESP32-QEMU runtimes
+    tool-registry/        21 typed tools shared by API and MCP server
+    breadbox-agent-sdk/   Production agent SDK (tools, guards, context, providers, skills)
+    digital-twin/         Unified Digital Twin compiler (MJCF + URDF + electrical solver + parity fixtures)
+    firmware-templates/   Board firmware templates
+    physics/              Co-simulation client wrapper (calls services/physics)
     artifacts/            BOM CSV, wiring CSV, markdown build guide + assembly steps
     flash/                STK500/optiboot AVR flashing + mock bootloader for tests
-    cad/                  build123d CAD request/runner wrapper (calls services/cad)
+    cad/                  manifold-3d WASM CAD engine + optional build123d runner
     sourcing/             Robocraze/Zbotic adapters, matching, offers snapshot overlay
     collab/               Yjs ProjectDoc ↔ Y.Doc mapping + granular diff
     telemetry/            HIL @B:{json} protocol parser + firmware instrumentation + log summary
-    cad/, artifacts/ ...  see above
-  cloud/
-    mcp-server/           MCP stdio server exposing all tools to external agents
+    ui/                   Shared UI helpers
   services/
-    cad/generate.py       build123d + trimesh CAD/DFM worker
+    cad/generate.py       Optional Python build123d + trimesh CAD/DFM worker (adds B-rep STEP)
+    physics/co_sim.py     ngspice + MuJoCo transient co-simulation worker
+  scripts/                Validation, sync, image/model helpers, and backup-data.sh
   assets/models3d/        100 model sources/GLBs/QA renders, 15 batch folders, contact sheets
   bench/                  Planted-fault benchmark (cases, runner, export, vitest gate)
   docs/                   design-argument.md, implementation-plan.md, STATUS.md, 3d-models/, adr/, pilot/
-  .github/workflows/      CI (core, AVR sim, ESP32, CAD)
-  Dockerfile, infra/      All-in-one image + docker-compose
+  .github/workflows/      CI pipeline
+  Dockerfile, docker-compose.yml, .env.example, infra/  Container build, production Compose stack, env template, legacy compose
 ```
 
 ### Scripts
@@ -203,9 +224,15 @@ breadbox/
 | `npm run rl:dev` | Run the detached RL engine API on `:8000` |
 | `npm run rl:test` | Run the RL engine pytest suite |
 
-### API endpoints
+### API endpoints & auth
 
-`GET /health` · `GET /catalog` · `GET /templates` · `GET/POST /projects` · `GET/PUT/DELETE /projects/:id` · `POST /verify` · `POST /power` · `POST /compile` · `POST /simulate` (inputs + stalls) · `POST /bom` · `POST /fix` · `POST /cosim` · `POST /agent` · `GET /proposals/:id` · `POST /proposals/:id/accept|reject` · `POST /artifacts/guide` · `POST /cad/generate` · `GET /sourcing/status` · `POST /sourcing/sync` · `POST /projects/:id/share` · `GET /share/:token` · `GET/POST /projects/:id/comments` · `GET /classroom/overview` · `WS /collab/:projectId` · `/api/rl/*` (proxied to the RL engine: jobs, stop/resume, WebSocket stream, rollout, artifacts, reward-prompt)
+Public / open endpoints: `GET /health` · `GET /catalog` · `GET /templates` · `GET /sourcing/status` · `GET /share/:token` · `POST /verify` · `POST /power` · `POST /compile` · `POST /simulate` · `POST /bom` · `POST /artifacts/guide` · `POST /cad/generate` · `POST /cosim` · `/api/auth/*` (guest session, OTP, magic link, logout)
+
+Session required (guest or verified email): `GET /projects/:id` · `POST /fix` · `POST /agent` (legacy; deprecated) · `POST /api/agent/run` · `POST /api/agent/transcribe` · `POST /sourcing/sync` · `GET /classroom/overview` · `GET /proposals/:id` · `POST /proposals/:id/accept|reject` · `WS /collab/:projectId`
+
+Verified email required: `POST /projects` · `PUT /projects/:id` · `DELETE /projects/:id` · backend VM RL training & reward generation under `/api/rl/*`
+
+Social & collaboration routes: `POST /projects/:id/share` · `GET/POST /projects/:id/comments` · `/api/invites/*` · `/api/projects/:id/{invites,members,chat,commits}` · `/api/commits/:id{/restore}`
 
 ---
 
@@ -217,8 +244,8 @@ ProjectDoc (Zod) ──► Netlist ──► Verifiers (ERC, power, collision) �
        │                  └──► AvrSimulator (avr8js + device models) ◄── arduino-cli compiled HEX
        │
        ├──► 3D editor (Three.js)          [student]
-       ├──► Tool registry (15 tools) ◄──── Fireworks agent orchestrator (staged proposals) [cloud]
-       └──► Artifacts: BOM (INR offers), wiring table, firmware HEX
+       ├──► Tool registry (21 tools) / SDK ◄─ Agent runtime (SSE, staged proposals)
+       └──► Artifacts: BOM (INR offers), wiring table, firmware HEX, STL/3MF
 ```
 
 - **One canonical document** (`ProjectDoc`) with referential-integrity validation.
@@ -233,7 +260,8 @@ ProjectDoc (Zod) ──► Netlist ──► Verifiers (ERC, power, collision) �
 - **Live vendor price sync** is blocked/rate-limited from this network (Robocraze 429, Zbotic 403); adapters are fixture-tested and fall back to curated INR prices.
 - **Physical hardware steps** (WebSerial flashing, HIL from a real board) are covered by protocol-level tests (STK500 mock bootloader, telemetry from emulated UART) but not on physical boards in this environment.
 - **Student pilots** are prepared (`docs/pilot/`) but not executed here.
-- Persistence is a JSON file (`.data/store.json`); Postgres/Redis and Docker/CI were not executed in this environment (Docker unavailable).
+- Persistence uses `.data/store.json` (projects/proposals/comments/shares) plus SQLite `.data/breadbox.sqlite` via `sql.js` (auth, users, sessions, memberships, invites, commits, chat). Use `scripts/backup-data.sh` for atomic backups.
+- **STEP export:** the default in-process `manifold-3d` WASM CAD kernel produces watertight **STL + 3MF** and does **not** emit STEP (`STEP_UNAVAILABLE` diagnostic). Exact B-rep STEP requires the optional Python `build123d` worker (`services/cad/generate.py`).
 - 3D models: all 100 catalog parts use bundled GLBs (10 hand-built Wave-1 models + 90 batch-built Wave-2 working models). Passive/mechanical parts are static by nature; new boards beyond Uno/Nano/ESP32/Pico are catalogued with boardRules and working 3D status nodes but are not compiled/simulated yet; generic displays (TM1637/MAX7219/ILI9341/WS2812B/RGB) animate from clock/activity rather than protocol emulation. See `docs/3d-models/QA-REPORT-WAVE2.md` for details.
-- `ngspice` transient co-simulation is replaced by the deterministic T3 coupled DC/RC power model.
+- **Co-simulation:** `POST /cosim` runs `services/physics/co_sim.py` (ngspice transient + MuJoCo) when both host binaries are installed; the in-browser AVR simulator uses the deterministic T3 coupled DC/RC power model.
 - See `docs/STATUS.md` for the full milestone matrix and evidence.

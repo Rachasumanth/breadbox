@@ -112,7 +112,7 @@ Failures found and fixed while testing RL:
 - `npm run typecheck:web` — clean.
 - `npx vitest run packages/breadbox-agent-sdk backend/agent-runtime packages/cad packages/sim apps/api/src/voice.test.ts apps/web/src/wire2d` — **18 files / 107 tests passed** (includes new `research-env.test.ts`, soil environment test, VFS include test, wiring graphics tests).
 - Playwright `tests/e2e/agent-sdk-visual.spec.ts` + `tests/e2e/sim-environment.spec.ts` + `tests/e2e/wiring-graphics.spec.ts` — **8/8 passed** (1.6 min) on `http://localhost:4311`.
-- Browser environment smoke (`/tmp/opencode/sim-env-smoke.cjs`): Physical environment panel visible; soil 10% → pump speed 1 / serial `PUMP ON`; soil 90% → pump speed 0 / serial `PUMP OFF`; 0 page errors. Screenshots `docs/agent-iot/screenshots/sim-env-dry.png`, `sim-env-wet.png`.
+- Browser environment smoke (temporary local browser script, not checked in): Physical environment panel visible; soil 10% → pump speed 1 / serial `PUMP ON`; soil 90% → pump speed 0 / serial `PUMP OFF`; 0 page errors. Screenshots `docs/agent-iot/screenshots/sim-env-dry.png`, `sim-env-wet.png`.
 - RL: live job `rl_c08745b9b1eb` completed 2048/2048 (reward −15.032, success 0); `prompt_to_reward` direct test returns shaped weights/goal; follow-up exported 18,751 B `policy_weights.h`, compile PASS; backend `npm run rl:test` — **17 passed** (90 s).
 
 ---

@@ -144,6 +144,12 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     const mfPath = resolve(OUT, 'qa-exported.3mf');
     await mfDownload.saveAs(mfPath);
     expect(readFileSync(mfPath).subarray(0, 2).toString()).toBe('PK');
+    // STEP export must either provide a real STEP download button or state why it is unavailable.
+    const firstCard = page.locator('.stl-card').first();
+    const hasStepLink = await firstCard.getByRole('button', { name: /Download STEP/i }).count();
+    const hasStepReason = await firstCard.getByTestId('step-unavailable-reason').count();
+    expect(hasStepLink + hasStepReason).toBeGreaterThan(0);
+    await expect(page.getByTestId('error-boundary')).toHaveCount(0);
     writeFileSync(resolve(OUT, 'qa-stl-validation.json'), JSON.stringify({ stl: check, stlBytes: readFileSync(stlPath).length }, null, 2));
     expect(errors).toEqual([]);
   });
@@ -223,11 +229,12 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     await page.waitForTimeout(400);
     await expect(page.locator('.w2d-wire')).toHaveCount(2);
     // Wire color + routing toggles
-    const swatches = page.locator('.wire-toolbar button[title*="wire"], .w2d-toolbar button, .wire-toolbar .w2d-swatch');
+    const swatches = page.locator('.wire-bar .wire-swatch');
     if (await swatches.count()) await swatches.first().click().catch(() => {});
-    const orthoBtn = page.locator('.wire-toolbar button, .w2d-toolbar button', { hasText: /Orthogonal|Curved|Auto-Route|Snap/i }).first();
+    const orthoBtn = page.locator('.wire-bar label', { hasText: /Wire Style|Orthogonal|Curved/i }).first();
     if (await orthoBtn.count()) await orthoBtn.click().catch(() => {});
     await expect(page.locator('.netlist')).toContainText('D7');
+    await expect(page.getByTestId('error-boundary')).toHaveCount(0);
     await page.screenshot({ path: resolve(OUT, '03-wire-flat-2d.png') });
     expect(errors).toEqual([]);
   });
@@ -249,7 +256,8 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
         await page.waitForTimeout(180);
       }
     }
-    await page.locator('.wb-tab', { hasText: 'Build' }).first().click().catch(() => {});
+    await expect(page.locator('.wb-debugger')).toContainText(/Editor markers only/i);
+    await page.locator('.wb-tab', { hasText: 'Build & Output' }).first().click();
     // Real compile
     await page.locator('.ide-actions button', { hasText: /Verify & Compile/i }).click();
     await page.waitForFunction(
@@ -292,9 +300,13 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     await page.locator('.sim-toolbar .sim-seg', { hasText: 'Orbit' }).click();
     await page.getByTestId('sim-low-power-btn').click();
     await expect(page.getByTestId('sim-low-power-btn')).toHaveClass(/is-on/);
+    await page.getByTestId('sim-engine-popover-btn').click();
     await page.getByTestId('cloud-sim-btn').click();
     await expect(page.getByTestId('cloud-sim-btn')).toContainText(/Cloud Sim: (OK|.*fault)/, { timeout: 20_000 });
-    // Arena tool interaction
+    await page.keyboard.press('Escape');
+    // Arena tool interaction (lives under "Arena & Pose" tab on mobile robots)
+    const arenaTab = page.locator('.sim-left-tabs [role="tab"]', { hasText: /Arena & Pose/i });
+    if (await arenaTab.count()) await arenaTab.click();
     const wallTool = page.locator('.arena-tool', { hasText: 'Wall' });
     await wallTool.click();
     await expect(wallTool).toHaveClass(/is-active/);
@@ -303,9 +315,10 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     const toolbarText = await page.locator('.sim-toolbar').innerText();
     expect(toolbarText).not.toContain('NaN');
     expect(toolbarText).not.toContain('Infinity');
-    const telemetryText = await page.locator('.telemetry-panel, .telemetry-drawer, .sim-layer').first().innerText();
+    const telemetryText = await page.getByTestId('sim-telemetry-panel').or(page.locator('.sim-layer')).first().innerText();
     expect(telemetryText).not.toContain('NaN');
     expect(telemetryText).not.toContain('Infinity');
+    await expect(page.getByTestId('error-boundary')).toHaveCount(0);
     await page.screenshot({ path: resolve(OUT, '05-simulate-mid-motion.png') });
     expect(errors).toEqual([]);
   });
@@ -315,7 +328,10 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     page.on('pageerror', (e) => errors.push(e.message));
     await openTemplate(page, 'IoT Smart Plant Waterer');
     await page.locator('.card-tab', { hasText: /AI Agent/i }).first().click();
+    await page.getByTestId('agent-settings-btn').click();
+    await page.getByTestId('agent-settings-pop').waitFor({ timeout: 10_000 });
     await page.locator('select[aria-label="Agent engine"]').selectOption('local');
+    await page.keyboard.press('Escape');
     await page.locator('[aria-label="Message Breadbox Agent"]').fill('Add a printable mount for my HC-SR04');
     await page.locator('[data-testid="agent-send-btn"]').click();
     await page.locator('[data-testid="agent-proposal-card"]').waitFor({ timeout: 60_000 });
@@ -356,7 +372,10 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     B.on('pageerror', (e) => errorsB.push(e.message));
     await B.goto(inviteUrl);
     await B.locator('.join-invite-head h1').waitFor({ timeout: 20_000 });
-    await completeEmailAuth(B, uniq('qaeditor'));
+    await B.locator('.join-btn, [data-testid="email-auth-card"]').first().waitFor({ timeout: 15_000 });
+    if (await B.getByTestId('email-auth-card').isVisible()) {
+      await completeEmailAuth(B, uniq('qaeditor'));
+    }
     await B.locator('.join-btn').waitFor({ timeout: 15_000 });
     await B.locator('.join-btn').click();
     await expect.poll(async () => B.locator('.topbar').count(), { timeout: 20_000 }).toBeGreaterThan(0);
@@ -434,8 +453,9 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
       if (profile.name === 'portrait') await page.screenshot({ path: resolve(OUT, '13-mobile-portrait-agent.png') });
       // Export Kit sheet
       await page.locator('.m-nav-btn', { hasText: /Export Kit/i }).click();
-      await page.waitForTimeout(700);
+      await page.locator('.export-backdrop').waitFor({ timeout: 15_000 });
       await noOverflow();
+      await expect(page.getByTestId('error-boundary')).toHaveCount(0);
       if (profile.name === 'portrait') await page.screenshot({ path: resolve(OUT, '16-mobile-export-kit.png') });
       expect(errors).toEqual([]);
       await ctx.close();

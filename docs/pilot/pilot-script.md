@@ -38,7 +38,7 @@
 | Line follower | Forward | both motors ~0.71 duty | | | |
 | Line follower | Turn left | left 0.24, right 0.71 | | | |
 | Weather station | OLED startup text | 176 lit pixels | | | |
-| Plant waterer | Pump on/off threshold | A0 < 500 → pump ON | | | |
+| Plant waterer | Pump on/off threshold | A0 > 500 → pump ON (dry soil; resistive probe reads lower AO voltage when wet) | | | |
 
 4. (15 min) Intentional failure test (if safe): block a wheel → observe battery sag (9V PP3 kit) vs stable 2S kit; compare with the power diagnostic.
 5. (10 min) Survey + debrief.
@@ -48,7 +48,7 @@
 
 | Command | When | What it does |
 |---|---|---|
-| `npm run pilot:validate` | Before pilot #2 | Runs every canonical project through ERC, power, compile and simulation (AVR + RP2040) and writes `docs/pilot/hardware-validation-report.md` with predicted observations and a sim-vs-real recording sheet. |
+| `npm run pilot:validate` | Before pilot #2 | Runs every canonical project through ERC, power, compile and simulation (AVR + RP2040, plus ESP32 QEMU when installed) and writes `docs/pilot/hardware-validation-report.md` with predicted observations and a sim-vs-real recording sheet. |
 | `npm run hil:replay -- --file <log> [--expect '{"D2":1}']` | During bench debugging | Parses a recorded serial log containing `@B:` telemetry frames (use the Simulate tab → **＋ HIL telemetry** + **🔌 Connect real board** to capture), prints frame summary and compares latest pin values against expectations. |
 | `npm run pilot:score -- <results.json>` | After each pilot | Scores completion, time, mentor interventions, learning check, AI acceptance, sim-vs-real mismatches and safety against the go/no-go thresholds. Start from `docs/pilot/results-template.json`; `docs/pilot/sample-results.json` shows the expected format. |
 | `npm run pilot:score` | Demo | Scores the bundled sample results (pilot2 → GO). |

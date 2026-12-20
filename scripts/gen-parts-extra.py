@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: AGPL-3.0-only
 import json, os
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 M = {m['id']: m for m in json.load(open(os.path.join(ROOT, 'assets/models3d/wave2-manifest.json')))}

@@ -73,7 +73,7 @@ All P0/P1 items and P2 items are implemented (see wave-1 ownership above). Extra
 - `npx vitest run packages/cad packages/sim` — CAD 12/12, sim 26/26 passed (from compile-cad subagent).
 - Full `npm test`: 145 passed / 6 failed — all 6 failures pre-existing and unrelated (4× untracked `packages/artifacts` tests, MCP test expecting 15 tools while registry has 21, digital-twin parity fixture drift).
 - `npm run build:web` — built cleanly; API restarted with new code.
-- Live smoke (`/tmp/opencode/agent-live-smoke.mjs` against `http://localhost:4311`):
+- Live smoke (temporary local smoke script, not checked in, against `http://localhost:4311`):
   - unauthenticated `POST /api/agent/run` → `401 AUTH_REQUIRED`
   - guest local SSE run → `tool_call` before `tool_result`, question prompt routes `skills: []`, proposal `model: local-fallback`
   - cross-user `GET /api/agent/session/:id` → `403`, owner → `200`
@@ -99,8 +99,8 @@ All P0/P1 items and P2 items are implemented (see wave-1 ownership above). Extra
 - `npm run typecheck` — only 2 pre-existing untracked `packages/artifacts` errors; `npm run typecheck:web` clean.
 - Unit: 65/65 passed (`packages/breadbox-agent-sdk` incl. attachments + skills-library + agent fixes, `backend/agent-runtime`, `packages/cad`, `apps/api/src/voice.test.ts`).
 - Playwright e2e `tests/e2e/agent-sdk-visual.spec.ts` — **6/6 passed** (local server :4311).
-- Browser UI smoke (`/tmp/opencode/ui-features-smoke.cjs`): resize handles 3, drag-resize Δ +133×+53px persisted, `/` palette, `/help`, `/goal` chip, `/usage`, image attach chip, screenshot attach (`design-screenshot.jpg` 52KB), skills modal with pcb skill, voice button, 0 page errors.
-- Live API smoke (`/tmp/opencode/agent-features-smoke.mjs`): skills library 6 bundled / 12 total; invalid attachment 400; `/swarm` + `goal` → autopilot with goal/swarm prompt, no token-budget guard; custom CAD watertight 24×16×4 STL 18.5KB; transcribe invalid 400 / no-backend 503; Fireworks vision red image → "Red" (`deepseek-v4p1-flash-1214`).
+- Browser UI smoke (temporary local Playwright script, not checked in): resize handles 3, drag-resize Δ +133×+53px persisted, `/` palette, `/help`, `/goal` chip, `/usage`, image attach chip, screenshot attach (`design-screenshot.jpg` 52KB), skills modal with pcb skill, voice button, 0 page errors.
+- Live API smoke (temporary local API smoke script, not checked in): skills library 6 bundled / 12 total; invalid attachment 400; `/swarm` + `goal` → autopilot with goal/swarm prompt, no token-budget guard; custom CAD watertight 24×16×4 STL 18.5KB; transcribe invalid 400 / no-backend 503; Fireworks vision red image → "Red" (`deepseek-v4p1-flash-1214`).
 - Integration fixes by manager: sanitize agent arena into canonical `ArenaSpec` before applying to sim engine (fixed crash after accepting sim-debugger proposal); mint fresh session id after sign-in while keeping history (fixed owner-bound session 403 after email verification); multiple custom CAD entries in `verifyCadPrintability`; edge-anchored resize for right/bottom-docked panel.
 
 ---

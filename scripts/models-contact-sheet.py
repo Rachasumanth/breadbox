@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-only
 """Compose the manager's 10-model contact sheet from the exported-GLB QA renders."""
 import json
 import os
