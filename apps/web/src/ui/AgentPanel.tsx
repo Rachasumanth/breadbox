@@ -1096,7 +1096,7 @@ export function AgentPanel({
         {agentBusy && (
           <div className="agent-thinking" data-testid="agent-turn-indicator">
             <Spinner small />
-            <span>{latestTurn > 0 ? `Turn ${latestTurn} · working…` : 'Working…'}</span>
+            <span>{busy && /reconnect/i.test(busy) ? busy : latestTurn > 0 ? `Turn ${latestTurn} · working…` : 'Working…'}</span>
           </div>
         )}
 

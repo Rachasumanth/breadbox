@@ -11,7 +11,10 @@ import { registerAgentCommandRoutes } from './commands.js';
 
 type TestUser = { id: string; email: string | null; verifiedEmail: boolean };
 
-function makeApp(resolveProvider?: (env: NodeJS.ProcessEnv, requested?: string) => ModelProvider) {
+function makeApp(
+  resolveProvider?: (env: NodeJS.ProcessEnv, requested?: string) => ModelProvider,
+  extraEnv?: Record<string, string>,
+) {
   const users: Record<string, TestUser> = {
     guest1: { id: 'guest_1', email: null, verifiedEmail: false },
     guest2: { id: 'guest_2', email: null, verifiedEmail: false },
@@ -20,7 +23,7 @@ function makeApp(resolveProvider?: (env: NodeJS.ProcessEnv, requested?: string) 
   };
   const app = Fastify();
   registerAgentRuntime(app, {
-    env: { AGENT_PROVIDER: 'local' } as NodeJS.ProcessEnv,
+    env: { AGENT_PROVIDER: 'local', ...(extraEnv ?? {}) } as NodeJS.ProcessEnv,
     getUser: (req: any) => users[String(req.headers['x-user'] ?? '')] ?? null,
     ...(resolveProvider ? { resolveProvider } : {}),
   });
@@ -889,7 +892,13 @@ describe('agent runtime regression fixes (#9, #27)', () => {
         ]),
         startedAt: Date.now(),
         events: [],
-        pending: [],
+        streamLog: [],
+        seq: 0,
+        subscribers: new Set(),
+        finished: false,
+        proposalEmitted: false,
+        doneEmitted: false,
+        completion: Promise.resolve(),
       });
 
       // Invalid dataUrl returns 400 and MUST keep pendingScreenshots intact.
@@ -915,4 +924,282 @@ describe('agent runtime regression fixes (#9, #27)', () => {
       await app.close();
     }
   });
+});
+
+
+function parseSseFrames(text: string): Array<{ id?: number; event: string; data: any }> {
+  return text
+    .split('\n\n')
+    .filter((frame) => frame.trim().length > 0)
+    .map((frame) => {
+      const lines = frame.split('\n');
+      const idLine = lines.find((l) => l.startsWith('id:'));
+      const eventLine = lines.find((l) => l.startsWith('event:'));
+      const dataText = lines
+        .filter((l) => l.startsWith('data:'))
+        .map((l) => l.slice(5).trim())
+        .join('\n');
+      let data: any = null;
+      try {
+        data = dataText ? JSON.parse(dataText) : null;
+      } catch {
+        data = dataText;
+      }
+      return {
+        id: idLine ? Number(idLine.slice(3).trim()) : undefined,
+        event: eventLine ? eventLine.slice(6).trim() : '',
+        data,
+      };
+    });
+}
+
+async function readSseUntil(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  decoder: TextDecoder,
+  state: { buffer: string },
+  predicate: (frame: { id?: number; event: string; data: any }) => boolean,
+): Promise<{ frame: { id?: number; event: string; data: any }; frames: Array<{ id?: number; event: string; data: any }> }> {
+  const frames: Array<{ id?: number; event: string; data: any }> = [];
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    state.buffer += decoder.decode(value, { stream: true });
+    let idx: number;
+    while ((idx = state.buffer.indexOf('\n\n')) >= 0) {
+      const raw = state.buffer.slice(0, idx);
+      state.buffer = state.buffer.slice(idx + 2);
+      const parsed = parseSseFrames(`${raw}\n\n`)[0];
+      if (!parsed) continue;
+      frames.push(parsed);
+      if (predicate(parsed)) return { frame: parsed, frames };
+    }
+  }
+  throw new Error('stream ended before the expected SSE frame arrived');
+}
+
+describe('agent runtime — resumable SSE streams', () => {
+  it('keeps a run alive across a dropped stream and resumes from the last event id', async () => {
+    let turn = 0;
+    let releaseTurn2!: () => void;
+    const turn2Gate = new Promise<void>((resolve) => {
+      releaseTurn2 = resolve;
+    });
+    const scripted: ModelProvider = {
+      name: 'scripted',
+      async complete(): Promise<ModelResponse> {
+        turn++;
+        const usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15, costUsd: 0 };
+        if (turn === 1) {
+          return {
+            model: 'scripted',
+            content: '',
+            finishReason: 'tool_calls',
+            toolCalls: [{ id: 'c1', type: 'function', function: { name: 'get_project_summary', arguments: '{}' } }],
+            usage,
+          };
+        }
+        await turn2Gate;
+        return { model: 'scripted', content: 'Resumed and finished.', finishReason: 'stop', toolCalls: [], usage };
+      },
+    };
+    const app = makeApp(() => scripted);
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    try {
+      const address = app.server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const abort = new AbortController();
+      const res = await fetch(`http://127.0.0.1:${port}/api/agent/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-user': 'guest1' },
+        body: JSON.stringify({
+          prompt: 'add an led',
+          snapshot: { doc: weatherDoc() },
+          provider: 'local',
+          sessionId: 'sess_resume_live',
+          stream: true,
+          maxTurns: 4,
+        }),
+        signal: abort.signal,
+      });
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      const state = { buffer: '' };
+      const first = await readSseUntil(reader, decoder, state, (frame) => frame.event === 'tool_result');
+      const lastSeq = first.frame.id!;
+      expect(lastSeq).toBeGreaterThan(0);
+
+      // Drop the browser-side connection while turn 2 is still running.
+      abort.abort();
+      try {
+        await reader.cancel();
+      } catch {
+        /* socket already aborted */
+      }
+
+      // The server must not abort the run immediately on disconnect.
+      await new Promise<void>((resolve) => setTimeout(resolve, 150));
+      const status = await app.inject({
+        method: 'GET',
+        url: '/api/agent/session/sess_resume_live',
+        headers: { 'x-user': 'guest1' },
+      });
+      expect(status.statusCode).toBe(200);
+      expect(status.json().active).toBe(true);
+
+      // Reconnect with the last SSE id we saw; only newer events may be replayed.
+      const resumed = await fetch(`http://127.0.0.1:${port}/api/agent/stream/sess_resume_live?after=${lastSeq}`, {
+        headers: { Accept: 'text/event-stream', 'x-user': 'guest1' },
+      });
+      expect(resumed.status).toBe(200);
+      releaseTurn2();
+      const resumedFrames = parseSseFrames(await resumed.text());
+      expect(resumedFrames.length).toBeGreaterThan(0);
+      expect(resumedFrames.every((frame) => (frame.id ?? 0) > lastSeq)).toBe(true);
+      expect(resumedFrames.some((frame) => frame.event === 'proposal')).toBe(true);
+      expect(resumedFrames.some((frame) => frame.event === 'done')).toBe(true);
+      const proposalFrame = resumedFrames.find((frame) => frame.event === 'proposal')!;
+      expect(proposalFrame.data.proposal.stopReason).toBe('completed');
+    } finally {
+      releaseTurn2();
+      await app.close();
+    }
+  }, 30_000);
+
+  it('aborts an abandoned run once the disconnect grace window expires', async () => {
+    let turn = 0;
+    let resolveAborted!: () => void;
+    const aborted = new Promise<void>((resolve) => {
+      resolveAborted = resolve;
+    });
+    const scripted: ModelProvider = {
+      name: 'scripted',
+      async complete(req: ModelRequest): Promise<ModelResponse> {
+        turn++;
+        const usage = { promptTokens: 10, completionTokens: 5, totalTokens: 15, costUsd: 0 };
+        if (turn === 1) {
+          return {
+            model: 'scripted',
+            content: '',
+            finishReason: 'tool_calls',
+            toolCalls: [{ id: 'c1', type: 'function', function: { name: 'get_project_summary', arguments: '{}' } }],
+            usage,
+          };
+        }
+        return new Promise<ModelResponse>((_, reject) => {
+          const onAbort = () => {
+            resolveAborted();
+            const err = new Error('The operation was aborted');
+            err.name = 'AbortError';
+            reject(err);
+          };
+          if (req.signal?.aborted) {
+            onAbort();
+            return;
+          }
+          req.signal?.addEventListener('abort', onAbort, { once: true });
+        });
+      },
+    };
+    const app = makeApp(() => scripted, { AGENT_DISCONNECT_GRACE_MS: '80' });
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    try {
+      const address = app.server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const abort = new AbortController();
+      const res = await fetch(`http://127.0.0.1:${port}/api/agent/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', 'x-user': 'guest1' },
+        body: JSON.stringify({
+          prompt: 'add an led',
+          snapshot: { doc: weatherDoc() },
+          provider: 'local',
+          sessionId: 'sess_disconnect_abort',
+          stream: true,
+          maxTurns: 4,
+        }),
+        signal: abort.signal,
+      });
+      expect(res.status).toBe(200);
+      const reader = res.body!.getReader();
+      const decoder = new TextDecoder();
+      const state = { buffer: '' };
+      await readSseUntil(reader, decoder, state, (frame) => frame.event === 'tool_result');
+
+      abort.abort();
+      try {
+        await reader.cancel();
+      } catch {
+        /* socket already aborted */
+      }
+
+      await Promise.race([
+        aborted,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('run was not aborted after the disconnect grace window')), 3_000),
+        ),
+      ]);
+    } finally {
+      await app.close();
+    }
+  }, 20_000);
+
+  it('replays a completed run over /api/agent/stream/:id and enforces ownership', async () => {
+    const app = makeApp();
+    await app.listen({ port: 0, host: '127.0.0.1' });
+    try {
+      const address = app.server.address();
+      const port = typeof address === 'object' && address ? address.port : 0;
+      const run = await app.inject({
+        method: 'POST',
+        url: '/api/agent/run',
+        headers: { 'x-user': 'guest1' },
+        payload: {
+          prompt: 'what is in this project?',
+          snapshot: { doc: weatherDoc() },
+          provider: 'local',
+          stream: false,
+          sessionId: 'sess_completed_replay',
+          maxTurns: 6,
+        },
+      });
+      expect(run.statusCode).toBe(200);
+
+      const resumed = await fetch(`http://127.0.0.1:${port}/api/agent/stream/sess_completed_replay?after=0`, {
+        headers: { Accept: 'text/event-stream', 'x-user': 'guest1' },
+      });
+      expect(resumed.status).toBe(200);
+      const frames = parseSseFrames(await resumed.text());
+      expect(frames.some((frame) => frame.event === 'proposal')).toBe(true);
+      expect(frames.some((frame) => frame.event === 'done')).toBe(true);
+      const ids = frames.map((frame) => frame.id ?? 0);
+      expect(ids).toEqual([...ids].sort((a, b) => a - b));
+
+      const proposalFrame = frames.find((frame) => frame.event === 'proposal')!;
+      const tail = await fetch(
+        `http://127.0.0.1:${port}/api/agent/stream/sess_completed_replay?after=${proposalFrame.id}`,
+        { headers: { Accept: 'text/event-stream', 'x-user': 'guest1' } },
+      );
+      expect(tail.status).toBe(200);
+      const tailFrames = parseSseFrames(await tail.text());
+      expect(tailFrames.map((frame) => frame.event)).toEqual(['done']);
+
+      const other = await fetch(`http://127.0.0.1:${port}/api/agent/stream/sess_completed_replay`, {
+        headers: { Accept: 'text/event-stream', 'x-user': 'guest2' },
+      });
+      expect(other.status).toBe(403);
+
+      const anonymous = await fetch(`http://127.0.0.1:${port}/api/agent/stream/sess_completed_replay`, {
+        headers: { Accept: 'text/event-stream' },
+      });
+      expect(anonymous.status).toBe(401);
+
+      const missing = await fetch(`http://127.0.0.1:${port}/api/agent/stream/sess_missing`, {
+        headers: { Accept: 'text/event-stream', 'x-user': 'guest1' },
+      });
+      expect(missing.status).toBe(404);
+    } finally {
+      await app.close();
+    }
+  }, 30_000);
 });

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { FastifyInstance } from 'fastify';
+import type { ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { catalog as defaultCatalog } from '@breadbox/catalog';
@@ -70,6 +71,19 @@ interface PendingScreenshot {
   timer: ReturnType<typeof setTimeout>;
 }
 
+interface StreamEvent {
+  seq: number;
+  event: AgentEvent;
+}
+
+interface StreamSubscriber {
+  raw: ServerResponse;
+  nextSeq: number;
+  pump: ReturnType<typeof setInterval>;
+  heartbeat: ReturnType<typeof setInterval>;
+  closed: boolean;
+}
+
 interface ActiveRun {
   sessionId: string;
   ownerId: string;
@@ -81,14 +95,25 @@ interface ActiveRun {
   guestIp?: string;
   /** Capped event log for GET /api/agent/session/:id polling. */
   events: AgentEvent[];
-  /** Monotonic queue drained by the SSE pump (never shifted while streaming). */
-  pending: AgentEvent[];
+  /** Ordered, seq-tagged SSE replay log (shadow-coalesced and capped). */
+  streamLog: StreamEvent[];
+  /** Highest sequence number assigned to an SSE event in this run. */
+  seq: number;
+  subscribers: Set<StreamSubscriber>;
+  disconnectTimer?: ReturnType<typeof setTimeout>;
+  finished: boolean;
+  proposalEmitted: boolean;
+  doneEmitted: boolean;
+  completion: Promise<void>;
 }
 
 interface CompletedRun {
   proposal: StagedProposal;
   completedAt: number;
   ownerId: string;
+  /** Replay log retained so a dropped client can still collect the final result. */
+  streamLog: StreamEvent[];
+  seq: number;
 }
 
 const DEFAULT_MAX_ACTIVE_RUNS_PER_USER = 2;
@@ -104,6 +129,11 @@ const MAX_TOTAL_TOKENS_CEILING = 10_000_000;
 const MAX_COST_CEILING_USD = 1_000;
 const MAX_COMPLETED_RUNS = 100;
 const COMPLETED_TTL_MS = 30 * 60 * 1000;
+const MAX_STREAM_LOG_EVENTS = 5_000;
+const MAX_COMPLETED_STREAM_EVENTS = 500;
+const DEFAULT_DISCONNECT_GRACE_MS = 120_000;
+const SSE_PUMP_INTERVAL_MS = 35;
+const SSE_HEARTBEAT_INTERVAL_MS = 15_000;
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
 const MAX_HISTORY_ENTRIES = 40;
 const MAX_HISTORY_CONTENT_CHARS = 8000;
@@ -452,6 +482,10 @@ export function registerAgentRuntime(
   const activeRuns = new Map<string, ActiveRun>();
   const activeStreams = new Set<(reason?: string) => void>();
   const completedRuns = new Map<string, CompletedRun>();
+  const disconnectGraceMs = Math.max(
+    10,
+    Math.min(10 * 60_000, Math.floor(finitePositive(env.AGENT_DISCONNECT_GRACE_MS) ?? DEFAULT_DISCONNECT_GRACE_MS)),
+  );
   const closeActiveRuns = (reason = 'Server restarting — please retry.') => {
     for (const closeStream of [...activeStreams]) {
       try {
@@ -462,7 +496,10 @@ export function registerAgentRuntime(
     }
     for (const run of [...activeRuns.values()]) {
       try {
-        run.pending.length = 0;
+        if (run.disconnectTimer) {
+          clearTimeout(run.disconnectTimer);
+          run.disconnectTimer = undefined;
+        }
         run.abort.abort();
       } catch {
         /* ignore abort errors */
@@ -490,6 +527,134 @@ export function registerAgentRuntime(
       if (first === undefined) break;
       completedRuns.delete(first);
     }
+  };
+
+  const writeSseEvent = (raw: ServerResponse, seq: number, ev: AgentEvent): boolean => {
+    if (raw.writableEnded || raw.destroyed) return false;
+    try {
+      raw.write(`event: ${ev.type}\nid: ${seq}\ndata: ${JSON.stringify(ev)}\n\n`);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  const findFirstSeqIndex = (log: StreamEvent[], minSeq: number): number => {
+    let lo = 0;
+    let hi = log.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (log[mid].seq < minSeq) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+
+  const parseAfterSeq = (value: unknown): number => {
+    const raw = Array.isArray(value) ? value[0] : value;
+    const parsed = Number.parseInt(String(raw ?? ''), 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+  };
+
+  const startSseResponse = (raw: ServerResponse) => {
+    raw.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+  };
+
+  const endSseWithError = (raw: ServerResponse, message: string) => {
+    if (raw.writableEnded || raw.destroyed) return;
+    try {
+      raw.write(`event: error\ndata: ${JSON.stringify({ type: 'error', message })}\n\n`);
+      raw.end();
+    } catch {
+      /* ignore writes to closed sockets */
+    }
+  };
+
+  const scheduleDisconnectAbort = (run: ActiveRun) => {
+    if (run.finished || run.disconnectTimer) return;
+    run.disconnectTimer = setTimeout(() => {
+      run.disconnectTimer = undefined;
+      if (run.finished || run.subscribers.size > 0) return;
+      // No client reconnected inside the grace window — stop the run so an
+      // abandoned stream does not keep burning model tokens.
+      run.abort.abort();
+    }, disconnectGraceMs);
+    run.disconnectTimer.unref?.();
+  };
+
+  const attachSseSubscriber = (
+    run: ActiveRun,
+    raw: ServerResponse,
+    afterSeq: number,
+  ): { sub: StreamSubscriber; drain: () => void; cleanup: () => void } => {
+    if (run.disconnectTimer) {
+      clearTimeout(run.disconnectTimer);
+      run.disconnectTimer = undefined;
+    }
+    const safeAfter = afterSeq > 0 ? Math.min(Math.floor(afterSeq), run.seq) : 0;
+    const sub: StreamSubscriber = {
+      raw,
+      nextSeq: safeAfter + 1,
+      pump: undefined as unknown as ReturnType<typeof setInterval>,
+      heartbeat: undefined as unknown as ReturnType<typeof setInterval>,
+      closed: false,
+    };
+    run.subscribers.add(sub);
+
+    const cleanup = () => {
+      if (sub.closed) return;
+      sub.closed = true;
+      clearInterval(sub.pump);
+      clearInterval(sub.heartbeat);
+      run.subscribers.delete(sub);
+      if (!run.finished && run.subscribers.size === 0) scheduleDisconnectAbort(run);
+    };
+
+    const drain = () => {
+      if (sub.closed) return;
+      if (raw.writableEnded || raw.destroyed) {
+        cleanup();
+        return;
+      }
+      let idx = findFirstSeqIndex(run.streamLog, sub.nextSeq);
+      if (idx === run.streamLog.length) return;
+      if (run.streamLog[idx].seq > sub.nextSeq) {
+        // Earlier events fell out of the capped replay window; resume from the
+        // oldest event still available instead of stalling the subscriber.
+        sub.nextSeq = run.streamLog[idx].seq;
+      }
+      for (; idx < run.streamLog.length; idx++) {
+        const entry = run.streamLog[idx];
+        if (entry.seq < sub.nextSeq) continue;
+        if (!writeSseEvent(raw, entry.seq, entry.event)) {
+          cleanup();
+          return;
+        }
+        sub.nextSeq = entry.seq + 1;
+      }
+    };
+
+    sub.pump = setInterval(drain, SSE_PUMP_INTERVAL_MS);
+    sub.heartbeat = setInterval(() => {
+      if (sub.closed) return;
+      if (raw.writableEnded || raw.destroyed) {
+        cleanup();
+        return;
+      }
+      try {
+        raw.write(': keepalive\n\n');
+      } catch {
+        cleanup();
+      }
+    }, SSE_HEARTBEAT_INTERVAL_MS);
+    raw.on('close', cleanup);
+    drain();
+    return { sub, drain, cleanup };
   };
 
   const requireOwner = (req: any): { user: NonNullable<ReturnType<typeof getUser>>; ownerId: string } | null => {
@@ -614,6 +779,7 @@ export function registerAgentRuntime(
     if (existing) existing.abort.abort();
 
     const abort = new AbortController();
+    let resolveCompletion!: () => void;
     const run: ActiveRun = {
       sessionId,
       ownerId,
@@ -623,9 +789,20 @@ export function registerAgentRuntime(
       startedAt: Date.now(),
       ...(guestIp ? { guestIp } : {}),
       events: [],
-      pending: [],
+      streamLog: [],
+      seq: 0,
+      subscribers: new Set(),
+      finished: false,
+      proposalEmitted: false,
+      doneEmitted: false,
+      completion: new Promise<void>((resolve) => {
+        resolveCompletion = resolve;
+      }),
     };
     activeRuns.set(sessionId, run);
+    // The session event is the first replayable frame so a reconnecting client
+    // (or one that missed the opening frame) always learns the session id.
+    run.streamLog.push({ seq: ++run.seq, event: { type: 'session', sessionId } });
 
     const requestedProvider = typeof body.provider === 'string' && ALLOWED_PROVIDERS.has(body.provider) ? body.provider : undefined;
     const baseProvider = providerFactory(env, requestedProvider);
@@ -654,22 +831,35 @@ export function registerAgentRuntime(
     const rlApiBaseUrl = env.RL_ENGINE_URL ?? 'http://127.0.0.1:8000';
     const stream = body.stream !== false && !String(req.headers.accept ?? '').includes('application/json');
 
+    const appendStreamEvent = (event: AgentEvent) => {
+      if (event.type === 'proposal') run.proposalEmitted = true;
+      if (event.type === 'done') run.doneEmitted = true;
+      if (event.type === 'shadow') {
+        // Live shadow snapshots are large and cumulative: only the newest one
+        // matters for live sync or reconnect, so supersede any earlier shadow.
+        for (let i = run.streamLog.length - 1; i >= 0; i--) {
+          if (run.streamLog[i].event.type === 'shadow') run.streamLog.splice(i, 1);
+        }
+      }
+      run.streamLog.push({ seq: ++run.seq, event });
+      if (run.streamLog.length > MAX_STREAM_LOG_EVENTS) {
+        run.streamLog.splice(0, run.streamLog.length - MAX_STREAM_LOG_EVENTS);
+      }
+    };
+
     const onEvent = (ev: AgentEvent) => {
       // Token exhaustion is an expected budget stop, not a model-provider failure.
       if (ev.type === 'error' && ev.code === 'ERR_MODEL' && isTokenExceeded() && ev.message === TOKEN_BUDGET_ERROR) return;
       const event: AgentEvent = ev.type === 'proposal' && isTokenExceeded() ? { ...ev, proposal: tokenBudgetProposal(ev.proposal) } : ev;
       if (event.type === 'shadow') {
-        // Live shadow snapshots are large and only the latest matters: coalesce any
-        // not-yet-flushed shadow event and keep them out of the capped event history.
-        for (let i = run.pending.length - 1; i >= 0; i--) {
-          if (run.pending[i].type === 'shadow') run.pending.splice(i, 1);
-        }
-        run.pending.push(event);
+        // Keep large shadow snapshots out of the capped polling log, but include
+        // them (coalesced) in the SSE replay log.
+        appendStreamEvent(event);
         return;
       }
       run.events.push(event);
       if (run.events.length > 400) run.events.shift();
-      run.pending.push(event);
+      appendStreamEvent(event);
     };
 
     if (baseProvider instanceof FallbackModelProvider) {
@@ -750,16 +940,63 @@ export function registerAgentRuntime(
       onEvent,
     };
 
+    const finalizeRun = (proposal: StagedProposal | undefined, stopReason?: string) => {
+      if (run.finished) return;
+      // The SDK normally emits proposal + done itself. Cover unexpected exits so
+      // every stream and every reconnect sees a terminal frame.
+      if (proposal && !run.proposalEmitted) {
+        const proposalEvent: AgentEvent = { type: 'proposal', proposal };
+        run.events.push(proposalEvent);
+        if (run.events.length > 400) run.events.shift();
+        appendStreamEvent(proposalEvent);
+      }
+      if (!run.doneEmitted) {
+        const doneEvent: AgentEvent = {
+          type: 'done',
+          sessionId,
+          stopReason: stopReason ?? proposal?.stopReason ?? 'completed',
+        };
+        run.events.push(doneEvent);
+        if (run.events.length > 400) run.events.shift();
+        appendStreamEvent(doneEvent);
+      }
+      if (proposal && activeRuns.get(sessionId) === run) {
+        completedRuns.delete(sessionId);
+        completedRuns.set(sessionId, {
+          proposal,
+          completedAt: Date.now(),
+          ownerId,
+          // Shadows are superseded by the proposal; drop them to keep the
+          // completed-run cache small while retaining terminal events.
+          streamLog: run.streamLog.filter((entry) => entry.event.type !== 'shadow').slice(-MAX_COMPLETED_STREAM_EVENTS),
+          seq: run.seq,
+        });
+        pruneCompletedRuns();
+      }
+      run.finished = true;
+      if (run.disconnectTimer) {
+        clearTimeout(run.disconnectTimer);
+        run.disconnectTimer = undefined;
+      }
+      resolveCompletion();
+    };
+
     const runPromise = runBreadboxAgent(runOptions)
       .then((proposal) => {
         const finalProposal = isTokenExceeded() ? tokenBudgetProposal(proposal) : proposal;
-        // Only the currently active run for this session may publish its proposal.
-        if (activeRuns.get(sessionId) === run) {
-          completedRuns.delete(sessionId);
-          completedRuns.set(sessionId, { proposal: finalProposal, completedAt: Date.now(), ownerId });
-          pruneCompletedRuns();
-        }
+        finalizeRun(finalProposal, finalProposal.stopReason);
         return finalProposal;
+      })
+      .catch((e) => {
+        // runBreadboxAgent handles expected failures internally; this covers an
+        // unexpected rejection. Publish the error to the replay log before ending.
+        const message = (e as Error)?.message ?? 'Agent run crashed';
+        const errorEvent: AgentEvent = { type: 'error', message };
+        run.events.push(errorEvent);
+        if (run.events.length > 400) run.events.shift();
+        appendStreamEvent(errorEvent);
+        finalizeRun(undefined, 'error');
+        throw e;
       })
       .finally(() => {
         for (const [, p] of run.pendingScreenshots) {
@@ -779,89 +1016,31 @@ export function registerAgentRuntime(
       }
     }
 
-    // Server-Sent Events stream: each SDK event is flushed as it happens.
+    // Server-Sent Events stream: events are appended to the run's replay log and
+    // each subscriber drains its own cursor, so a dropped client can reconnect
+    // without restarting the run.
     reply.hijack();
     const raw = reply.raw;
-    raw.writeHead(200, {
-      'Content-Type': 'text/event-stream; charset=utf-8',
-      'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive',
-      'X-Accel-Buffering': 'no',
-    });
-    let proposalSent = false;
-    let doneSent = false;
-    const writeEvent = (ev: AgentEvent) => {
-      if (raw.writableEnded || raw.destroyed) return;
-      if (ev.type === 'proposal') proposalSent = true;
-      else if (ev.type === 'done') doneSent = true;
-      try {
-        raw.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
-      } catch {
-        /* ignore writes to closed sockets */
-      }
-    };
-    const flushPending = () => {
-      while (run.pending.length > 0) {
-        const ev = run.pending.shift()!;
-        // Session event was already written before the run started.
-        if (ev.type === 'session' && ev.sessionId === sessionId) continue;
-        writeEvent(ev);
-      }
-    };
-    writeEvent({ type: 'session', sessionId });
-    const pump = setInterval(flushPending, 35);
-    const heartbeat = setInterval(() => {
-      if (!raw.writableEnded && !raw.destroyed) {
-        try {
-          raw.write(': keepalive\n\n');
-        } catch {
-          /* ignore writes to closed sockets */
-        }
-      }
-    }, 15_000);
+    startSseResponse(raw);
+    const { drain, cleanup } = attachSseSubscriber(run, raw, 0);
     let streamClosedByShutdown = false;
     const closeStream = (reason = 'Server restarting — please retry.') => {
       streamClosedByShutdown = true;
-      clearInterval(pump);
-      clearInterval(heartbeat);
-      abort.abort();
-      run.pending.length = 0;
-      if (!raw.writableEnded && !raw.destroyed) {
-        writeEvent({ type: 'error', message: reason });
-        try {
-          raw.end();
-        } catch {
-          /* ignore */
-        }
-      }
+      endSseWithError(raw, reason);
+      cleanup();
     };
     activeStreams.add(closeStream);
-    raw.on('close', () => {
-      activeStreams.delete(closeStream);
-      clearInterval(pump);
-      clearInterval(heartbeat);
-      if (!raw.writableEnded && !streamClosedByShutdown) {
-        // Client disconnected — cancel the active run so we do not burn tokens.
-        abort.abort();
-        run.pending.length = 0;
-      }
-    });
+    // If the run rejects unexpectedly, finalizeRun has already logged the error.
+    void runPromise.catch(() => {});
     try {
-      const proposal = await runPromise;
+      await run.completion;
       if (!streamClosedByShutdown) {
-        flushPending();
-        if (!proposalSent) writeEvent({ type: 'proposal', proposal });
-        if (!doneSent) writeEvent({ type: 'done', sessionId, stopReason: proposal.stopReason });
-      }
-    } catch (e) {
-      if (!streamClosedByShutdown) {
-        writeEvent({ type: 'error', message: (e as Error).message });
+        drain();
+        if (!raw.writableEnded && !raw.destroyed) raw.end();
       }
     } finally {
       activeStreams.delete(closeStream);
-      clearInterval(pump);
-      clearInterval(heartbeat);
-      if (!raw.writableEnded && !raw.destroyed) raw.end();
+      cleanup();
     }
   });
 
@@ -942,6 +1121,63 @@ export function registerAgentRuntime(
       return { sessionId: id, active: false, proposal: completed.proposal };
     }
     return reply.code(404).send({ error: 'Session not found' });
+  });
+
+  // Reconnect/resume endpoint for an agent SSE stream. Replays every event after
+  // `after` (or Last-Event-ID), then either follows the live run or closes after
+  // replaying a completed run's retained tail. This is what lets the browser
+  // survive Cloudflare/proxy drops and network hiccups without restarting the run.
+  app.get('/api/agent/stream/:id', async (req, reply) => {
+    const auth = requireOwner(req);
+    if (!auth) return reply.code(401).send({ error: 'A session is required to stream agent sessions', code: 'AUTH_REQUIRED' });
+    pruneCompletedRuns();
+    const { id } = req.params as { id: string };
+    const query = (req.query ?? {}) as Record<string, unknown>;
+    const afterSeq = parseAfterSeq(query.after ?? req.headers['last-event-id']);
+
+    const active = activeRuns.get(id);
+    if (active) {
+      if (active.ownerId !== auth.ownerId) return reply.code(403).send({ error: 'You do not own this session', code: 'FORBIDDEN' });
+      reply.hijack();
+      const raw = reply.raw;
+      startSseResponse(raw);
+      const { drain, cleanup } = attachSseSubscriber(active, raw, afterSeq);
+      let closedByShutdown = false;
+      const closeStream = (reason = 'Server restarting — please retry.') => {
+        closedByShutdown = true;
+        endSseWithError(raw, reason);
+        cleanup();
+      };
+      activeStreams.add(closeStream);
+      try {
+        await active.completion;
+        if (!closedByShutdown) {
+          drain();
+          if (!raw.writableEnded && !raw.destroyed) raw.end();
+        }
+      } finally {
+        activeStreams.delete(closeStream);
+        cleanup();
+      }
+      return;
+    }
+
+    const completed = completedRuns.get(id);
+    if (completed) {
+      if (completed.ownerId !== auth.ownerId) return reply.code(403).send({ error: 'You do not own this session', code: 'FORBIDDEN' });
+      reply.hijack();
+      const raw = reply.raw;
+      startSseResponse(raw);
+      const safeAfter = afterSeq > 0 ? Math.min(afterSeq, completed.seq) : 0;
+      for (const entry of completed.streamLog) {
+        if (entry.seq <= safeAfter) continue;
+        if (!writeSseEvent(raw, entry.seq, entry.event)) break;
+      }
+      if (!raw.writableEnded && !raw.destroyed) raw.end();
+      return;
+    }
+
+    return reply.code(404).send({ error: 'Session not found', code: 'SESSION_NOT_FOUND' });
   });
 
   app.get('/api/agent/skills', async () => {

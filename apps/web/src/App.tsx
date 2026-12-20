@@ -2603,6 +2603,18 @@ export default function App() {
             setAgentSessionId(id);
             agentSessionIdRef.current = id;
           },
+          onReconnecting: ({ attempt, maxAttempts }) => {
+            if (!isCurrentRun()) return;
+            setBusy(
+              attempt === 1
+                ? 'Connection dropped — reconnecting to agent…'
+                : `Reconnecting to agent (${attempt}/${maxAttempts})…`,
+            );
+          },
+          onReconnected: () => {
+            if (!isCurrentRun()) return;
+            setBusy('AI agent is working…');
+          },
           onEvent: handleEvent,
         },
       );
