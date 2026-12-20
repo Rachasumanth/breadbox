@@ -2,6 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProjectDoc } from '../../types';
 import type { SimEngineClient } from '../../sim/SimEngineClient';
 import {
+  SCENARIO_PRESETS,
+  cloneScenarioPreset,
+  exportArenaScenario,
+  importArenaScenario,
+  sampleAllActorPoses,
+  sampleEnvironmentAt,
+  type ArenaScenarioDocument,
+  type ArenaValidationIssue,
+} from '../../sim/arena/scenarios';
+import {
   ENV_KEYS,
   FAULT_OPTIONS,
   applyEnvKeyCompat,
@@ -83,11 +93,70 @@ function makeTemplate(kind: 'day_night' | 'dry_wet' | 'brownout'): SimScenario {
   };
 }
 
+function presetToSimScenario(preset: ArenaScenarioDocument): SimScenario {
+  const events: SimScenarioEvent[] = [];
+  preset.keyframes.forEach((kf, idx) => {
+    const atMs = Math.round(kf.atS * 1000);
+    if (kf.light !== undefined) {
+      events.push({ id: `kf-${idx}-light`, atMs, type: 'env', key: 'light', value: kf.light });
+    }
+    if (kf.temperatureC !== undefined) {
+      events.push({ id: `kf-${idx}-temp`, atMs, type: 'env', key: 'temperatureC', value: kf.temperatureC });
+    }
+    if (kf.rain !== undefined) {
+      events.push({ id: `kf-${idx}-rain`, atMs, type: 'env', key: 'rain', value: kf.rain });
+    }
+    if (kf.waterLevelM !== undefined) {
+      events.push({ id: `kf-${idx}-water`, atMs, type: 'env', key: 'waterLevel', value: Math.min(1, kf.waterLevelM) });
+    }
+  });
+  return {
+    name: preset.name,
+    durationMs: Math.max(500, Math.min(30000, Math.round(preset.durationS * 1000))),
+    environment: {},
+    events,
+    assertions: [{ id: 'a1', check: 'no_brownout', description: 'No brownout during preset scenario' }],
+  };
+}
+
+function validateSimScenario(scenario: SimScenario): string[] {
+  const issues: string[] = [];
+  if (!scenario.name.trim()) issues.push('Scenario name is required.');
+  if (!Number.isFinite(scenario.durationMs) || scenario.durationMs < 500 || scenario.durationMs > 30000) {
+    issues.push('Duration must be between 500 ms and 30000 ms.');
+  }
+  scenario.events.forEach((ev, idx) => {
+    if (!Number.isFinite(ev.atMs) || ev.atMs < 0) {
+      issues.push(`Event #${idx + 1} has an invalid timestamp.`);
+    } else if (ev.atMs > scenario.durationMs) {
+      issues.push(`Event #${idx + 1} (${ev.atMs} ms) is beyond duration (${scenario.durationMs} ms).`);
+    }
+    if (ev.type === 'env' && ev.value !== undefined && !Number.isFinite(ev.value)) {
+      issues.push(`Event #${idx + 1} has a non-finite value.`);
+    }
+  });
+  scenario.assertions.forEach((a, idx) => {
+    if ((a.check === 'serial_contains' || a.check === 'serial_not_contains') && !String(a.expected ?? '').trim()) {
+      issues.push(`Assertion #${idx + 1} (${a.check}) needs expected text.`);
+    }
+    if ((a.check === 'pin_high' || a.check === 'pin_low' || a.check === 'pwm_range') && !String(a.target ?? '').trim()) {
+      issues.push(`Assertion #${idx + 1} (${a.check}) needs a target pin.`);
+    }
+  });
+  return issues;
+}
+
 function eventColor(t: ScenarioEventType): string {
   if (t === 'env') return '#2563eb';
   if (t === 'button') return '#16a34a';
   if (t === 'fault') return '#dc2626';
   return '#d97706';
+}
+
+function shortMotionKind(kind: string): string {
+  if (kind === 'linear_patrol') return 'patrol';
+  if (kind === 'waypoint_loop') return 'loop';
+  return 'pendulum';
 }
 
 function evaluateAssertions(
@@ -122,7 +191,7 @@ function evaluateAssertions(
       case 'serial_not_contains': {
         const needle = String(expectedStr ?? a.target ?? '');
         pass = needle.length > 0 && !serialAll.toLowerCase().includes(needle.toLowerCase());
-        actual = pass ? `clean` : `found "${needle}"`;
+        actual = pass ? 'clean' : `found "${needle}"`;
         break;
       }
       case 'min_rail_v': {
@@ -172,6 +241,52 @@ function evaluateAssertions(
   });
 }
 
+const BADGE_STYLE = {
+  display: 'inline-flex',
+  alignItems: 'center',
+  gap: 3,
+  padding: '1px 6px',
+  borderRadius: 999,
+  background: '#f1f1ec',
+  border: '1px solid #e0e0d8',
+  fontSize: 9.5,
+  color: '#3f3f3a',
+} as const;
+
+const ERROR_BOX_STYLE = {
+  padding: '6px 8px',
+  borderRadius: 6,
+  background: '#fef2f2',
+  border: '1px solid #fecaca',
+  color: '#991b1b',
+  fontSize: 10,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+} as const;
+
+const WARN_BOX_STYLE = {
+  padding: '5px 8px',
+  borderRadius: 6,
+  background: '#fffbeb',
+  border: '1px solid #fde68a',
+  color: '#92400e',
+  fontSize: 10,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 2,
+} as const;
+
+const EMPTY_BOX_STYLE = {
+  padding: '6px 8px',
+  borderRadius: 6,
+  background: '#f7f7f4',
+  border: '1px dashed #d6d6ce',
+  color: '#6b6b64',
+  fontSize: 10,
+  textAlign: 'center',
+} as const;
+
 export function ScenariosPanel({
   doc,
   engine,
@@ -189,10 +304,17 @@ export function ScenariosPanel({
 
   const [selectedPath, setSelectedPath] = useState<string>(savedScripts[0]?.path ?? 'tests/day_night.json');
   const [scenario, setScenario] = useState<SimScenario>(() => savedScripts[0]?.scenario ?? makeTemplate('day_night'));
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [arenaScenario, setArenaScenario] = useState<ArenaScenarioDocument | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importErrors, setImportErrors] = useState<ArenaValidationIssue[]>([]);
+  const [importWarnings, setImportWarnings] = useState<string[]>([]);
   const [running, setRunning] = useState(false);
   const [playheadMs, setPlayheadMs] = useState(0);
   const [firedLog, setFiredLog] = useState<Array<{ atMs: number; label: string }>>([]);
   const [results, setResults] = useState<AssertionResult[] | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const runStateRef = useRef<{
     startSimMs: number;
     fired: Set<number>;
@@ -200,16 +322,107 @@ export function ScenariosPanel({
     minRailV: number;
     maxCurrentA: number;
     serialStartIdx: number;
+    lastEnvSampleMs: number;
   } | null>(null);
+
+  const scenarioIssues = useMemo(() => validateSimScenario(scenario), [scenario]);
+  const actorPosePreview = useMemo(() => {
+    if (!arenaScenario || arenaScenario.actors.length === 0) return {};
+    return sampleAllActorPoses(arenaScenario.actors, playheadMs / 1000);
+  }, [arenaScenario, playheadMs]);
 
   useEffect(() => {
     const found = savedScripts.find((s) => s.path === selectedPath);
     if (found && !running) setScenario(found.scenario);
-  }, [selectedPath]);
+  }, [selectedPath, savedScripts, running]);
 
   const stopRun = () => {
     setRunning(false);
     runStateRef.current = null;
+  };
+
+  const applyArenaScenario = (next: ArenaScenarioDocument, presetId: string | null) => {
+    setArenaScenario(next);
+    setActivePresetId(presetId);
+    setScenario(presetToSimScenario(next));
+    setSelectedPath(`tests/${next.id}.json`);
+    setResults(null);
+    setPlayheadMs(0);
+    if (typeof engine.setArena === 'function') {
+      engine.setArena(structuredClone(next.arena), { keepState: false });
+    }
+    if (next.keyframes.length > 0 && typeof engine.setEnvironment === 'function') {
+      const envAt0 = sampleEnvironmentAt(next.keyframes, 0, next.arena.environment, next.loop ? next.durationS : undefined);
+      engine.setEnvironment(envAt0);
+    } else if (next.arena.environment && typeof engine.setEnvironment === 'function') {
+      engine.setEnvironment(next.arena.environment);
+    }
+    onToast?.(`Loaded arena preset "${next.name}" (${next.actors.length} actors, ${next.keyframes.length} keyframes).`);
+  };
+
+  const handleSelectPreset = (presetId: string) => {
+    if (!presetId) {
+      setActivePresetId(null);
+      setArenaScenario(null);
+      return;
+    }
+    const cloned = cloneScenarioPreset(presetId);
+    if (!cloned) return;
+    applyArenaScenario(cloned, cloned.id);
+  };
+
+  const handleImportRaw = (raw: string) => {
+    const res = importArenaScenario(raw);
+    if (!res.ok) {
+      setImportErrors(res.errors);
+      setImportWarnings([]);
+      return;
+    }
+    setImportErrors([]);
+    setImportWarnings(res.warnings);
+    setImportOpen(false);
+    setImportText('');
+    applyArenaScenario(res.value, null);
+  };
+
+  const handleImportFile = async (file: File | null) => {
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+      setImportErrors([{ path: '$', message: `File exceeds max 256 KiB (${file.size} bytes)` }]);
+      setImportOpen(true);
+      return;
+    }
+    try {
+      const text = await file.text();
+      setImportText(text);
+      handleImportRaw(text);
+    } catch {
+      setImportErrors([{ path: '$', message: 'Could not read selected file.' }]);
+      setImportOpen(true);
+    }
+  };
+
+  const handleExportArena = () => {
+    const fallback = cloneScenarioPreset(SCENARIO_PRESETS[0].id);
+    const target: ArenaScenarioDocument | undefined = arenaScenario ?? fallback;
+    if (!target) return;
+    try {
+      const json = exportArenaScenario(target);
+      if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof document !== 'undefined') {
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${target.id}.arena.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+      onToast?.(`Exported "${target.id}.arena.json"`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Export failed';
+      setImportErrors([{ path: '$', message: msg }]);
+      setImportOpen(true);
+    }
   };
 
   // Real-time simulated-clock playback driven by worker frames.
@@ -221,6 +434,19 @@ export function ScenariosPanel({
       if (!rs || !frame) return;
       const elapsedMs = Math.max(0, frame.simTime * 1000 - rs.startSimMs);
       setPlayheadMs(Math.min(scenario.durationMs, elapsedMs));
+
+      if (arenaScenario && arenaScenario.keyframes.length > 0 && typeof engine.setEnvironment === 'function') {
+        if (elapsedMs - rs.lastEnvSampleMs >= 100) {
+          rs.lastEnvSampleMs = elapsedMs;
+          const sampled = sampleEnvironmentAt(
+            arenaScenario.keyframes,
+            elapsedMs / 1000,
+            arenaScenario.arena.environment,
+            arenaScenario.loop ? arenaScenario.durationS : undefined,
+          );
+          engine.setEnvironment(sampled);
+        }
+      }
 
       const rails = Object.values(frame.electrical.rails ?? {});
       if (rails[0]) rs.minRailV = Math.min(rs.minRailV, rails[0].voltageV);
@@ -265,13 +491,12 @@ export function ScenariosPanel({
       }
     });
     return unsub;
-  }, [running, scenario, engine, eng, onToast]);
+  }, [running, scenario, arenaScenario, engine, eng, onToast]);
 
   const startRun = () => {
     setResults(null);
     setFiredLog([]);
     setPlayheadMs(0);
-    // Apply initial environment map immediately at t=0.
     for (const [cid, val] of Object.entries(scenario.environment ?? {})) {
       eng.setSensorValue(cid, val);
     }
@@ -283,6 +508,7 @@ export function ScenariosPanel({
       minRailV: Infinity,
       maxCurrentA: 0,
       serialStartIdx: engine.serial.length,
+      lastEnvSampleMs: -1000,
     };
     if (engine.state.paused) engine.setPaused(false);
     setRunning(true);
@@ -315,10 +541,202 @@ export function ScenariosPanel({
   const passedCount = results ? results.filter((r) => r.pass).length : 0;
 
   return (
-    <aside className="sim-scenarios-panel" data-testid="sim-scenarios-panel">
+    <aside className="sim-scenarios-panel" data-testid="sim-scenarios-panel" aria-label="Live Scenarios">
       <div className="arena-panel-head">
         <b>Live Scenarios</b>
         <span className="mono">tests/*.json</span>
+      </div>
+
+      {/* Arena Presets */}
+      <div className="sim-probe-section" aria-label="Arena scenario presets">
+        <div className="sim-probe-sub-row">
+          <span className="sim-probe-sub">Arena Presets</span>
+          <div style={{ display: 'flex', gap: 4 }}>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={() => {
+                setImportOpen((v) => !v);
+                setImportErrors([]);
+              }}
+              aria-expanded={importOpen}
+              aria-controls="arena-json-import"
+              data-testid="arena-import-toggle-btn"
+            >
+              Import
+            </button>
+            <button
+              type="button"
+              className="mini-btn"
+              onClick={handleExportArena}
+              aria-label="Export arena scenario JSON"
+              data-testid="arena-export-btn"
+            >
+              Export
+            </button>
+          </div>
+        </div>
+        <select
+          value={activePresetId ?? ''}
+          onChange={(e) => handleSelectPreset(e.target.value)}
+          aria-label="Select arena scenario preset"
+          data-testid="arena-preset-select"
+        >
+          <option value="">Choose a curated arena preset…</option>
+          {SCENARIO_PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name} ({p.actors.length}A · {p.keyframes.length}K)
+            </option>
+          ))}
+        </select>
+        <div className="sim-preset-row" role="group" aria-label="Quick arena presets">
+          {SCENARIO_PRESETS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className={`sim-preset-chip${activePresetId === p.id ? ' is-active' : ''}`}
+              aria-pressed={activePresetId === p.id}
+              onClick={() => handleSelectPreset(p.id)}
+              title={p.description}
+            >
+              {p.name.split(' ')[0]}
+            </button>
+          ))}
+        </div>
+
+        {/* Summary badges */}
+        {arenaScenario ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }} aria-label="Active arena summary" data-testid="arena-summary-badges">
+            <span style={BADGE_STYLE} title="Dynamic moving actors">
+              <b>{arenaScenario.actors.length}</b> actors
+            </span>
+            <span style={BADGE_STYLE} title="Environment keyframes">
+              <b>{arenaScenario.keyframes.length}</b> keyframes
+            </span>
+            <span style={BADGE_STYLE} title="Static arena obstacles">
+              <b>{arenaScenario.arena.obstacles.length}</b> obstacles
+            </span>
+            <span style={BADGE_STYLE} title="Surface friction and IR patches">
+              <b>{arenaScenario.arena.patches.length}</b> patches
+            </span>
+            <span style={BADGE_STYLE} className="mono">
+              {arenaScenario.durationS}s{arenaScenario.loop ? ' · loop' : ''}
+            </span>
+          </div>
+        ) : (
+          <div style={EMPTY_BOX_STYLE} data-testid="arena-empty-state">
+            No arena preset active — select one above or import a validated <code>.arena.json</code>.
+          </div>
+        )}
+
+        {/* Actor roster preview */}
+        {arenaScenario && arenaScenario.actors.length > 0 && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }} aria-label="Dynamic actors list">
+            {arenaScenario.actors.map((actor) => {
+              const pose = actorPosePreview[actor.id];
+              return (
+                <div
+                  key={actor.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    fontSize: 9.5,
+                    padding: '2px 6px',
+                    borderRadius: 5,
+                    background: '#f7f7f4',
+                  }}
+                >
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {actor.label ?? actor.id}
+                  </span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, flex: '0 0 auto' }}>
+                    <span style={BADGE_STYLE}>{shortMotionKind(actor.motion.kind)}</span>
+                    {pose && (
+                      <span className="mono" style={{ color: '#6b6b64', fontSize: 9 }}>
+                        ({pose.position[0].toFixed(2)},{pose.position[1].toFixed(2)})
+                      </span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Validated JSON Import Drawer */}
+        {importOpen && (
+          <div id="arena-json-import" style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              aria-label="Upload arena scenario JSON file"
+              onChange={(e) => {
+                void handleImportFile(e.target.files?.[0] ?? null);
+                e.target.value = '';
+              }}
+              style={{ fontSize: 10 }}
+            />
+            <textarea
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              rows={4}
+              placeholder='Paste ArenaScenario JSON (version "1.0")…'
+              aria-label="Arena scenario JSON text"
+              className="mono"
+              style={{
+                width: '100%',
+                fontSize: 9.5,
+                padding: 6,
+                border: '1px solid #d6d6ce',
+                borderRadius: 6,
+                resize: 'vertical',
+              }}
+            />
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => handleImportRaw(importText)}
+                data-testid="arena-import-apply-btn"
+              >
+                Validate &amp; Load
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                onClick={() => {
+                  setImportOpen(false);
+                  setImportErrors([]);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+
+        {importErrors.length > 0 && (
+          <div role="alert" style={ERROR_BOX_STYLE} data-testid="arena-validation-errors">
+            <b>Invalid arena scenario JSON:</b>
+            {importErrors.slice(0, 6).map((err, i) => (
+              <span key={`${err.path}-${i}`} className="mono">
+                {err.path}: {err.message}
+              </span>
+            ))}
+            {importErrors.length > 6 && <span>…and {importErrors.length - 6} more errors.</span>}
+          </div>
+        )}
+
+        {importWarnings.length > 0 && (
+          <div role="status" style={WARN_BOX_STYLE}>
+            {importWarnings.map((w, i) => (
+              <span key={i}>{w}</span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Script picker + quick templates */}
@@ -332,16 +750,19 @@ export function ScenariosPanel({
           }}
           aria-label="Select saved test script"
         >
+          {savedScripts.length === 0 && (
+            <option value="__custom__">{scenario.name} (no saved scripts)</option>
+          )}
           {savedScripts.map((s) => (
             <option key={s.path} value={s.path}>
               {s.scenario.name} ({s.path})
             </option>
           ))}
-          {!savedScripts.some((s) => s.path === selectedPath) && (
+          {savedScripts.length > 0 && !savedScripts.some((s) => s.path === selectedPath) && (
             <option value="__custom__">{scenario.name} (unsaved)</option>
           )}
         </select>
-        <div className="sim-preset-row">
+        <div className="sim-preset-row" role="group" aria-label="Quick test templates">
           <button type="button" className="sim-preset-chip" onClick={() => { setScenario(makeTemplate('day_night')); setSelectedPath('tests/day_night.json'); setResults(null); }}>
             Day↔Night
           </button>
@@ -371,15 +792,30 @@ export function ScenariosPanel({
             max={30000}
             step={500}
             value={scenario.durationMs}
+            aria-label="Scenario duration in milliseconds"
             onChange={(e) => setScenario((s) => ({ ...s, durationMs: Math.max(500, Math.min(30000, Number(e.target.value) || 4000)) }))}
           />
           <span>ms</span>
         </label>
       </div>
 
+      {scenarioIssues.length > 0 && (
+        <div role="alert" style={WARN_BOX_STYLE} data-testid="scenario-validation-warnings">
+          {scenarioIssues.map((msg, i) => (
+            <span key={i}>⚠ {msg}</span>
+          ))}
+        </div>
+      )}
+
       <div className="sim-btn-actions">
         {!running ? (
-          <button type="button" className="sim-act-btn" onClick={startRun} data-testid="sim-run-scenario-btn">
+          <button
+            type="button"
+            className="sim-act-btn"
+            onClick={startRun}
+            disabled={scenarioIssues.length > 0}
+            data-testid="sim-run-scenario-btn"
+          >
             ▶ Run Live Scenario
           </button>
         ) : (
@@ -393,7 +829,7 @@ export function ScenariosPanel({
       </div>
 
       {/* Keyframe Timeline strip */}
-      <div className="sim-timeline-wrap">
+      <div className="sim-timeline-wrap" aria-label="Scenario timeline">
         <div className="sim-timeline-bar">
           <div className="sim-timeline-playhead" style={{ left: `${Math.min(100, (playheadMs / Math.max(1, scenario.durationMs)) * 100)}%` }} />
           {scenario.events.map((ev, i) => (
@@ -422,6 +858,7 @@ export function ScenariosPanel({
           <button
             type="button"
             className="mini-btn"
+            aria-label="Add timed event"
             onClick={() =>
               setScenario((s) => ({
                 ...s,
@@ -432,91 +869,111 @@ export function ScenariosPanel({
             + Event
           </button>
         </div>
-        <div className="sim-scen-list">
-          {scenario.events.map((ev, idx) => (
-            <div key={ev.id ?? idx} className="sim-scen-row">
-              <input
-                type="number"
-                className="mono sim-scen-ms"
-                min={0}
-                max={scenario.durationMs}
-                step={100}
-                value={ev.atMs}
-                onChange={(e) => updateEvent(idx, { atMs: Math.max(0, Number(e.target.value) || 0) })}
-                aria-label="Event time ms"
-              />
-              <select
-                value={ev.type}
-                onChange={(e) => updateEvent(idx, { type: e.target.value as ScenarioEventType })}
-                aria-label="Event type"
-              >
-                <option value="env">env</option>
-                <option value="button">btn</option>
-                <option value="fault">fault</option>
-                <option value="stall">stall</option>
-              </select>
-              {ev.type === 'env' ? (
-                <>
-                  <select
-                    value={ev.key ?? 'light'}
-                    onChange={(e) => updateEvent(idx, { key: e.target.value as SimEnvKey, componentId: undefined })}
-                  >
-                    {ENV_KEYS.map((k) => (
-                      <option key={k.id} value={k.id}>{k.label}</option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    className="mono sim-scen-val"
-                    step={0.05}
-                    value={ev.value ?? 0.5}
-                    onChange={(e) => updateEvent(idx, { value: Number(e.target.value) })}
-                  />
-                </>
-              ) : (
-                <>
-                  <select
-                    value={ev.componentId ?? componentIds[0] ?? ''}
-                    onChange={(e) => updateEvent(idx, { componentId: e.target.value })}
-                  >
-                    {componentIds.map((cid) => (
-                      <option key={cid} value={cid}>{cid}</option>
-                    ))}
-                  </select>
-                  {ev.type === 'fault' && (
+        {scenario.events.length === 0 ? (
+          <div style={EMPTY_BOX_STYLE}>No timed events yet — click + Event or choose a template.</div>
+        ) : (
+          <div className="sim-scen-list">
+            {scenario.events.map((ev, idx) => (
+              <div key={ev.id ?? idx} className="sim-scen-row">
+                <input
+                  type="number"
+                  className="mono sim-scen-ms"
+                  min={0}
+                  max={scenario.durationMs}
+                  step={100}
+                  value={ev.atMs}
+                  onChange={(e) => updateEvent(idx, { atMs: Math.max(0, Number(e.target.value) || 0) })}
+                  aria-label={`Event ${idx + 1} time ms`}
+                />
+                <select
+                  value={ev.type}
+                  onChange={(e) => updateEvent(idx, { type: e.target.value as ScenarioEventType })}
+                  aria-label={`Event ${idx + 1} type`}
+                >
+                  <option value="env">env</option>
+                  <option value="button">btn</option>
+                  <option value="fault">fault</option>
+                  <option value="stall">stall</option>
+                </select>
+                {ev.type === 'env' ? (
+                  <>
                     <select
-                      value={ev.fault ?? 'open'}
-                      onChange={(e) => updateEvent(idx, { fault: e.target.value as SimFault | 'clear' })}
+                      value={ev.key ?? 'light'}
+                      aria-label={`Event ${idx + 1} environment key`}
+                      onChange={(e) => updateEvent(idx, { key: e.target.value as SimEnvKey, componentId: undefined })}
                     >
-                      <option value="clear">clear</option>
-                      {FAULT_OPTIONS.map((f) => (
-                        <option key={f.id} value={f.id}>{f.id}</option>
+                      {ENV_KEYS.map((k) => (
+                        <option key={k.id} value={k.id}>{k.label}</option>
                       ))}
                     </select>
-                  )}
-                  {ev.type === 'button' && (
-                    <button type="button" className="mini-btn" onClick={() => updateEvent(idx, { pressed: !(ev.pressed ?? true) })}>
-                      {ev.pressed === false ? 'UP' : 'DN'}
-                    </button>
-                  )}
-                  {ev.type === 'stall' && (
-                    <button type="button" className="mini-btn" onClick={() => updateEvent(idx, { stalled: !ev.stalled })}>
-                      {ev.stalled ? 'ON' : 'OFF'}
-                    </button>
-                  )}
-                </>
-              )}
-              <button
-                type="button"
-                className="sim-scen-del"
-                onClick={() => setScenario((s) => ({ ...s, events: s.events.filter((_, i) => i !== idx) }))}
-                title="Remove event"
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
+                    <input
+                      type="number"
+                      className="mono sim-scen-val"
+                      step={0.05}
+                      aria-label={`Event ${idx + 1} value`}
+                      value={ev.value ?? 0.5}
+                      onChange={(e) => updateEvent(idx, { value: Number(e.target.value) })}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <select
+                      value={ev.componentId ?? componentIds[0] ?? ''}
+                      aria-label={`Event ${idx + 1} component`}
+                      onChange={(e) => updateEvent(idx, { componentId: e.target.value })}
+                    >
+                      {componentIds.length === 0 && <option value="">No components</option>}
+                      {componentIds.map((cid) => (
+                        <option key={cid} value={cid}>{cid}</option>
+                      ))}
+                    </select>
+                    {ev.type === 'fault' && (
+                      <select
+                        value={ev.fault ?? 'open'}
+                        aria-label={`Event ${idx + 1} fault type`}
+                        onChange={(e) => updateEvent(idx, { fault: e.target.value as SimFault | 'clear' })}
+                      >
+                        <option value="clear">clear</option>
+                        {FAULT_OPTIONS.map((f) => (
+                          <option key={f.id} value={f.id}>{f.id}</option>
+                        ))}
+                      </select>
+                    )}
+                    {ev.type === 'button' && (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        aria-label={`Toggle event ${idx + 1} button state`}
+                        onClick={() => updateEvent(idx, { pressed: !(ev.pressed ?? true) })}
+                      >
+                        {ev.pressed === false ? 'UP' : 'DN'}
+                      </button>
+                    )}
+                    {ev.type === 'stall' && (
+                      <button
+                        type="button"
+                        className="mini-btn"
+                        aria-label={`Toggle event ${idx + 1} stall state`}
+                        onClick={() => updateEvent(idx, { stalled: !ev.stalled })}
+                      >
+                        {ev.stalled ? 'ON' : 'OFF'}
+                      </button>
+                    )}
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="sim-scen-del"
+                  onClick={() => setScenario((s) => ({ ...s, events: s.events.filter((_, i) => i !== idx) }))}
+                  title="Remove event"
+                  aria-label={`Remove event ${idx + 1}`}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Assertions editor */}
@@ -526,6 +983,7 @@ export function ScenariosPanel({
           <button
             type="button"
             className="mini-btn"
+            aria-label="Add assertion"
             onClick={() =>
               setScenario((s) => ({
                 ...s,
@@ -536,70 +994,80 @@ export function ScenariosPanel({
             + Assert
           </button>
         </div>
-        <div className="sim-scen-list">
-          {scenario.assertions.map((a, idx) => (
-            <div key={a.id ?? idx} className="sim-scen-row">
-              <select
-                value={a.check}
-                onChange={(e) => updateAssertion(idx, { check: e.target.value as ScenarioAssertionCheck })}
-              >
-                {ASSERTION_CHECKS.map((c) => (
-                  <option key={c.id} value={c.id}>{c.label}</option>
-                ))}
-              </select>
-              {(a.check === 'serial_contains' || a.check === 'serial_not_contains') && (
-                <input
-                  type="text"
-                  placeholder="text…"
-                  value={a.expected ?? ''}
-                  onChange={(e) => updateAssertion(idx, { expected: e.target.value })}
-                />
-              )}
-              {(a.check === 'pin_high' || a.check === 'pin_low' || a.check === 'pwm_range') && (
-                <input
-                  type="text"
-                  className="mono"
-                  placeholder="D9"
-                  value={a.target ?? ''}
-                  onChange={(e) => updateAssertion(idx, { target: e.target.value })}
-                />
-              )}
-              {(a.check === 'min_rail_v' || a.check === 'pwm_range') && (
-                <input
-                  type="number"
-                  className="mono sim-scen-val"
-                  step={0.1}
-                  placeholder="min"
-                  value={a.min ?? ''}
-                  onChange={(e) => updateAssertion(idx, { min: Number(e.target.value) })}
-                />
-              )}
-              {a.check === 'max_current_a' && (
-                <input
-                  type="number"
-                  className="mono sim-scen-val"
-                  step={0.1}
-                  placeholder="max"
-                  value={a.max ?? ''}
-                  onChange={(e) => updateAssertion(idx, { max: Number(e.target.value) })}
-                />
-              )}
-              <button
-                type="button"
-                className="sim-scen-del"
-                onClick={() => setScenario((s) => ({ ...s, assertions: s.assertions.filter((_, i) => i !== idx) }))}
-                title="Remove assertion"
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
+        {scenario.assertions.length === 0 ? (
+          <div style={EMPTY_BOX_STYLE}>No assertions configured — click + Assert to verify checks automatically.</div>
+        ) : (
+          <div className="sim-scen-list">
+            {scenario.assertions.map((a, idx) => (
+              <div key={a.id ?? idx} className="sim-scen-row">
+                <select
+                  value={a.check}
+                  aria-label={`Assertion ${idx + 1} check`}
+                  onChange={(e) => updateAssertion(idx, { check: e.target.value as ScenarioAssertionCheck })}
+                >
+                  {ASSERTION_CHECKS.map((c) => (
+                    <option key={c.id} value={c.id}>{c.label}</option>
+                  ))}
+                </select>
+                {(a.check === 'serial_contains' || a.check === 'serial_not_contains') && (
+                  <input
+                    type="text"
+                    placeholder="text…"
+                    aria-label={`Assertion ${idx + 1} expected text`}
+                    value={a.expected ?? ''}
+                    onChange={(e) => updateAssertion(idx, { expected: e.target.value })}
+                  />
+                )}
+                {(a.check === 'pin_high' || a.check === 'pin_low' || a.check === 'pwm_range') && (
+                  <input
+                    type="text"
+                    className="mono"
+                    placeholder="D9"
+                    aria-label={`Assertion ${idx + 1} target pin`}
+                    value={a.target ?? ''}
+                    onChange={(e) => updateAssertion(idx, { target: e.target.value })}
+                  />
+                )}
+                {(a.check === 'min_rail_v' || a.check === 'pwm_range') && (
+                  <input
+                    type="number"
+                    className="mono sim-scen-val"
+                    step={0.1}
+                    placeholder="min"
+                    aria-label={`Assertion ${idx + 1} minimum`}
+                    value={a.min ?? ''}
+                    onChange={(e) => updateAssertion(idx, { min: Number(e.target.value) })}
+                  />
+                )}
+                {a.check === 'max_current_a' && (
+                  <input
+                    type="number"
+                    className="mono sim-scen-val"
+                    step={0.1}
+                    placeholder="max"
+                    aria-label={`Assertion ${idx + 1} maximum`}
+                    value={a.max ?? ''}
+                    onChange={(e) => updateAssertion(idx, { max: Number(e.target.value) })}
+                  />
+                )}
+                <button
+                  type="button"
+                  className="sim-scen-del"
+                  onClick={() => setScenario((s) => ({ ...s, assertions: s.assertions.filter((_, i) => i !== idx) }))}
+                  title="Remove assertion"
+                  aria-label={`Remove assertion ${idx + 1}`}
+                >
+                  ×
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Live fired log */}
       {firedLog.length > 0 && (
-        <div className="sim-probe-section">
+        <div className="sim-probe-section" aria-live="polite">
           <div className="sim-probe-sub">Events Fired</div>
           <div className="sim-fired-log mono">
             {firedLog.map((f, i) => (
@@ -611,7 +1079,7 @@ export function ScenariosPanel({
 
       {/* Results */}
       {results && (
-        <div className="sim-probe-section" data-testid="sim-scenario-results">
+        <div className="sim-probe-section" data-testid="sim-scenario-results" aria-live="polite">
           <div className="sim-probe-sub-row">
             <span className="sim-probe-sub">Results</span>
             <span className={`sim-chip ${passedCount === results.length ? 'is-ok' : 'is-bad'}`}>

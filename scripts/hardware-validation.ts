@@ -151,22 +151,22 @@ async function main() {
         checkOnKit: 'LCD shows "Smart Plant" on row 1 and "Waterer ready" on row 2.',
         pass: lcd?.kind === 'lcd' && lcd.text[0].includes('Smart Plant') && lcd.text[1].includes('Waterer ready'),
       });
-      sim.setAnalogInput('soil', 'AO', 4.0);
+      sim.setAnalogInput('soil', 'AO', 1.0);
       sim.clearSerial();
       sim.runMs(800);
       st = sim.state();
       rep.observations.push({
-        observable: 'Soil sensor wet (AO = 4.0 V → ADC 819)',
+        observable: 'Soil sensor wet (AO = 1.0 V → ADC 204)',
         simulated: `serial ${st.serial.includes('PUMP OFF') ? 'PUMP OFF' : '?'}; pump speed ${st.motors.pump.speed}`,
         checkOnKit: 'Put probe in a wet sponge/cup of water: relay clicks off, pump stops, serial prints PUMP OFF.',
         pass: st.serial.includes('PUMP OFF') && st.motors.pump.speed === 0,
       });
-      sim.setAnalogInput('soil', 'AO', 1.0);
+      sim.setAnalogInput('soil', 'AO', 4.0);
       sim.clearSerial();
       sim.runMs(600);
       st = sim.state();
       rep.observations.push({
-        observable: 'Soil sensor dry (AO = 1.0 V → ADC 204)',
+        observable: 'Soil sensor dry (AO = 4.0 V → ADC 819)',
         simulated: `serial ${st.serial.includes('PUMP ON') ? 'PUMP ON' : '?'}; pump speed ${st.motors.pump.speed}`,
         checkOnKit: 'Probe in dry air: relay clicks on, pump runs, serial prints PUMP ON.',
         pass: st.serial.includes('PUMP ON') && st.motors.pump.speed === 1,
@@ -338,7 +338,7 @@ async function main() {
   lines.push('| line-follower | Both IR HIGH → FORWARD | left/right duty ≈ 0.71 | | | |');
   lines.push('| line-follower | Stall both motors | 1.7 A, battery ≈ 8.14 V, no reset | | | |');
   lines.push('| weather-station | OLED startup | display on, > 50 lit pixels | | | |');
-  lines.push('| plant-waterer | Wet soil (AO 4 V) | PUMP OFF | | | |');
+  lines.push('| plant-waterer | Wet soil (AO 1 V) | PUMP OFF | | | |');
   lines.push('| pico-blink-button | Button pressed | serial "pressed", buzzer on | | | |');
   lines.push('');
 

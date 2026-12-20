@@ -69,6 +69,24 @@ export function createCatalog(parts: ComponentPackage[] = PARTS): Catalog {
 export const catalog: Catalog = createCatalog();
 
 export { PARTS } from './parts.js';
+export {
+  getBoardCapabilities,
+  listBoardCapabilities,
+  getSimulationSupportMatrix,
+  findCompatibleBoards,
+  type McuFamily,
+  type SupportedFramework,
+  type SimulationRuntime,
+  type HardwareCaveatSeverity,
+  type HardwareCaveatCategory,
+  type HardwareCaveat,
+  type I2cBusProfile,
+  type SpiBusProfile,
+  type UartBusProfile,
+  type BoardCapabilityProfile,
+  type SimulationSupportEntry,
+  type BoardRequirements,
+} from './boardCapabilities.js';
 
 /** Find the first board component in a project doc (helper used by verifiers/sim). */
 export function findBoard(

@@ -11,6 +11,7 @@ import {
   type ArenaPatch,
   type ArenaSpec,
 } from '@breadbox/digital-twin';
+import { ARENA_LIMITS } from './scenarios';
 
 export type ArenaTool =
   | 'select'
@@ -53,6 +54,13 @@ function round3(n: number): number {
 }
 
 export function placeObstacle(arena: ArenaSpec, tool: ArenaTool, x: number, y: number): { arena: ArenaSpec; selectedId: string | null } {
+  const isPatchTool = tool === 'carpet' || tool === 'gravel' || tool === 'line';
+  if (isPatchTool && arena.patches.length >= ARENA_LIMITS.maxPatches) {
+    return { arena, selectedId: null };
+  }
+  if (!isPatchTool && (tool === 'wall' || tool === 'box' || tool === 'cylinder' || tool === 'ramp') && arena.obstacles.length >= ARENA_LIMITS.maxObstacles) {
+    return { arena, selectedId: null };
+  }
   const next = structuredClone(arena);
   let id: string | null = null;
   switch (tool) {
@@ -170,6 +178,7 @@ export function frictionLabel(p: ArenaPatch): string {
 }
 
 export { DEFAULT_ARENA_COLORS, FRICTION_PRESETS };
+export * from './scenarios';
 
 // ── Tiny UI store for tool + selection (shared by SimRenderer and ArenaPanel) ─
 

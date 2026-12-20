@@ -304,3 +304,8 @@ export async function runCoSim(doc: ProjectDoc, catalog: PartLookup, opts: CoSim
     childStdin.end(JSON.stringify(req));
   });
 }
+
+export * from './spiceNetlist.js';
+export * from './environment.js';
+export * from './propulsion.js';
+export * from './battery.js';
