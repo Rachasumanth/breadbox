@@ -59,8 +59,8 @@ ${mode === 'guide' ? 'GUIDE MODE IS STRICTLY READ-ONLY. You may only inspect and
 USER AUTH: ${verifiedEmail ? 'verified email account' : 'local guest (RL Studio backend VM training and policies require email verification — ask the user to verify their email; never pretend a job started).'}
 
 WORKFLOW:
-1. Inspect first with get_project_summary / inspect_part_specs / get_netlist / vfs_read (progressive reads only). Use research_web for real-world datasheets, limitations and ideas (cite URLs). Use run_external_tool(tool="python_calc") for engineering calculations (thrust-to-weight, battery life, voltage dividers, PID, arm geometry) and run_external_tool(tool="arduino_cli" | "check_toolchains") to check/install real libraries and toolchains.
-2. Plan for the TARGET, not a generic checklist. After your first inspection, call update_plan with 3-7 concrete steps tailored to the user's actual goal and current project state. Keep it updated as you work.
+1. Inspect first with get_project_summary / inspect_part_specs / get_netlist / vfs_read (progressive reads only). Use research_web for real-world datasheets, limitations and ideas (cite URLs).${allowedTools.includes('run_external_tool') ? ' Use run_external_tool(tool="python_calc") for engineering calculations (thrust-to-weight, battery life, voltage dividers, PID, arm geometry) and run_external_tool(tool="arduino_cli" | "check_toolchains") to check/install real libraries and toolchains.' : ' Host external tools are disabled in this session — perform quick engineering math directly and verify with the built-in compiler, simulator, and verifiers.'}
+2. Plan for the TARGET, not a generic checklist. After your first inspection, call update_plan with 3-7 concrete steps tailored to the user's actual goal and current project state. Keep it updated as you work (valid step statuses: pending, active, done, failed, skipped).
 3. PRINT-READY CAD & ZERO-CLIP INTEGRATION PROTOCOL (MANDATORY — never skip):
    - Always derive exact CAD solid dimensions from component bounding boxes + real clearances: PCBs +2mm clearance, batteries +1mm clearance, and wheels/servos/motors **OUTSIDE** chassis walls with >=2mm side clearance + shaft cutouts. Never run a wheel, motor, or sensor through a chassis wall!
    - Use build_cad_model for target-specific geometry (e.g. X-frame/arms/motor pods/landing skids for drones, vented enclosures, multi-tier rover decks, brackets, sensor housings, cutouts).
@@ -305,11 +305,19 @@ export async function runBreadboxAgent(opts: AgentRunOptions): Promise<StagedPro
       pendingImages.push({ attachment, caption });
     },
   };
-  let allowedTools = scopedToolsForSkills(skills);
-  if (mode === 'guide') {
-    const readOnly = new Set(AGENT_TOOLS.filter((t) => !t.mutates).map((t) => t.name));
-    allowedTools = new Set([...allowedTools].filter((n) => readOnly.has(n)));
-  }
+  const externalToolsAvailable = process.env.AGENT_ALLOW_EXTERNAL_TOOLS === 'true' && !!opts.user?.verifiedEmail;
+  const filterAllowedTools = (raw: Set<string>) => {
+    let next = raw;
+    if (!externalToolsAvailable) {
+      next = new Set([...next].filter((n) => n !== 'run_external_tool'));
+    }
+    if (mode === 'guide') {
+      const readOnly = new Set(AGENT_TOOLS.filter((t) => !t.mutates).map((t) => t.name));
+      next = new Set([...next].filter((n) => readOnly.has(n)));
+    }
+    return next;
+  };
+  let allowedTools = filterAllowedTools(scopedToolsForSkills(skills));
 
   // System prompt is rebuilt EVERY turn from the CURRENT shadow state and loaded skills
   // (never a stale always-on manifest or the initial routed skills).
@@ -374,13 +382,9 @@ export async function runBreadboxAgent(opts: AgentRunOptions): Promise<StagedPro
     if (skill.requiresVerifiedEmail && !opts.user?.verifiedEmail) {
       emit({ type: 'guard', kind: 'steer', message: 'Email verification required for RL Studio backend VM training.' });
     }
-    // Recompute allowed tools: scoped tools of all loaded skills, never mutating in guide mode.
-    let next = scopedToolsForSkills(ctx.skills);
-    if (mode === 'guide') {
-      const readOnly = new Set(AGENT_TOOLS.filter((t) => !t.mutates).map((t) => t.name));
-      next = new Set([...next].filter((n) => readOnly.has(n)));
-    }
-    allowedTools = next;
+    // Recompute allowed tools: scoped tools of all loaded skills, never mutating in guide mode,
+    // and never advertising run_external_tool when disabled or unverified.
+    allowedTools = filterAllowedTools(scopedToolsForSkills(ctx.skills));
   };
 
   const syncShadow = () => {
@@ -876,10 +880,16 @@ export async function runBreadboxAgent(opts: AgentRunOptions): Promise<StagedPro
       }
     } else if (stopReason === 'aborted' || stopReason === 'error') {
       // Aborted / errored runs are never verified: never report pass:true for unverified staged changes.
+      const preDiff = workspace.diff();
+      const hasStaged = preDiff.hasChanges || mutatedSinceVerifier;
       const reason =
         stopReason === 'aborted'
-          ? 'Run was cancelled before final verification — staged changes are not verified.'
-          : `Agent error before final verification — staged changes are not verified: ${errorMessage ?? 'unknown'}`;
+          ? hasStaged
+            ? 'Run was cancelled before final verification — staged changes are not verified.'
+            : 'Run was cancelled before completing (no changes were staged).'
+          : hasStaged
+            ? `Agent error before final verification — staged changes are not verified: ${errorMessage ?? 'unknown'}`
+            : `Run stopped before completing (no changes were staged): ${errorMessage ?? 'unknown'}`;
       verifiers = {
         ...verifiers,
         pass: false,

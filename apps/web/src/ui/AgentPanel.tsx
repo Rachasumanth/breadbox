@@ -954,10 +954,26 @@ export function AgentPanel({
             );
           }
           if (ev.type === 'reasoning') {
+            const full = ev.content.trim();
+            const limit = 280;
+            const isLong = full.length > limit;
+            if (!isLong) {
+              return (
+                <div key={`rs-${idx}`} className="agent-reasoning">
+                  <Icon name="lightbulb" size={11} /> <span>{full}</span>
+                </div>
+              );
+            }
+            const cut = full.slice(0, limit);
+            const wordBoundary = cut.lastIndexOf(' ');
+            const preview = (wordBoundary > 140 ? cut.slice(0, wordBoundary) : cut).trimEnd() + '…';
             return (
-              <div key={`rs-${idx}`} className="agent-reasoning">
-                <Icon name="lightbulb" size={11} /> {ev.content.slice(0, 280)}
-              </div>
+              <details key={`rs-${idx}`} className="agent-reasoning agent-reasoning-details">
+                <summary>
+                  <Icon name="lightbulb" size={11} /> <span>{preview}</span>
+                </summary>
+                <div className="agent-reasoning-full">{full}</div>
+              </details>
             );
           }
           if (ev.type === 'guard') {

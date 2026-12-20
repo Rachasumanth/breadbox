@@ -132,8 +132,8 @@ describe('agent runtime — Arena AI fallback chain', () => {
       expect(body.model).toBe('configured-fireworks-model');
       expect(body.modelFrontier).toBe('configured-frontier-model');
       expect(body.fallbackChain).toEqual(['fireworks', 'arena ×2', 'local']);
-      expect(body.budgets.verified).toEqual({ maxTurns: 32, maxTotalTokens: 300_000, maxCostUsd: 5 });
-      expect(body.budgets.guest).toEqual({ maxTurns: 8, maxTotalTokens: 50_000, maxCostUsd: 0.5 });
+      expect(body.budgets.verified).toEqual({ maxTurns: 100, maxTotalTokens: 4_000_000, maxCostUsd: 5 });
+      expect(body.budgets.guest).toEqual({ maxTurns: 60, maxTotalTokens: 2_000_000, maxCostUsd: 1 });
     } finally {
       await app.close();
     }
@@ -197,12 +197,12 @@ describe('agent runtime — Arena AI fallback chain', () => {
 
 describe('agent runtime security & session ownership', () => {
   it('restores finite configurable turn/token/cost budgets with tighter guest ceilings', () => {
-    expect(parseRunLimits({})).toEqual({ maxTurns: 32, maxTotalTokens: 300_000, maxCostUsd: 5 });
-    expect(parseRunLimits({}, { guest: true })).toEqual({ maxTurns: 8, maxTotalTokens: 50_000, maxCostUsd: 0.5 });
+    expect(parseRunLimits({})).toEqual({ maxTurns: 100, maxTotalTokens: 4_000_000, maxCostUsd: 5 });
+    expect(parseRunLimits({}, { guest: true })).toEqual({ maxTurns: 60, maxTotalTokens: 2_000_000, maxCostUsd: 1 });
     // Invalid, non-positive, and non-finite values cannot select unlimited execution.
     for (const value of [0, null, -3, Number.POSITIVE_INFINITY, Number.NaN, 'not-a-number']) {
       const limits = parseRunLimits({ maxTurns: value, maxTotalTokens: value, maxCostUsd: value });
-      expect(limits).toEqual({ maxTurns: 32, maxTotalTokens: 300_000, maxCostUsd: 5 });
+      expect(limits).toEqual({ maxTurns: 100, maxTotalTokens: 4_000_000, maxCostUsd: 5 });
       expect(Object.values(limits).every(Number.isFinite)).toBe(true);
     }
     // Clients may lower a budget, but cannot raise the server/role ceiling.
@@ -212,9 +212,9 @@ describe('agent runtime security & session ownership', () => {
       maxCostUsd: 0.25,
     });
     expect(parseRunLimits({ maxTurns: 200, maxTotalTokens: 1e9, maxCostUsd: 25 }, { guest: true })).toEqual({
-      maxTurns: 8,
-      maxTotalTokens: 50_000,
-      maxCostUsd: 0.5,
+      maxTurns: 60,
+      maxTotalTokens: 2_000_000,
+      maxCostUsd: 1,
     });
     const env = {
       AGENT_MAX_TURNS: '64',

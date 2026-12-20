@@ -2875,9 +2875,48 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'update_plan',
-    description: 'Update the live plan / checklist shown in the Agent Panel.',
-    parameters: { type: 'object', properties: { steps: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, status: { type: 'string' } }, required: ['title', 'status'] } } }, required: ['steps'], additionalProperties: false },
-    schema: z.object({ steps: z.array(z.object({ id: z.string().optional(), title: z.string().min(1), status: z.enum(['pending', 'active', 'done', 'failed', 'skipped']) })) }),
+    description: 'Update the live plan / checklist shown in the Agent Panel. Use status values: pending, active, done, failed, or skipped.',
+    parameters: {
+      type: 'object',
+      properties: {
+        steps: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              title: { type: 'string' },
+              status: {
+                type: 'string',
+                enum: ['pending', 'active', 'done', 'failed', 'skipped'],
+                description: 'Step status: pending, active (in progress), done (completed), failed, or skipped.',
+              },
+            },
+            required: ['title', 'status'],
+          },
+        },
+      },
+      required: ['steps'],
+      additionalProperties: false,
+    },
+    schema: z.object({
+      steps: z.array(
+        z.object({
+          id: z.string().optional(),
+          title: z.string().min(1),
+          status: z.preprocess((raw) => {
+            if (typeof raw !== 'string') return raw;
+            const norm = raw.trim().toLowerCase().replace(/[\s-]+/g, '_');
+            if (norm === 'in_progress' || norm === 'running' || norm === 'working' || norm === 'current') return 'active';
+            if (norm === 'completed' || norm === 'complete' || norm === 'finished' || norm === 'passed' || norm === 'ok') return 'done';
+            if (norm === 'todo' || norm === 'queued' || norm === 'not_started' || norm === 'planned') return 'pending';
+            if (norm === 'error' || norm === 'blocked') return 'failed';
+            if (norm === 'cancelled' || norm === 'canceled' || norm === 'skip') return 'skipped';
+            return norm;
+          }, z.enum(['pending', 'active', 'done', 'failed', 'skipped'])),
+        }),
+      ),
+    }),
     kind: 'orchestrate',
     mutates: false,
     handler: (ctx, args) => {

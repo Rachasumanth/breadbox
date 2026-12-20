@@ -999,6 +999,31 @@ body.agent-panel-interacting * {
   font-style: italic;
   padding: 0 2px;
 }
+.agent-reasoning-details {
+  display: block;
+}
+.agent-reasoning-details summary {
+  display: flex;
+  gap: 5px;
+  align-items: flex-start;
+  cursor: pointer;
+  list-style: none;
+}
+.agent-reasoning-details summary::-webkit-details-marker {
+  display: none;
+}
+.agent-reasoning-details[open] summary span {
+  display: none;
+}
+.agent-reasoning-details[open] {
+  display: flex;
+  gap: 5px;
+  align-items: flex-start;
+}
+.agent-reasoning-full {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 
 .agent-guard {
   display: flex;

@@ -93,12 +93,12 @@ interface CompletedRun {
 
 const DEFAULT_MAX_ACTIVE_RUNS_PER_USER = 2;
 const DEFAULT_GUEST_IP_MAX_ACTIVE_RUNS = 2;
-const DEFAULT_MAX_TURNS = 32;
-const DEFAULT_MAX_TOTAL_TOKENS = 300_000;
+const DEFAULT_MAX_TURNS = 100;
+const DEFAULT_MAX_TOTAL_TOKENS = 4_000_000;
 const DEFAULT_MAX_COST_USD = 5;
-const DEFAULT_GUEST_MAX_TURNS = 8;
-const DEFAULT_GUEST_MAX_TOTAL_TOKENS = 50_000;
-const DEFAULT_GUEST_MAX_COST_USD = 0.5;
+const DEFAULT_GUEST_MAX_TURNS = 60;
+const DEFAULT_GUEST_MAX_TOTAL_TOKENS = 2_000_000;
+const DEFAULT_GUEST_MAX_COST_USD = 1;
 const MAX_TURNS_CEILING = 100_000;
 const MAX_TOTAL_TOKENS_CEILING = 10_000_000;
 const MAX_COST_CEILING_USD = 1_000;
@@ -364,7 +364,21 @@ class TokenBudgetModelProvider implements ModelProvider {
 }
 
 function tokenBudgetProposal(proposal: StagedProposal): StagedProposal {
-  return { ...proposal, stopReason: 'token_budget', error: undefined };
+  const hasChanges = proposal.diff?.hasChanges ?? false;
+  const cleanedErrors = proposal.verifiers.errors.map((err) => {
+    if (err.includes(TOKEN_BUDGET_ERROR)) {
+      return hasChanges
+        ? 'Token budget reached before final verification — staged changes are not verified.'
+        : 'Token budget reached before completing the task (no changes were staged).';
+    }
+    return err;
+  });
+  return {
+    ...proposal,
+    stopReason: 'token_budget',
+    error: undefined,
+    verifiers: { ...proposal.verifiers, errors: cleanedErrors },
+  };
 }
 
 /** Resolve dynamic model IDs and request timeout strictly from environment variables. */
