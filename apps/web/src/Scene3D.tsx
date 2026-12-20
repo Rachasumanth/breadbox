@@ -528,6 +528,27 @@ function refreshSelectionBox(h: SceneHandles, componentId: string) {
   if (target) h.selection.add(new THREE.BoxHelper(target, 0xff5500));
 }
 
+function findRigPartGroup(rig: RigController | null, componentId: string, hit?: THREE.Object3D | null): THREE.Object3D | null {
+  if (!rig) return null;
+  const list = rig.subPartObjects.get(componentId) ?? [];
+  for (const obj of list) {
+    if (obj.name === `part-${componentId}`) return obj;
+    let found: THREE.Object3D | null = null;
+    obj.traverse((child) => {
+      if (!found && child.name === `part-${componentId}`) found = child;
+    });
+    if (found) return found;
+  }
+  if (hit) {
+    let cur: THREE.Object3D | null = hit;
+    while (cur) {
+      if (cur.name === `part-${componentId}` && cur.userData?.componentId === componentId) return cur;
+      cur = cur.parent;
+    }
+  }
+  return list.find((o) => o.userData?.componentId === componentId) ?? null;
+}
+
 function toThree(x: number, y: number, z: number): THREE.Vector3 {
   return new THREE.Vector3(x * S, z * S, -y * S);
 }
@@ -662,7 +683,7 @@ interface Props {
   collisions?: Collision[];
   viewCommand?: { view: ViewName; nonce: number } | null;
   frameRequest?: number;
-  onTransform?: (id: string, patch: { position?: Vec3; rotation?: [number, number, number, number] }) => void;
+  onTransform?: (id: string, patch: { position?: Vec3; rotation?: [number, number, number, number]; config?: Record<string, unknown> }) => void;
   onRequestFrame?: () => void;
   remoteEditors?: Array<{ id: string; name: string; color: string; selection?: string | null }>;
   /** Optional non-destructive assembly state (exploded view, cutaway plane, step playback). */
@@ -698,6 +719,7 @@ interface SceneHandles {
   activeRig: RigController | null;
   activeRigType: SimRigType | null;
   activeRigDocId: string | null;
+  rigCompSig: string | null;
   rigFramedKey: string | null;
   camAnim: { fromPos: THREE.Vector3; toPos: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; start: number; duration: number } | null;
 }
@@ -1128,6 +1150,7 @@ export function Scene3D({
       activeRig: null,
       activeRigType: null,
       activeRigDocId: null,
+      rigCompSig: null,
       rigFramedKey: null,
       camAnim: null,
     };
@@ -1193,6 +1216,9 @@ export function Scene3D({
         origEuler: { rx: number; ry: number; rz: number };
         origGizmoPos: THREE.Vector3;
         moved: boolean;
+        rigPart?: THREE.Object3D | null;
+        origRigPartPos?: THREE.Vector3;
+        origRigPartQuat?: THREE.Quaternion;
       },
     };
     const measurePts: THREE.Vector3[] = [];
@@ -1283,10 +1309,13 @@ export function Scene3D({
         const gHits = raycaster.intersectObjects(handles.gizmoGroup.children, true).filter((h) => h.object.userData?.gizmoAxis);
         if (gHits.length > 0) {
           if (handles.activeRig && rigGroup.visible) {
+            const rigPart = findRigPartGroup(handles.activeRig, selId);
+            if (!rigPart) return;
             const axis = gHits[0].object.userData.gizmoAxis as 'x' | 'y' | 'z' | 'xz';
-            const dragPlane = makeAxisDragPlane(axis, rigGroup.position);
+            const partWorld = rigPart.getWorldPosition(new THREE.Vector3());
+            const dragPlane = makeAxisDragPlane(axis, partWorld);
             const startWorld = new THREE.Vector3();
-            if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(rigGroup.position);
+            if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(partWorld);
             dragRef.current = {
               id: selId,
               mode: tool === 'rotate' ? 'rotate' : 'move',
@@ -1299,6 +1328,9 @@ export function Scene3D({
               origEuler: quatToEulerDeg([rigGroup.quaternion.x, rigGroup.quaternion.y, rigGroup.quaternion.z, rigGroup.quaternion.w]),
               origGizmoPos: handles.gizmoGroup.position.clone(),
               moved: false,
+              rigPart,
+              origRigPartPos: rigPart.position.clone(),
+              origRigPartQuat: rigPart.quaternion.clone(),
             };
             controls.enabled = false;
             e.stopImmediatePropagation();
@@ -1348,10 +1380,13 @@ export function Scene3D({
             }
             cur = cur.parent;
           }
-          if (!cid) continue;
-          const dragPlane = makeAxisDragPlane('xz', rigGroup.position);
+          if (!cid || !docRef.current.components[cid]) continue;
+          const rigPart = findRigPartGroup(handles.activeRig, cid, hit.object);
+          if (!rigPart) continue;
+          const partWorld = rigPart.getWorldPosition(new THREE.Vector3());
+          const dragPlane = makeAxisDragPlane('xz', partWorld);
           const startWorld = new THREE.Vector3();
-          if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(rigGroup.position);
+          if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(partWorld);
           dragRef.current = {
             id: cid,
             mode: tool === 'rotate' ? 'rotate' : 'move',
@@ -1364,6 +1399,9 @@ export function Scene3D({
             origEuler: quatToEulerDeg([rigGroup.quaternion.x, rigGroup.quaternion.y, rigGroup.quaternion.z, rigGroup.quaternion.w]),
             origGizmoPos: handles.gizmoGroup.position.clone(),
             moved: false,
+            rigPart,
+            origRigPartPos: rigPart.position.clone(),
+            origRigPartQuat: rigPart.quaternion.clone(),
           };
           controls.enabled = false;
           e.stopImmediatePropagation();
@@ -1410,48 +1448,43 @@ export function Scene3D({
       if (handles.activeRig && rigGroup.visible) {
         if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 3 && !d.moved) return;
         if (!updatePointer(e)) return;
+        const rigPart = d.rigPart;
+        if (!rigPart || !d.origRigPartPos || !d.origRigPartQuat) return;
         if (d.mode === 'move') {
           const pt = new THREE.Vector3();
           if (!raycaster.ray.intersectPlane(d.dragPlane, pt)) return;
-          const { visualPos, docPosMm } = computeExplodedDragPosition({
-            origPos: [d.origPos.x, d.origPos.y, d.origPos.z],
-            delta: [pt.x - d.startWorld.x, pt.y - d.startWorld.y, pt.z - d.startWorld.z],
-            offsetMm: null,
-            axis: d.axis,
-            snapOn: snapOnRef.current,
-          });
-          const [nx, ny, nz] = visualPos;
-          rigGroup.position.set(nx, ny, nz);
-          handles.gizmoGroup.position.set(
-            d.origGizmoPos.x + (nx - d.origPos.x),
-            d.origGizmoPos.y + (ny - d.origPos.y),
-            d.origGizmoPos.z + (nz - d.origPos.z),
-          );
+          const deltaWorld = pt.clone().sub(d.startWorld);
+          const parent = rigPart.parent ?? rigGroup;
+          const invQuat = parent.getWorldQuaternion(new THREE.Quaternion()).invert();
+          const parentScale = parent.getWorldScale(new THREE.Vector3());
+          const localDelta = deltaWorld.applyQuaternion(invQuat);
+          localDelta.set(localDelta.x / parentScale.x, localDelta.y / parentScale.y, localDelta.z / parentScale.z);
+          if (snapOnRef.current) {
+            localDelta.set(
+              Math.round(localDelta.x / 0.005) * 0.005,
+              Math.round(localDelta.y / 0.005) * 0.005,
+              Math.round(localDelta.z / 0.005) * 0.005,
+            );
+          }
+          rigPart.position.copy(d.origRigPartPos).add(localDelta);
+          handles.gizmoGroup.position.copy(d.origGizmoPos).add(deltaWorld);
           refreshSelectionBox(handles, d.id);
           d.moved = true;
-          showHud(`[Assembly] X: ${docPosMm[0].toFixed(1)} mm · Y: ${docPosMm[1].toFixed(1)} mm · Z: ${docPosMm[2].toFixed(1)} mm`, true);
+          const dxMm = localDelta.x * 1000;
+          const dyMm = -localDelta.z * 1000;
+          const dzMm = localDelta.y * 1000;
+          showHud(`[${d.id}] ΔX: ${dxMm.toFixed(1)} mm · ΔY: ${dyMm.toFixed(1)} mm · ΔZ: ${dzMm.toFixed(1)} mm`, true);
         } else {
           const dx = e.clientX - d.startX;
           const dy = e.clientY - d.startY;
-          const deltaDeg = (d.axis === 'y' ? dx : dx - dy) * 0.65;
-          let rx = d.origEuler.rx;
-          let ry = d.origEuler.ry;
-          let rz = d.origEuler.rz;
-          if (d.axis === 'x') rx = d.origEuler.rx + deltaDeg;
-          else if (d.axis === 'z') rz = d.origEuler.rz + deltaDeg;
-          else ry = d.origEuler.ry + deltaDeg;
-          if (snapOnRef.current) {
-            if (d.axis === 'x') rx = Math.round(rx / 15) * 15;
-            else if (d.axis === 'z') rz = Math.round(rz / 15) * 15;
-            else ry = Math.round(ry / 15) * 15;
-          }
-          const q = eulerDegToQuat(rx, ry, rz);
-          rigGroup.quaternion.set(q[0], q[1], q[2], q[3]);
+          let deltaDeg = (d.axis === 'y' ? dx : dx - dy) * 0.65;
+          if (snapOnRef.current) deltaDeg = Math.round(deltaDeg / 15) * 15;
+          const axisVec = d.axis === 'x' ? new THREE.Vector3(1, 0, 0) : d.axis === 'z' ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(0, 1, 0);
+          const q = new THREE.Quaternion().setFromAxisAngle(axisVec, THREE.MathUtils.degToRad(deltaDeg));
+          rigPart.quaternion.copy(d.origRigPartQuat).premultiply(q);
           refreshSelectionBox(handles, d.id);
           d.moved = true;
-          const activeDeg = d.axis === 'x' ? rx : d.axis === 'z' ? rz : ry;
-          const normDeg = Math.round(((activeDeg % 360) + 360) % 360);
-          showHud(`[Assembly Rot ${d.axis.toUpperCase()}] ${normDeg}°`, true);
+          showHud(`[${d.id} Rot ${d.axis.toUpperCase()}] ${Math.round(deltaDeg)}°`, true);
         }
         return;
       }
@@ -1513,7 +1546,38 @@ export function Scene3D({
         dragRef.current = null;
         controls.enabled = true;
         if (handles.activeRig && rigGroup.visible) {
-          if (!d.moved) onSelectRef.current(d.id, e.shiftKey);
+          if (d.moved && d.rigPart && d.origRigPartPos && d.origRigPartQuat && onTransformRef.current) {
+            const part = d.rigPart;
+            const deltaLocal = part.position.clone().sub(d.origRigPartPos);
+            const comp = docRef.current.components[d.id];
+            if (comp) {
+              const cfg = { ...(comp.config ?? {}) } as Record<string, unknown>;
+              const prevOffset = Array.isArray(cfg.rigOffset) ? (cfg.rigOffset as number[]) : [0, 0, 0];
+              cfg.rigOffset = [
+                (Number(prevOffset[0]) || 0) + deltaLocal.x,
+                (Number(prevOffset[1]) || 0) + deltaLocal.y,
+                (Number(prevOffset[2]) || 0) + deltaLocal.z,
+              ];
+              const qDelta = part.quaternion.clone().multiply(d.origRigPartQuat.clone().invert());
+              const yawDeg = Math.round(THREE.MathUtils.radToDeg(new THREE.Euler().setFromQuaternion(qDelta, 'YXZ').y) * 10) / 10;
+              if (Math.abs(yawDeg) > 0.01) {
+                cfg.rigYawDeg = (Number(cfg.rigYawDeg) || 0) + yawDeg;
+              }
+              const e = quatToEulerDeg(comp.transform.rotation);
+              const nextRotation = Math.abs(yawDeg) > 0.01 ? eulerDegToQuat(e.rx, e.ry, e.rz + yawDeg) : comp.transform.rotation;
+              onTransformRef.current(d.id, {
+                position: [
+                  Math.round((comp.transform.position[0] + deltaLocal.x * 1000) * 10) / 10,
+                  Math.round((comp.transform.position[1] - deltaLocal.z * 1000) * 10) / 10,
+                  Math.round((comp.transform.position[2] + deltaLocal.y * 1000) * 10) / 10,
+                ],
+                rotation: nextRotation,
+                config: cfg,
+              });
+            }
+          } else if (!d.moved) {
+            onSelectRef.current(d.id, e.shiftKey);
+          }
           setHud(null);
           return;
         }
@@ -1749,7 +1813,11 @@ export function Scene3D({
     }
 
     if (showAssembledRig && rigType) {
-      const needsRebuild = h.activeRigType !== rigType || h.activeRigDocId !== doc.id || !h.activeRig;
+      const rigCompSig = Object.entries(doc.components ?? {})
+        .map(([cid, comp]) => `${cid}:${comp.partId}`)
+        .sort()
+        .join('|');
+      const needsRebuild = h.activeRigType !== rigType || h.activeRigDocId !== doc.id || h.rigCompSig !== rigCompSig || !h.activeRig;
       if (needsRebuild) {
         if (h.activeRig) {
           h.activeRig.dispose();
@@ -1772,12 +1840,17 @@ export function Scene3D({
           if (part.shape?.color) partColorByComponent[cid] = part.shape.color;
           if (part.shape?.kind) partShapeByComponent[cid] = part.shape.kind;
         }
+        const componentConfigByComponent: Record<string, Record<string, unknown>> = {};
+        for (const [cid, comp] of Object.entries(doc.components ?? {})) {
+          if (comp.config && Object.keys(comp.config).length > 0) componentConfigByComponent[cid] = comp.config;
+        }
         const rig = createProceduralRig(rigType, {
           componentIds: Object.keys(doc.components ?? {}),
           partIdByComponent,
           partBboxByComponent,
           partColorByComponent,
           partShapeByComponent,
+          ...(Object.keys(componentConfigByComponent).length > 0 ? { componentConfigByComponent } : {}),
         });
         rig.root.position.set(0, rig.restHeightM, 0);
         rig.root.traverse((obj) => {
@@ -1794,6 +1867,7 @@ export function Scene3D({
         h.activeRig = rig;
         h.activeRigType = rigType;
         h.activeRigDocId = doc.id;
+        h.rigCompSig = rigCompSig;
       }
       // Match initial camera framing identically to Simulate Mode (×100 scale) once per project/rig entry.
       const frameKey = `${doc.id}:${rigType}`;
@@ -1822,6 +1896,7 @@ export function Scene3D({
       h.activeRig = null;
       h.activeRigType = null;
       h.activeRigDocId = null;
+      h.rigCompSig = null;
       h.rigGroup.clear();
       if (rigType === null) h.rigFramedKey = null;
     }

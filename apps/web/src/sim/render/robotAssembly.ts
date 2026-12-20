@@ -277,6 +277,14 @@ export class RobotAssembly {
 
   private rebuildCad(): void {
     disposeObjectContents(this.cadGroup);
+    if (this.rig) {
+      // The procedural rig already models the chassis / carapace / deck. Rendering
+      // printable CAD STLs on top duplicates geometry and makes Simulate diverge
+      // from Design's Assembled view.
+      this.cadGroup.visible = false;
+      return;
+    }
+    this.cadGroup.visible = true;
     for (const item of this.cadPreviews) {
       if (item.visible === false || !item.stlBase64) continue;
       try {

@@ -31,7 +31,7 @@ function simplify(points: Pt[]): Pt[] {
  * Obstacle-avoiding Manhattan (orthogonal) A* routing between two pin anchors.
  * Falls back to a clean L-route if the search space is blocked.
  */
-export function routeOrthogonal(start: Pt, end: Pt, obstacles: Rect[], margin = 8): Pt[] {
+export function routeOrthogonal(start: Pt, end: Pt, obstacles: Rect[], margin = 8, avoid: Pt[][] = []): Pt[] {
   if (Math.hypot(start.x - end.x, start.y - end.y) < 18) return [start, end];
   const pad = 110;
   const minX = Math.min(start.x, end.x) - pad;
@@ -63,6 +63,54 @@ export function routeOrthogonal(start: Pt, end: Pt, obstacles: Rect[], margin = 
       const wy = minY + r * step;
       if ((c === sx && r === sy) || (c === ex && r === ey)) continue;
       if (inflated.some((o) => inside(o, wx, wy))) blocked[r * cols + c] = 1;
+    }
+  }
+  // Carve a small exit/entry corridor around each pin anchor. Component bodies stay
+  // blocked, so wires leave the pin and then route around the component instead of
+  // cutting straight through the board.
+  for (let dr = -1; dr <= 1; dr++) {
+    for (let dc = -1; dc <= 1; dc++) {
+      const c1 = sx + dc;
+      const r1 = sy + dr;
+      if (c1 >= 0 && r1 >= 0 && c1 < cols && r1 < rows) blocked[r1 * cols + c1] = 0;
+      const c2 = ex + dc;
+      const r2 = ey + dr;
+      if (c2 >= 0 && r2 >= 0 && c2 < cols && r2 < rows) blocked[r2 * cols + c2] = 0;
+    }
+  }
+  // Soft congestion map: encourage new routes to avoid running over or alongside
+  // wires already routed for earlier nets, which reduces crossings and bundles.
+  const congestion = new Float32Array(cols * rows);
+  if (avoid.length > 0) {
+    const mark = (c: number, r: number, weight: number) => {
+      if (c < 0 || r < 0 || c >= cols || r >= rows) return;
+      const i = r * cols + c;
+      if (congestion[i] < weight) congestion[i] = weight;
+    };
+    for (const poly of avoid) {
+      for (let i = 0; i + 1 < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[i + 1];
+        if (Math.abs(a.y - b.y) <= 0.5) {
+          const r = Math.round((a.y - minY) / step);
+          const c0 = Math.round((Math.min(a.x, b.x) - minX) / step);
+          const c1 = Math.round((Math.max(a.x, b.x) - minX) / step);
+          for (let c = c0; c <= c1; c++) {
+            mark(c, r, 2);
+            mark(c, r - 1, 0.5);
+            mark(c, r + 1, 0.5);
+          }
+        } else if (Math.abs(a.x - b.x) <= 0.5) {
+          const c = Math.round((a.x - minX) / step);
+          const r0 = Math.round((Math.min(a.y, b.y) - minY) / step);
+          const r1 = Math.round((Math.max(a.y, b.y) - minY) / step);
+          for (let r = r0; r <= r1; r++) {
+            mark(c, r, 2);
+            mark(c - 1, r, 0.5);
+            mark(c + 1, r, 0.5);
+          }
+        }
+      }
     }
   }
   const idx = (c: number, r: number) => r * cols + c;
@@ -129,7 +177,8 @@ export function routeOrthogonal(start: Pt, end: Pt, obstacles: Rect[], margin = 
       const ni = idx(nc, nr);
       if (closed[ni] || blocked[ni]) continue;
       const bend = dir[i] && dir[i] !== nd ? 4 : 0;
-      const tentative = gScore[i] + step + bend;
+      const congestionPenalty = congestion[ni] * step * 4;
+      const tentative = gScore[i] + step + bend + congestionPenalty;
       if (tentative < gScore[ni]) {
         gScore[ni] = tentative;
         came[ni] = i;
@@ -159,6 +208,35 @@ export function routeOrthogonal(start: Pt, end: Pt, obstacles: Rect[], margin = 
   // Extend start/end along the first/last direction so wires exit pins cleanly.
   const ortho = pts.map((p) => ({ x: p.x, y: p.y }));
   return ortho;
+}
+
+/** Minimum spanning tree over pin points using Manhattan distance (for bus-style net routing). */
+export function minimumSpanningEdges<T extends { pt: Pt }>(points: T[]): Array<[T, T]> {
+  if (points.length < 2) return [];
+  const n = points.length;
+  const inTree = new Array<boolean>(n).fill(false);
+  const dist = new Array<number>(n).fill(Infinity);
+  const parent = new Array<number>(n).fill(-1);
+  dist[0] = 0;
+  const edges: Array<[T, T]> = [];
+  for (let iter = 0; iter < n; iter++) {
+    let u = -1;
+    for (let i = 0; i < n; i++) {
+      if (!inTree[i] && (u === -1 || dist[i] < dist[u])) u = i;
+    }
+    if (u === -1 || !Number.isFinite(dist[u])) break;
+    inTree[u] = true;
+    if (parent[u] !== -1) edges.push([points[parent[u]], points[u]]);
+    for (let v = 0; v < n; v++) {
+      if (inTree[v]) continue;
+      const d = Math.abs(points[u].pt.x - points[v].pt.x) + Math.abs(points[u].pt.y - points[v].pt.y);
+      if (d < dist[v]) {
+        dist[v] = d;
+        parent[v] = u;
+      }
+    }
+  }
+  return edges;
 }
 
 /** Rounded orthogonal SVG path. */

@@ -104,7 +104,13 @@ export function project3DTo2D(comp: ComponentInstance): Layout2D {
  */
 export function ensureLayouts(doc: ProjectDoc, catalog: Part[]): { doc: ProjectDoc; changed: boolean } {
   const byId = new Map(catalog.map((p) => [p.id, p]));
-  const entries = Object.values(doc.components).map((comp) => {
+  const allComps = Object.values(doc.components);
+  if (allComps.length > 0 && allComps.every((c) => !c.layout2D)) {
+    // Freshly opened template: use a logical signal-flow layout rather than
+    // projecting scattered 3D coordinates and spiralling parts apart.
+    return { doc: autoArrange2D(doc, catalog), changed: true };
+  }
+  const entries = allComps.map((comp) => {
     const existing = comp.layout2D;
     const layout: Layout2D = existing
       ? { x: existing.x, y: existing.y, rotationDeg: normalizeRotation(existing.rotationDeg ?? 0) }
@@ -128,53 +134,153 @@ export function ensureLayouts(doc: ProjectDoc, catalog: Part[]): { doc: ProjectD
 }
 
 /** Logical signal-flow column for Auto-Arrange 2D. */
+function isBoardPart(part: Part | undefined): boolean {
+  return !!part && (!!part.electrical.boardRules || part.category === 'board');
+}
+
 function flowColumn(part: Part | undefined): number {
-  if (!part) return 2;
-  if (part.category === 'power' || part.category === 'passive') return 0;
+  if (!part) return 3;
+  if (isBoardPart(part)) return 2;
+  if (part.category === 'power') return 0;
   if (part.category === 'driver') return 1;
-  if (part.electrical.boardRules) return 2;
   if (part.category === 'sensor' || part.category === 'connectivity') return 3;
-  if (part.category === 'actuator' || part.category === 'display') return 4;
+  if (part.category === 'actuator' || part.category === 'display' || part.category === 'mechanical') return 4;
+  if (part.category === 'passive') {
+    const id = part.id.toLowerCase();
+    if (id.startsWith('capacitor') || id.includes('regulator') || id.includes('holder') || id.includes('switch')) return 0;
+    return 3;
+  }
   return 3;
 }
 
-/** Neat left-to-right signal-flow arrangement (Power → Drivers → MCU → Sensors/Actuators). */
+const ARRANGE_COL_GAP = 120;
+const ARRANGE_ROW_GAP = 48;
+
+/** Rank every board pin by its horizontal position so connected parts align in flow order. */
+function boardPinRanks(doc: ProjectDoc, byId: Map<string, Part>): Map<string, number> {
+  const ranks = new Map<string, number>();
+  for (const comp of Object.values(doc.components)) {
+    const part = byId.get(comp.partId);
+    if (!part || !isBoardPart(part)) continue;
+    const pins = [...part.electrical.pins].sort((a, b) => a.position[0] - b.position[0] || b.position[1] - a.position[1]);
+    pins.forEach((pin, i) => ranks.set(`${comp.id}.${pin.id}`, i));
+  }
+  return ranks;
+}
+
+/** Neat left-to-right signal-flow arrangement (Power → Drivers → MCU → Inputs/Passives → Outputs). */
 export function autoArrange2D(doc: ProjectDoc, catalog: Part[]): ProjectDoc {
   const byId = new Map(catalog.map((p) => [p.id, p]));
-  const cols = new Map<number, Array<{ id: string; comp: ComponentInstance; part?: Part; layout: Layout2D }>>();
-  for (const comp of Object.values(doc.components)) {
+  const pinRanks = boardPinRanks(doc, byId);
+  const comps = Object.values(doc.components);
+
+  // Component adjacency through nets, used to order parts by the MCU pin they serve.
+  const compNets = new Map<string, Array<{ netId: string; kind: string; otherIds: string[] }>>();
+  for (const net of Object.values(doc.nets)) {
+    const ids = [...new Set(net.connections.map((c) => c.componentId))];
+    for (const cid of ids) {
+      const list = compNets.get(cid) ?? [];
+      list.push({ netId: net.id, kind: net.kind, otherIds: ids.filter((x) => x !== cid) });
+      compNets.set(cid, list);
+    }
+  }
+
+  const signalKey = (cid: string): number => {
+    const nets = compNets.get(cid) ?? [];
+    let best = Number.POSITIVE_INFINITY;
+    for (const net of nets) {
+      if (net.kind === 'power' || net.kind === 'ground') continue;
+      for (const conn of doc.nets[net.netId]?.connections ?? []) {
+        if (conn.componentId === cid) continue;
+        const rank = pinRanks.get(`${conn.componentId}.${conn.pinId}`);
+        if (rank !== undefined) best = Math.min(best, rank);
+      }
+    }
+    if (Number.isFinite(best)) return best;
+    // One-hop through a driver (e.g. MCU → L298N → motor) so motors follow their driver.
+    for (const net of nets) {
+      if (net.kind === 'power' || net.kind === 'ground') continue;
+      for (const other of net.otherIds) {
+        for (const otherNet of compNets.get(other) ?? []) {
+          if (otherNet.kind === 'power' || otherNet.kind === 'ground') continue;
+          for (const conn of doc.nets[otherNet.netId]?.connections ?? []) {
+            if (conn.componentId === other) continue;
+            const rank = pinRanks.get(`${conn.componentId}.${conn.pinId}`);
+            if (rank !== undefined) best = Math.min(best, rank);
+          }
+        }
+      }
+    }
+    return best;
+  };
+
+  const cols = new Map<number, Array<{ id: string; comp: ComponentInstance; part?: Part; key: number }>>();
+  for (const comp of comps) {
     const part = byId.get(comp.partId);
     const col = flowColumn(part);
     const list = cols.get(col) ?? [];
-    const size = footprintSize(part);
-    list.push({
-      id: comp.id,
-      comp,
-      part,
-      layout: { x: 0, y: 0, rotationDeg: normalizeRotation(comp.layout2D?.rotationDeg ?? 0) },
-    });
-    // Sort within column by height so tall boards sit neatly.
-    list.sort((a, b) => footprintSize(b.part).h - footprintSize(a.part).h || a.id.localeCompare(b.id));
+    list.push({ id: comp.id, comp, part, key: signalKey(comp.id) });
     cols.set(col, list);
   }
-  const next = structuredClone(doc);
+
   const orderedCols = [...cols.keys()].sort((a, b) => a - b);
-  let cursorX = 140;
   for (const col of orderedCols) {
-    const items = cols.get(col)!;
-    let maxW = 120;
-    let cursorY = 120;
-    for (const item of items) {
+    const list = cols.get(col)!;
+    if (col === 0) {
+      const powerRank = (partId: string) => {
+        if (/battery|18650|lipo|aa|usb|solar|adapter/i.test(partId)) return 0;
+        if (/charger|buck|boost|bms|regulator/i.test(partId)) return 1;
+        if (/cap/i.test(partId)) return 2;
+        return 3;
+      };
+      list.sort((a, b) => powerRank(a.comp.partId) - powerRank(b.comp.partId) || a.id.localeCompare(b.id));
+    } else {
+      list.sort(
+        (a, b) =>
+          a.key - b.key ||
+          footprintSize(b.part).h - footprintSize(a.part).h ||
+          a.id.localeCompare(b.id),
+      );
+    }
+  }
+
+  interface ColItem {
+    id: string;
+    w: number;
+    h: number;
+    rot: 0 | 90 | 180 | 270;
+  }
+  const layoutInfo = new Map<number, { items: ColItem[]; maxW: number; height: number }>();
+  for (const col of orderedCols) {
+    const items: ColItem[] = cols.get(col)!.map((item) => {
       const size = footprintSize(item.part);
-      const rot = item.layout.rotationDeg;
+      const rot = normalizeRotation(item.comp.layout2D?.rotationDeg ?? 0);
       const w = rot === 90 || rot === 270 ? size.h : size.w;
       const h = rot === 90 || rot === 270 ? size.w : size.h;
-      maxW = Math.max(maxW, w);
-      const l: Layout2D = { x: Math.round((cursorX + w / 2) / 10) * 10, y: Math.round((cursorY + h / 2) / 10) * 10, rotationDeg: rot };
+      return { id: item.id, w, h, rot };
+    });
+    const maxW = Math.max(120, ...items.map((it) => it.w));
+    const height = items.reduce((sum, it) => sum + it.h, 0) + Math.max(0, items.length - 1) * ARRANGE_ROW_GAP;
+    layoutInfo.set(col, { items, maxW, height });
+  }
+
+  const maxHeight = Math.max(0, ...[...layoutInfo.values()].map((info) => info.height));
+  const topY = 120;
+  const next = structuredClone(doc);
+  let cursorX = 140;
+  for (const col of orderedCols) {
+    const info = layoutInfo.get(col)!;
+    let cursorY = topY + (maxHeight - info.height) / 2;
+    for (const item of info.items) {
+      const l: Layout2D = {
+        x: Math.round((cursorX + info.maxW / 2) / 10) * 10,
+        y: Math.round((cursorY + item.h / 2) / 10) * 10,
+        rotationDeg: item.rot,
+      };
       if (next.components[item.id]) next.components[item.id].layout2D = l;
-      cursorY += h + 56;
+      cursorY += item.h + ARRANGE_ROW_GAP;
     }
-    cursorX += maxW + 90;
+    cursorX += info.maxW + ARRANGE_COL_GAP;
   }
   return next;
 }

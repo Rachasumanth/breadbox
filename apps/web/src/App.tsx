@@ -1526,13 +1526,14 @@ export default function App() {
     setExtraSelectedIds(new Set());
   };
 
-  const handleSceneTransform = (id: string, patch: { position?: Vec3; rotation?: [number, number, number, number] }) => {
+  const handleSceneTransform = (id: string, patch: { position?: Vec3; rotation?: [number, number, number, number]; config?: Record<string, unknown> }) => {
     if (isReadOnly) return;
     updateDoc((d) => {
       const c = d.components[id];
       if (!c || c.locked) return d;
       if (patch.position) c.transform.position = patch.position.map((n) => Math.round(n * 10) / 10) as Vec3;
       if (patch.rotation) c.transform.rotation = patch.rotation;
+      if (patch.config) c.config = patch.config;
       return d;
     });
   };
@@ -1587,7 +1588,8 @@ export default function App() {
 
   const duplicateSelected = () => {
     if (!doc || selectionIds.length === 0 || isReadOnly) return;
-    const { doc: next, newIds } = duplicateComponents(doc, catalog, selectionIds);
+    const { doc: duped, newIds } = duplicateComponents(doc, catalog, selectionIds);
+    const next = ensureLayouts(duped, catalog).doc;
     pushHistory();
     setDoc(next);
     collabRef.current?.pushDoc(next);
@@ -3685,6 +3687,15 @@ export default function App() {
       if (mod && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         goDashboard();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'a' && (modeRef.current === 'design' || modeRef.current === 'wire')) {
+        e.preventDefault();
+        const ids = Object.keys(docRef.current?.components ?? {});
+        if (ids.length > 0) {
+          setSelectedId(ids[0]);
+          setExtraSelectedIds(new Set(ids.slice(1)));
+        }
         return;
       }
       if (mod && e.key.toLowerCase() === 'd') {

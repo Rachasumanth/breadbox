@@ -300,4 +300,39 @@ describe('shared proceduralRigs (Unity Edit/Play parity)', () => {
       }
     }
   });
+
+  it('places added / duplicated components into the rig instead of dropping them', () => {
+    const doc = getTemplate('rl-robot-spider');
+    if (!doc) throw new Error('Missing premade template for rl-robot-spider');
+    const options = optionsFromTemplate('rl-robot-spider').options;
+    const extras = ['led-extra-1', 'hc-extra-1', 'uno-copy-1'];
+    const rig = createProceduralRig('rl-robot-spider', {
+      ...options,
+      componentIds: [...Object.keys(doc.components), ...extras],
+      partIdByComponent: {
+        ...options.partIdByComponent,
+        'led-extra-1': 'led-5mm',
+        'hc-extra-1': 'hc-sr04',
+        'uno-copy-1': 'arduino-uno-r3',
+      },
+      partBboxByComponent: {
+        ...options.partBboxByComponent,
+        'led-extra-1': [4.6, 4.6, 8],
+        'hc-extra-1': [45, 20, 15],
+        'uno-copy-1': [68.6, 53.4, 15],
+      },
+    });
+    for (const cid of extras) {
+      const list = rig.subPartObjects.get(cid);
+      expect(list && list.length > 0, `extra component ${cid} was not placed`).toBe(true);
+      expect(hasTaggedDescendant(list!, cid)).toBe(true);
+    }
+    // Added parts must be attached to the deck/structure (not floating in mid-air).
+    rig.root.position.y = rig.restHeightM;
+    rig.root.updateMatrixWorld(true);
+    const audit = auditRigGrounding(rig);
+    expect(audit.floating).toEqual([]);
+    rig.dispose();
+  });
+
 });

@@ -51,6 +51,7 @@ export interface ComponentInstance {
   transform: { position: Vec3; rotation: [number, number, number, number] };
   layout2D?: Layout2D;
   locked?: boolean;
+  config?: Record<string, unknown>;
 }
 
 export interface Net {

@@ -301,6 +301,8 @@ export const placementSchema = z.object({
   model: z.string().optional(),
   bboxMm: vec3Schema,
   role: z.enum(['chassis', 'chassis_placeholder', 'component', 'wheel', 'caster', 'servo', 'sensor']),
+  /** Optional per-component document config (e.g. rigOffset / rigYawDeg from Design). */
+  config: z.record(z.string(), z.unknown()).optional(),
 });
 export type Placement = z.infer<typeof placementSchema>;
 

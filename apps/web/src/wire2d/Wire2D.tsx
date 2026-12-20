@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ComponentInstance, Part, ProjectDoc, Vec3 } from '../types';
+import type { ComponentInstance, Part, ProjectDoc, Vec3, Wire } from '../types';
 import {
   classifyPinMatch,
   pickSmartWireColor,
@@ -21,6 +21,7 @@ import {
 import {
   curvedPath,
   findCrossings,
+  minimumSpanningEdges,
   orthogonalPathWithBridges,
   routeOrthogonal,
   type Crossing,
@@ -576,58 +577,136 @@ export function Wire2D(props: Props) {
   const wireGeometry = useMemo(() => {
     const geoms: WireGeom[] = [];
     const colors = new Map<string, string>();
+    const compRects = Object.values(doc.components).map((comp) => ({
+      id: comp.id,
+      rect: compRect(layoutOf(comp), partById.get(comp.partId)),
+    }));
+    // Keep every component body as an obstacle; routeOrthogonal carves a tiny
+    // exit/entry corridor around the two pin anchors so wires route around boards.
+    const obstaclesFor = (_aId?: string, _bId?: string) => compRects.map((r) => r.rect);
+
+    const routedPolylines: Pt[][] = [];
+    const routePoints = (a: Pt, b: Pt, aId?: string, bId?: string): Pt[] => {
+      if (!wireOrthogonal) return [a, b];
+      const pts = routeOrthogonal(a, b, obstaclesFor(aId, bId), 7, routedPolylines);
+      routedPolylines.push(pts);
+      return pts;
+    };
+
+    const explicitWiresByNet = new Map<string, Wire[]>();
     for (const wire of Object.values(doc.wires)) {
-      const a = pinWorld(wire.from.componentId, wire.from.pinId);
-      const b = pinWorld(wire.to.componentId, wire.to.pinId);
-      if (!a || !b) continue;
-      const net = doc.nets[wire.netId];
-      const hex = wire.color || netWireColor(net, wire.netId).hex;
-      colors.set(wire.id, hex);
-      let points: Pt[];
-      const wp = (wire.waypoints ?? []).filter((w) => Number.isFinite(w[0]) && Number.isFinite(w[1]));
-      if (wireOrthogonal) {
-        if (wp.length > 0) {
-          const pts: Pt[] = [a.pt];
-          let cur = a.pt;
-          for (const w of wp) {
-            const target = { x: w[0], y: w[1] };
-            if (Math.abs(cur.x - target.x) > 0.5 && Math.abs(cur.y - target.y) > 0.5) {
-              pts.push({ x: target.x, y: cur.y });
+      const list = explicitWiresByNet.get(wire.netId) ?? [];
+      list.push(wire);
+      explicitWiresByNet.set(wire.netId, list);
+    }
+
+    const netIds = new Set<string>();
+    for (const id of Object.keys(doc.nets)) netIds.add(id);
+    for (const id of explicitWiresByNet.keys()) netIds.add(id);
+
+    const netRank = (netId: string) => {
+      const kind = doc.nets[netId]?.kind;
+      if (kind === 'ground') return 0;
+      if (kind === 'power') return 1;
+      return 2;
+    };
+    const orderedNetIds = [...netIds].sort((a, b) => {
+      const ra = netRank(a);
+      const rb = netRank(b);
+      if (ra !== rb) return ra - rb;
+      const ca = doc.nets[a]?.connections.length ?? explicitWiresByNet.get(a)?.length ?? 0;
+      const cb = doc.nets[b]?.connections.length ?? explicitWiresByNet.get(b)?.length ?? 0;
+      return cb - ca || a.localeCompare(b);
+    });
+
+    for (const netId of orderedNetIds) {
+      const net = doc.nets[netId];
+      const wires = explicitWiresByNet.get(netId) ?? [];
+      const hex = wires[0]?.color || netWireColor(net, netId).hex;
+
+      // Preserve manual bends: render explicit wires individually when any carry waypoints.
+      const hasManualBends = wires.some((w) => (w.waypoints ?? []).some((p) => Number.isFinite(p[0]) && Number.isFinite(p[1])));
+      if (hasManualBends) {
+        for (const wire of wires) {
+          const a = pinWorld(wire.from.componentId, wire.from.pinId);
+          const b = pinWorld(wire.to.componentId, wire.to.pinId);
+          if (!a || !b) continue;
+          const wp = (wire.waypoints ?? []).filter((w) => Number.isFinite(w[0]) && Number.isFinite(w[1]));
+          let points: Pt[];
+          if (wireOrthogonal) {
+            const pts: Pt[] = [a.pt];
+            let cur = a.pt;
+            for (const w of wp) {
+              const target = { x: w[0], y: w[1] };
+              if (Math.abs(cur.x - target.x) > 0.5 && Math.abs(cur.y - target.y) > 0.5) {
+                pts.push({ x: target.x, y: cur.y });
+              }
+              pts.push(target);
+              cur = target;
             }
-            pts.push(target);
-            cur = target;
+            if (Math.abs(cur.x - b.pt.x) > 0.5 && Math.abs(cur.y - b.pt.y) > 0.5) {
+              pts.push({ x: b.pt.x, y: cur.y });
+            }
+            pts.push(b.pt);
+            points = pts;
+            routedPolylines.push(points);
+          } else {
+            points = [a.pt, ...wp.map((w) => ({ x: w[0], y: w[1] })), b.pt];
           }
-          if (Math.abs(cur.x - b.pt.x) > 0.5 && Math.abs(cur.y - b.pt.y) > 0.5) {
-            pts.push({ x: b.pt.x, y: cur.y });
-          }
-          pts.push(b.pt);
-          points = pts;
-        } else {
-          points = routeOrthogonal(a.pt, b.pt, obstacles, 7);
+          colors.set(wire.id, wire.color || hex);
+          geoms.push({ id: wire.id, netId, points });
         }
-      } else if (wp.length > 0) {
-        points = [a.pt, ...wp.map((w) => ({ x: w[0], y: w[1] })), b.pt];
-      } else {
-        points = [a.pt, b.pt];
+        continue;
       }
-      geoms.push({ id: wire.id, netId: wire.netId, points });
-    }
-    // Implicit wires for nets that have connections but no stored wire rows
-    const netsWithWires = new Set(Object.values(doc.wires).map((w) => w.netId));
-    for (const net of Object.values(doc.nets)) {
-      if (netsWithWires.has(net.id)) continue;
-      if (net.connections.length < 2) continue;
-      const hex = netWireColor(net, net.id).hex;
-      for (let i = 0; i + 1 < net.connections.length; i++) {
-        const a = pinWorld(net.connections[i].componentId, net.connections[i].pinId);
-        const b = pinWorld(net.connections[i + 1].componentId, net.connections[i + 1].pinId);
-        if (!a || !b) continue;
-        const id = `implicit:${net.id}:${i}`;
+
+      // Collect unique pin endpoints from both the netlist and stored wires.
+      const refs: PinRef[] = [];
+      const seen = new Set<string>();
+      const addRef = (ref: PinRef) => {
+        const key = `${ref.componentId}.${ref.pinId}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        refs.push(ref);
+      };
+      for (const conn of net?.connections ?? []) addRef(conn);
+      for (const wire of wires) {
+        addRef(wire.from);
+        addRef(wire.to);
+      }
+      const points: Array<{ ref: PinRef; pt: Pt }> = [];
+      for (const ref of refs) {
+        const hit = pinWorld(ref.componentId, ref.pinId);
+        if (hit) points.push({ ref, pt: hit.pt });
+      }
+      if (points.length < 2) continue;
+
+      const prefix = wires.length > 0 ? 'tree' : 'implicit';
+      if (points.length === 2) {
+        const [a, b] = points;
+        const pts = routePoints(a.pt, b.pt, a.ref.componentId, b.ref.componentId);
+        const id = wires[0]?.id ?? `${prefix}:${netId}:0`;
         colors.set(id, hex);
-        const points = wireOrthogonal ? routeOrthogonal(a.pt, b.pt, obstacles, 7) : [a.pt, b.pt];
-        geoms.push({ id, netId: net.id, points });
+        geoms.push({ id, netId, points: pts });
+        continue;
       }
+
+      // Multi-pin nets (ground, 5V rails, shared buses) are drawn as a Manhattan
+      // minimum spanning tree instead of a star, so power/ground stop criss-crossing
+      // the whole schematic from one corner pin.
+      const edges = minimumSpanningEdges(points);
+      edges.sort((e1, e2) => {
+        const d1 = Math.abs(e1[0].pt.x - e1[1].pt.x) + Math.abs(e1[0].pt.y - e1[1].pt.y);
+        const d2 = Math.abs(e2[0].pt.x - e2[1].pt.x) + Math.abs(e2[0].pt.y - e2[1].pt.y);
+        return d1 - d2;
+      });
+      edges.forEach(([a, b], i) => {
+        const pts = routePoints(a.pt, b.pt, a.ref.componentId, b.ref.componentId);
+        const id = `${prefix}:${netId}:${i}`;
+        colors.set(id, hex);
+        geoms.push({ id, netId, points: pts });
+      });
     }
+
     const crossings = wireOrthogonal ? findCrossings(geoms) : new Map<string, Crossing[]>();
     const paths = new Map<string, string>();
     for (const g of geoms) {
@@ -638,7 +717,7 @@ export function Wire2D(props: Props) {
       }
     }
     return { geoms, colors, paths };
-  }, [doc.wires, doc.nets, doc.components, wireOrthogonal, pinWorld, obstacles]);
+  }, [doc.wires, doc.nets, doc.components, wireOrthogonal, pinWorld, layoutOf, partById]);
 
   // Draft wire preview points (magnetically snaps onto nearest valid target pin)
   const previewPoints = useMemo(() => {
@@ -906,9 +985,6 @@ export function Wire2D(props: Props) {
                   style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    if (isImplicit) return;
-                    const wire = doc.wires[g.id];
-                    if (!wire) return;
                     onSelectComponent(null);
                     onSelectNet(g.netId);
                   }}

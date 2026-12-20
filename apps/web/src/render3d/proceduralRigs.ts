@@ -93,7 +93,7 @@ export interface RigManifestLike {
   robot?: {
     rigType?: unknown;
     servos?: Array<{ id: string; componentId: string; jointId?: string }>;
-    placements?: Record<string, { partId?: string; bboxMm?: [number, number, number] }>;
+    placements?: Record<string, { partId?: string; bboxMm?: [number, number, number]; config?: Record<string, unknown> }>;
   };
 }
 
@@ -116,6 +116,8 @@ export interface CreateRigOptions {
   partShapeByComponent?: Record<string, 'box' | 'cylinder'>;
   /** Ordered servo definitions from manifest (used for smart-dustbin primary servo lookup). */
   servos?: Array<{ id: string; componentId: string; jointId?: string }>;
+  /** Per-component Design config (rigOffset / rigYawDeg) applied after the rig is built. */
+  componentConfigByComponent?: Record<string, Record<string, unknown>>;
 }
 
 export interface RigLightCandidate {
@@ -521,6 +523,110 @@ export function auditRigGrounding(rig: RigController, opts: { toleranceM?: numbe
 
 // ── 1. RL Robot Spider ───────────────────────────────────────────────────────
 
+
+interface ExtraPlacementArea {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  surfaceY: number;
+  tierStep?: number;
+}
+
+/**
+ * Place components that a rig does not model explicitly on its electronics deck/tray.
+ * This keeps added and duplicated IoT parts visible in both Design (Assembled) and
+ * Simulate Mode instead of silently disappearing behind the procedural rig.
+ */
+function placeExtraRigComponents(
+  root: THREE.Group,
+  opts: CreateRigOptions,
+  subPartObjects: Map<string, THREE.Object3D[]>,
+  available: Set<string> | null,
+  handled: Set<string>,
+  area: ExtraPlacementArea,
+): void {
+  const extras = [...(opts.componentIds ?? [])].filter((cid) => !handled.has(cid));
+  if (extras.length === 0) return;
+  root.updateMatrixWorld(true);
+
+  // Collect footprints of electronics already sitting on this surface. Parts at
+  // other heights (leg servos, wall-mounted displays) must not block deck slots.
+  const surfaceOccupied: Array<{ x: number; z: number; w: number; d: number }> = [];
+  root.traverse((obj) => {
+    if (!obj.name.startsWith('part-')) return;
+    const cid = typeof obj.userData?.componentId === 'string' ? (obj.userData.componentId as string) : '';
+    if (!cid || extras.includes(cid)) return;
+    const box = new THREE.Box3().setFromObject(obj);
+    if (box.isEmpty()) return;
+    if (Math.abs(box.min.y - area.surfaceY) > 0.014) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    surfaceOccupied.push({ x: center.x, z: center.z, w: size.x, d: size.z });
+  });
+
+  const items = extras
+    .map((cid) => {
+      const probe = makeComponentGroup(cid, opts);
+      const size = new THREE.Box3().setFromObject(probe).getSize(new THREE.Vector3());
+      return { cid, w: Math.max(0.006, size.x), d: Math.max(0.006, size.z) };
+    })
+    .sort((a, b) => b.w * b.d - a.w * a.d || a.cid.localeCompare(b.cid));
+
+  const gap = 0.004;
+  const tierStep = area.tierStep ?? 0.020;
+  const riserMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.45 });
+  const tiers: Array<Array<{ x: number; z: number; w: number; d: number }>> = [surfaceOccupied];
+
+  for (const item of items) {
+    let placed = false;
+    for (let tier = 0; tier < 8 && !placed; tier++) {
+      if (!tiers[tier]) tiers[tier] = [];
+      const occ = tiers[tier];
+      let cursorX = area.minX;
+      let cursorZ = area.minZ;
+      let rowDepth = 0;
+      let attempts = 0;
+      while (cursorZ + item.d <= area.maxZ && attempts < 400 && !placed) {
+        attempts += 1;
+        if (cursorX + item.w > area.maxX) {
+          cursorX = area.minX;
+          cursorZ += rowDepth + gap;
+          rowDepth = 0;
+          continue;
+        }
+        const cx = cursorX + item.w / 2;
+        const cz = cursorZ + item.d / 2;
+        const overlaps = occ.some(
+          (o) => Math.abs(o.x - cx) < (o.w + item.w) / 2 + gap * 0.5 && Math.abs(o.z - cz) < (o.d + item.d) / 2 + gap * 0.5,
+        );
+        if (!overlaps) {
+          const g = createRigComponent(root, item.cid, opts, subPartObjects, available);
+          if (g) placeBottom(g, cx, area.surfaceY + tier * tierStep, cz);
+          if (tier > 0) {
+            // Support overflow parts on a structural riser so nothing floats above the deck.
+            const riserH = tier * tierStep;
+            const riser = makeBox(
+              [Math.max(0.010, item.w * 0.7), riserH, Math.max(0.010, item.d * 0.7)],
+              [cx, area.surfaceY + riserH / 2, cz],
+              riserMat,
+              `extra-riser-${item.cid}`,
+            );
+            riser.castShadow = true;
+            riser.receiveShadow = true;
+            root.add(riser);
+            tagStructural(subPartObjects, 'chassis-deck', riser);
+          }
+          occ.push({ x: cx, z: cz, w: item.w, d: item.d });
+          placed = true;
+          break;
+        }
+        cursorX += 0.006;
+      }
+    }
+  }
+}
+
 function createSpiderRig(opts: CreateRigOptions): RigController {
   const root = new THREE.Group();
   root.name = 'rig-rl-robot-spider';
@@ -528,6 +634,7 @@ function createSpiderRig(opts: CreateRigOptions): RigController {
   const available = makeAvailableSet(opts);
   const componentSet = getRigComponentIds(opts, SPIDER_DEFAULT_COMPONENTS);
   const should = (cid: string) => componentSet.has(cid);
+  const handled = new Set<string>();
 
   const carbonMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.42, metalness: 0.55 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x11151d, roughness: 0.55, metalness: 0.35 });
@@ -594,18 +701,22 @@ function createSpiderRig(opts: CreateRigOptions): RigController {
   if (should('uno')) {
     const g = createRigComponent(root, 'uno', opts, subPartObjects, available);
     if (g) placeBottom(g, 0, deckTop, -0.030);
+    handled.add('uno');
   }
   if (should('battery')) {
     const g = createRigComponent(root, 'battery', opts, subPartObjects, available);
     if (g) placeBottom(g, 0, deckTop, 0.032);
+    handled.add('battery');
   }
   if (should('cap')) {
     const g = createRigComponent(root, 'cap', opts, subPartObjects, available);
     if (g) placeBottom(g, -0.055, deckTop, -0.045);
+    handled.add('cap');
   }
   if (should('res-status')) {
     const g = createRigComponent(root, 'res-status', opts, subPartObjects, available);
     if (g) placeBottom(g, 0.055, deckTop, -0.045);
+    handled.add('res-status');
   }
   const statusMats: THREE.MeshStandardMaterial[] = [];
   if (should('led-status')) {
@@ -614,6 +725,7 @@ function createSpiderRig(opts: CreateRigOptions): RigController {
       placeBottom(g, 0.055, deckTop, 0.045);
       statusMats.push(...getPartLedMaterials(g));
     }
+    handled.add('led-status');
   }
   if (should('buck')) {
     const g = createRigComponent(root, 'buck', opts, subPartObjects, available);
@@ -621,10 +733,12 @@ function createSpiderRig(opts: CreateRigOptions): RigController {
       g.rotation.z = Math.PI / 2;
       placeCentered(g, -0.052, -0.003, 0);
     }
+    handled.add('buck');
   }
   if (should('ultrasonic')) {
     const g = createRigComponent(root, 'ultrasonic', opts, subPartObjects, available);
     if (g) placeCentered(g, 0.058, 0.006, 0);
+    handled.add('ultrasonic');
   }
 
   // 8 servo components + articulated spider legs.
@@ -644,6 +758,7 @@ function createSpiderRig(opts: CreateRigOptions): RigController {
         const h = getPartHeightM(hipBody);
         hipBody.position.set(0, -h / 2, 0);
       }
+      handled.add(hipId);
     }
 
     const coxaPivot = new THREE.Group();
@@ -670,6 +785,7 @@ function createSpiderRig(opts: CreateRigOptions): RigController {
       const h = getPartHeightM(kneeBody);
       kneeBody.position.set(0, -h / 2, 0);
       kneePivot.add(kneeBody);
+      handled.add(kneeId);
     }
     const kneeHub = makeCylinder(0.010, 0.010, 0.020, [0, 0, 0], orangeMat, 16);
     kneeHub.rotation.x = Math.PI / 2;
@@ -694,6 +810,16 @@ function createSpiderRig(opts: CreateRigOptions): RigController {
 
     legs.push({ hipId, kneeId, coxaPivot, kneePivot });
   }
+
+  // Added / duplicated parts ride on the electronics deck so edits in Design show
+  // up in both the Assembled preview and Simulate Mode.
+  placeExtraRigComponents(root, opts, subPartObjects, available, handled, {
+    minX: -0.060,
+    maxX: 0.060,
+    minZ: -0.052,
+    maxZ: 0.052,
+    surfaceY: deckTop,
+  });
 
   let ringColor = new THREE.Color(0x10b981);
   let activeIntensity = 1.5;
@@ -748,6 +874,7 @@ function createRobotDogRig(opts: CreateRigOptions): RigController {
   const available = makeAvailableSet(opts);
   const componentSet = getRigComponentIds(opts, ROBOT_DOG_DEFAULT_COMPONENTS);
   const should = (cid: string) => componentSet.has(cid);
+  const handled = new Set<string>();
 
   const bodyWhite = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.34, metalness: 0.12 });
   const darkSlate = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.5, metalness: 0.35 });
@@ -817,26 +944,32 @@ function createRobotDogRig(opts: CreateRigOptions): RigController {
   if (should('uno')) {
     const g = createRigComponent(root, 'uno', opts, subPartObjects, available);
     if (g) placeBottom(g, -0.035, deckTop, -0.020);
+    handled.add('uno');
   }
   if (should('battery')) {
     const g = createRigComponent(root, 'battery', opts, subPartObjects, available);
     if (g) placeBottom(g, 0.040, deckTop, -0.015);
+    handled.add('battery');
   }
   if (should('buck')) {
     const g = createRigComponent(root, 'buck', opts, subPartObjects, available);
     if (g) placeBottom(g, 0.0, deckTop, 0.030);
+    handled.add('buck');
   }
   if (should('cap')) {
     const g = createRigComponent(root, 'cap', opts, subPartObjects, available);
     if (g) placeBottom(g, -0.070, deckTop, 0.035);
+    handled.add('cap');
   }
   if (should('res-status')) {
     const g = createRigComponent(root, 'res-status', opts, subPartObjects, available);
     if (g) placeBottom(g, 0.025, deckTop, 0.012);
+    handled.add('res-status');
   }
   if (should('buzzer')) {
     const g = createRigComponent(root, 'buzzer', opts, subPartObjects, available);
     if (g) placeBottom(g, 0.065, deckTop, 0.035);
+    handled.add('buzzer');
   }
   const statusMats: THREE.MeshStandardMaterial[] = [];
   if (should('led-status')) {
@@ -845,6 +978,7 @@ function createRobotDogRig(opts: CreateRigOptions): RigController {
       placeBottom(g, 0.065, deckTop, -0.045);
       statusMats.push(...getPartLedMaterials(g));
     }
+    handled.add('led-status');
   }
 
   // Component: ultrasonic eyes mounted at the front of the head.
@@ -856,6 +990,7 @@ function createRobotDogRig(opts: CreateRigOptions): RigController {
       const hy = 0.028 - 0.022 * Math.sin(0.14);
       placeCentered(g, hx, hy, 0);
     }
+    handled.add('ultrasonic');
   }
 
   // 8 servo components + articulated legs. Leg lengths match the MuJoCo twin (spawnZ ~0.126 m).
@@ -875,6 +1010,7 @@ function createRobotDogRig(opts: CreateRigOptions): RigController {
         const h = getPartHeightM(hipBody);
         hipBody.position.set(mx, my - h / 2, mz);
       }
+      handled.add(hipId);
     }
 
     const hipPivot = new THREE.Group();
@@ -903,6 +1039,7 @@ function createRobotDogRig(opts: CreateRigOptions): RigController {
       const h = getPartHeightM(kneeBody);
       kneeBody.position.set(0, -h / 2, 0);
       kneePivot.add(kneeBody);
+      handled.add(kneeId);
     }
     const kneeJoint = makeCylinder(0.009, 0.009, 0.018, [0, 0, 0], metalMat, 16);
     kneeJoint.rotation.x = Math.PI / 2;
@@ -918,6 +1055,14 @@ function createRobotDogRig(opts: CreateRigOptions): RigController {
 
     legs.push({ hipId, kneeId, hipPivot, kneePivot });
   }
+
+  placeExtraRigComponents(root, opts, subPartObjects, available, handled, {
+    minX: -0.074,
+    maxX: 0.074,
+    minZ: -0.044,
+    maxZ: 0.044,
+    surfaceY: deckTop,
+  });
 
   const ledIds = classifyLedIds(opts);
   const restHeightM = computeRestHeightM(root);
@@ -953,6 +1098,7 @@ function createSmartDustbinRig(opts: CreateRigOptions): RigController {
   const available = makeAvailableSet(opts);
   const componentSet = getRigComponentIds(opts, SMART_DUSTBIN_DEFAULT_COMPONENTS);
   const should = (cid: string) => componentSet.has(cid);
+  const handled = new Set<string>();
 
   const binWhite = new THREE.MeshStandardMaterial({ color: 0xe8ecf0, roughness: 0.38, metalness: 0.1 });
   const trimDark = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.52, metalness: 0.25 });
@@ -1018,18 +1164,22 @@ function createSmartDustbinRig(opts: CreateRigOptions): RigController {
   if (should('uno')) {
     const g = createRigComponent(root, 'uno', opts, subPartObjects, available);
     if (g) placeBottom(g, -0.108, 0.091, -0.040);
+    handled.add('uno');
   }
   if (should('battery')) {
     const g = createRigComponent(root, 'battery', opts, subPartObjects, available);
     if (g) placeBottom(g, -0.108, 0.091, 0.045);
+    handled.add('battery');
   }
   if (should('cap')) {
     const g = createRigComponent(root, 'cap', opts, subPartObjects, available);
     if (g) placeBottom(g, -0.145, 0.091, 0.005);
+    handled.add('cap');
   }
   if (should('buzzer')) {
     const g = createRigComponent(root, 'buzzer', opts, subPartObjects, available);
     if (g) placeBottom(g, -0.075, 0.091, 0.005);
+    handled.add('buzzer');
   }
   const resistorDefs: Array<[string, number, number]> = [
     ['res-green', -0.125, -0.003],
@@ -1039,6 +1189,7 @@ function createSmartDustbinRig(opts: CreateRigOptions): RigController {
     if (!should(cid)) continue;
     const g = createRigComponent(root, cid, opts, subPartObjects, available);
     if (g) placeBottom(g, x, 0.091, z);
+    handled.add(cid);
   }
 
   // Components mounted on the left wall: buck converter and OLED status display.
@@ -1048,6 +1199,7 @@ function createSmartDustbinRig(opts: CreateRigOptions): RigController {
       g.rotation.z = Math.PI / 2;
       placeCentered(g, -0.073, 0.120, -0.030);
     }
+    handled.add('buck');
   }
   if (should('oled')) {
     const g = createRigComponent(root, 'oled', opts, subPartObjects, available);
@@ -1055,12 +1207,14 @@ function createSmartDustbinRig(opts: CreateRigOptions): RigController {
       g.rotation.z = Math.PI / 2;
       placeCentered(g, -0.073, 0.120, 0.030);
     }
+    handled.add('oled');
   }
 
   // Components on the front bezel: ultrasonic sensor and status LEDs.
   if (should('ultrasonic')) {
     const g = createRigComponent(root, 'ultrasonic', opts, subPartObjects, available);
     if (g) placeCentered(g, binW / 2 + 0.006, baseY + binH * 0.72, 0);
+    handled.add('ultrasonic');
   }
   const ledVisuals = new Map<string, THREE.MeshStandardMaterial[]>();
   for (const [cid, z] of [['led-green', -0.032], ['led-red', 0.032]] as const) {
@@ -1070,12 +1224,14 @@ function createSmartDustbinRig(opts: CreateRigOptions): RigController {
     g.rotation.z = -Math.PI / 2;
     placeCentered(g, binW / 2 + 0.009, baseY + binH * 0.72, z);
     ledVisuals.set(cid, getPartLedMaterials(g));
+    handled.add(cid);
   }
 
   // Servo body sits on the bracket behind the hinge, separate from the lid.
   if (should('servo')) {
     const servoBody = createRigComponent(root, 'servo', opts, subPartObjects, available);
     if (servoBody) placeBottom(servoBody, -0.0905, rimY, 0.050);
+    handled.add('servo');
     // Servo horn is part of the servo component, but follows the lid hinge.
     const hornGroup = new THREE.Group();
     hornGroup.name = 'servo-horn';
@@ -1086,6 +1242,14 @@ function createSmartDustbinRig(opts: CreateRigOptions): RigController {
     hingePivot.add(hornGroup);
     tagSubPart(subPartObjects, 'servo', hornGroup, available);
   }
+
+  placeExtraRigComponents(root, opts, subPartObjects, available, handled, {
+    minX: -0.152,
+    maxX: -0.062,
+    minZ: -0.070,
+    maxZ: 0.070,
+    surfaceY: 0.091,
+  });
 
   const ledIds = classifyLedIds(opts);
   const applyLed = (cid: string, duty: number) => {
@@ -1128,6 +1292,7 @@ function createTrafficLightRig(opts: CreateRigOptions): RigController {
   const available = makeAvailableSet(opts);
   const componentSet = getRigComponentIds(opts, TRAFFIC_LIGHT_DEFAULT_COMPONENTS);
   const should = (cid: string) => componentSet.has(cid);
+  const handled = new Set<string>();
 
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.4, metalness: 0.72 });
   const housingMat = new THREE.MeshStandardMaterial({ color: 0x181c24, roughness: 0.55, metalness: 0.25 });
@@ -1243,6 +1408,7 @@ function createTrafficLightRig(opts: CreateRigOptions): RigController {
     g.rotation.z = -Math.PI / 2;
     placeCentered(g, 0.034, headY + yOffset, 0);
     ledVisuals.set(cid, getPartLedMaterials(g));
+    handled.add(cid);
   }
 
   const ldrMaterials: THREE.MeshStandardMaterial[] = [];
@@ -1252,12 +1418,14 @@ function createTrafficLightRig(opts: CreateRigOptions): RigController {
       placeBottom(ldr, 0, headY + 0.093, 0);
       ldrMaterials.push(...getPartLdrMaterials(ldr));
     }
+    handled.add('ldr');
   }
 
   // Components on the electronics tray: Uno, three 220Ω resistors, buzzer.
   if (should('uno')) {
     const uno = createRigComponent(root, 'uno', opts, subPartObjects, available);
     if (uno) placeBottom(uno, -0.095, 0.012, 0.005);
+    handled.add('uno');
   }
   const resistorDefs: Array<[string, number, number]> = [
     ['res-red', -0.135, 0.045],
@@ -1268,11 +1436,21 @@ function createTrafficLightRig(opts: CreateRigOptions): RigController {
     if (!should(cid)) continue;
     const g = createRigComponent(root, cid, opts, subPartObjects, available);
     if (g) placeBottom(g, x, 0.012, z);
+    handled.add(cid);
   }
   if (should('buzzer')) {
     const g = createRigComponent(root, 'buzzer', opts, subPartObjects, available);
     if (g) placeBottom(g, -0.045, 0.012, 0.050);
+    handled.add('buzzer');
   }
+
+  placeExtraRigComponents(root, opts, subPartObjects, available, handled, {
+    minX: -0.150,
+    maxX: -0.014,
+    minZ: -0.035,
+    maxZ: 0.068,
+    surfaceY: 0.012,
+  });
 
   const ledIds = classifyLedIds(opts);
   const applyLens = (lens: LensVisual, duty: number) => {
@@ -1332,18 +1510,51 @@ function createTrafficLightRig(opts: CreateRigOptions): RigController {
   };
 }
 
+function findRigPartForConfig(rig: RigController, componentId: string): THREE.Object3D | null {
+  const list = rig.subPartObjects.get(componentId) ?? [];
+  for (const obj of list) {
+    if (obj.name === `part-${componentId}`) return obj;
+    let found: THREE.Object3D | null = null;
+    obj.traverse((child) => {
+      if (!found && child.name === `part-${componentId}`) found = child;
+    });
+    if (found) return found;
+  }
+  return null;
+}
+
+/** Apply persisted Design edits (rigOffset in rig-local meters, rigYawDeg) to rig parts. */
+function applyRigComponentConfigs(rig: RigController, configs?: Record<string, Record<string, unknown>>): void {
+  if (!configs) return;
+  for (const [cid, cfg] of Object.entries(configs)) {
+    if (!cfg) continue;
+    const part = findRigPartForConfig(rig, cid);
+    if (!part) continue;
+    const rawOffset = cfg.rigOffset;
+    if (Array.isArray(rawOffset) && rawOffset.length === 3 && rawOffset.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+      part.position.x += rawOffset[0] as number;
+      part.position.y += rawOffset[1] as number;
+      part.position.z += rawOffset[2] as number;
+    }
+    const rawYaw = cfg.rigYawDeg;
+    if (typeof rawYaw === 'number' && Number.isFinite(rawYaw)) {
+      part.rotateY(THREE.MathUtils.degToRad(rawYaw));
+    }
+  }
+}
+
 /** Create the shared procedural articulated rig for a `SimRigType`. */
 export function createProceduralRig(rigType: SimRigType, opts: CreateRigOptions = {}): RigController {
-  switch (rigType) {
-    case 'rl-robot-spider':
-      return createSpiderRig(opts);
-    case 'robot-dog':
-      return createRobotDogRig(opts);
-    case 'smart-dustbin':
-      return createSmartDustbinRig(opts);
-    case 'traffic-light':
-      return createTrafficLightRig(opts);
-  }
+  const rig =
+    rigType === 'rl-robot-spider'
+      ? createSpiderRig(opts)
+      : rigType === 'robot-dog'
+        ? createRobotDogRig(opts)
+        : rigType === 'smart-dustbin'
+          ? createSmartDustbinRig(opts)
+          : createTrafficLightRig(opts);
+  applyRigComponentConfigs(rig, opts.componentConfigByComponent);
+  return rig;
 }
 
 /** Convenience wrapper for Simulate Mode given a compiled `DigitalTwinManifest`. */
@@ -1360,10 +1571,15 @@ export function createProceduralRigFromManifest(manifest: RigManifestLike): RigC
       partBboxByComponent[cid] = [pl.bboxMm[0], pl.bboxMm[1], pl.bboxMm[2]];
     }
   }
+  const componentConfigByComponent: Record<string, Record<string, unknown>> = {};
+  for (const [cid, pl] of Object.entries(placements)) {
+    if (pl.config && typeof pl.config === 'object') componentConfigByComponent[cid] = pl.config;
+  }
   return createProceduralRig(rigType, {
     componentIds,
     partIdByComponent,
     partBboxByComponent,
     servos: manifest.robot?.servos,
+    ...(Object.keys(componentConfigByComponent).length > 0 ? { componentConfigByComponent } : {}),
   });
 }

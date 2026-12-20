@@ -3,7 +3,7 @@ import { catalog } from '@breadbox/catalog';
 import type { Part, ProjectDoc } from '../types';
 import { autoArrange2D, compRect, ensureLayouts, resolveOverlaps, type Layout2D } from './layout2d';
 import { computePinAnchors, footprintSize, partPortLayout } from './footprints';
-import { orthogonalPath, routeOrthogonal } from './routing';
+import { minimumSpanningEdges, orthogonalPath, routeOrthogonal } from './routing';
 
 const parts = catalog.all() as unknown as Part[];
 const byId = new Map(parts.map((p) => [p.id, p]));
@@ -156,5 +156,93 @@ describe('Orthogonal obstacle-avoiding router', () => {
     const pts = routeOrthogonal({ x: 0, y: 0 }, { x: 100, y: 50 }, [], 8);
     expect(pts.length).toBeLessThanOrEqual(4);
     expect(pts[pts.length - 1]).toEqual({ x: 100, y: 50 });
+  });
+});
+
+describe('Logical wiring layout and net-tree routing', () => {
+  it('auto-arranges by signal flow and orders outputs by connected MCU pin', () => {
+    const doc = docWith({
+      uno: { id: 'uno', partId: 'arduino-uno-r3', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      bat: { id: 'bat', partId: 'battery-2s-18650', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      led9: { id: 'led9', partId: 'led-5mm', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      led11: { id: 'led11', partId: 'led-5mm', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      res9: { id: 'res9', partId: 'resistor-220', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+    });
+    doc.nets = {
+      n1: { id: 'n1', kind: 'signal', connections: [{ componentId: 'uno', pinId: 'D9' }, { componentId: 'res9', pinId: '1' }] },
+      n2: { id: 'n2', kind: 'signal', connections: [{ componentId: 'res9', pinId: '2' }, { componentId: 'led9', pinId: 'A' }] },
+      n3: { id: 'n3', kind: 'signal', connections: [{ componentId: 'uno', pinId: 'D11' }, { componentId: 'led11', pinId: 'A' }] },
+      gnd: {
+        id: 'gnd',
+        kind: 'ground',
+        connections: [
+          { componentId: 'uno', pinId: 'GND1' },
+          { componentId: 'bat', pinId: 'MINUS' },
+          { componentId: 'led9', pinId: 'K' },
+          { componentId: 'led11', pinId: 'K' },
+        ],
+      },
+    };
+    const arranged = autoArrange2D(doc, parts);
+    const l = (id: string) => arranged.components[id].layout2D!;
+    expect(l('bat').x).toBeLessThan(l('uno').x);
+    expect(l('uno').x).toBeLessThan(l('res9').x);
+    expect(l('res9').x).toBeLessThan(l('led9').x);
+    // D9 is left of D11 on the Uno header, so the D9 LED sits above the D11 LED.
+    expect(l('led9').y).toBeLessThan(l('led11').y);
+    // No footprints overlap.
+    const ids = Object.keys(arranged.components);
+    for (let i = 0; i < ids.length; i++) {
+      for (let j = i + 1; j < ids.length; j++) {
+        const a = compRect(l(ids[i]), byId.get(arranged.components[ids[i]].partId));
+        const b = compRect(l(ids[j]), byId.get(arranged.components[ids[j]].partId));
+        const overlaps = !(a.x + a.w + 8 <= b.x || b.x + b.w + 8 <= a.x || a.y + a.h + 8 <= b.y || b.y + b.h + 8 <= a.y);
+        expect(overlaps, `${ids[i]} overlaps ${ids[j]}`).toBe(false);
+      }
+    }
+  });
+
+  it('ensureLayouts uses the logical signal-flow layout when no 2D layout exists yet', () => {
+    const doc = docWith({
+      mcu: { id: 'mcu', partId: 'arduino-uno-r3', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      bat: { id: 'bat', partId: 'battery-2s-18650', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+      motor: { id: 'motor', partId: 'tt-gear-motor', transform: { position: [0, 0, 0], rotation: [0, 0, 0, 1] } },
+    });
+    const { doc: arranged, changed } = ensureLayouts(doc, parts);
+    expect(changed).toBe(true);
+    expect(arranged.components.bat.layout2D!.x).toBeLessThan(arranged.components.mcu.layout2D!.x);
+    expect(arranged.components.mcu.layout2D!.x).toBeLessThan(arranged.components.motor.layout2D!.x);
+  });
+
+  it('minimumSpanningEdges connects all pins with n-1 edges and avoids the longest link', () => {
+    const pts = [
+      { id: 'a', pt: { x: 0, y: 0 } },
+      { id: 'b', pt: { x: 10, y: 0 } },
+      { id: 'c', pt: { x: 10, y: 10 } },
+      { id: 'd', pt: { x: 100, y: 100 } },
+    ];
+    const edges = minimumSpanningEdges(pts);
+    expect(edges).toHaveLength(3);
+    const pairs = edges.map(([a, b]) => [a.id, b.id].sort().join('-'));
+    expect(pairs).not.toContain('a-d');
+    // Verify the edges form one connected component.
+    const parent = new Map(pts.map((p) => [p.id, p.id]));
+    const find = (x: string): string => {
+      let cur = x;
+      while (parent.get(cur) !== cur) cur = parent.get(cur)!;
+      return cur;
+    };
+    for (const [a, b] of edges) parent.set(find(a.id), find(b.id));
+    expect(new Set(pts.map((p) => find(p.id))).size).toBe(1);
+  });
+
+  it('routeOrthogonal uses congestion avoidance to separate overlapping routes', () => {
+    const first = routeOrthogonal({ x: 0, y: 0 }, { x: 200, y: 0 }, [], 8);
+    const second = routeOrthogonal({ x: 0, y: 0 }, { x: 200, y: 0 }, [], 8, [first]);
+    expect(first).toEqual([{ x: 0, y: 0 }, { x: 200, y: 0 }]);
+    expect(second).not.toEqual(first);
+    expect(second.some((p) => Math.abs(p.y) > 0.5)).toBe(true);
+    expect(second[0]).toEqual({ x: 0, y: 0 });
+    expect(second[second.length - 1]).toEqual({ x: 200, y: 0 });
   });
 });

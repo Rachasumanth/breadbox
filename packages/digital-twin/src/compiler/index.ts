@@ -27,6 +27,12 @@ export function compileDigitalTwin(doc: ProjectDoc, catalog: PartLookup, opts: C
   const arena: ArenaSpec = { ...rawArena, environment: normalizeEnvironment(rawArena.environment) };
   const electrical = buildElectrical(doc, catalog, { initialSoc: opts.initialSoc });
   const mechanical = buildMechanical(doc, catalog, electrical);
+  // Preserve per-component Design metadata (e.g. rigOffset/rigYawDeg) so Simulate
+  // renders the same edited part positions as Design's Assembled view.
+  for (const [cid, pl] of Object.entries(mechanical.placements)) {
+    const cfg = doc.components[cid]?.config;
+    if (cfg && Object.keys(cfg).length > 0) pl.config = cfg;
+  }
   const sensorBuild = buildSensors(doc, catalog, mechanical, electrical.netlist);
 
   const robot: DigitalTwinManifest['robot'] = {

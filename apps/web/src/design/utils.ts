@@ -1,4 +1,5 @@
 import type { ComponentInstance, Part, ProjectDoc, Vec3 } from '../types';
+import { nextFreePosition } from '../wiring';
 
 export interface EulerDeg {
   rx: number;
@@ -185,8 +186,10 @@ export function duplicateComponents(doc: ProjectDoc, catalog: Part[], ids: strin
     const copy = structuredClone(comp);
     copy.id = nid;
     copy.label = comp.label ? `${comp.label} copy` : undefined;
-    copy.transform.position = [comp.transform.position[0] + 25, comp.transform.position[1] + 25, comp.transform.position[2]];
-    if (comp.layout2D) copy.layout2D = { ...comp.layout2D, x: comp.layout2D.x + 30, y: comp.layout2D.y + 30 };
+    // Find a genuinely free workbench position instead of a fixed 25 mm nudge
+    // (which immediately overlaps boards wider than 25 mm).
+    copy.transform.position = nextFreePosition(next, catalog, comp.partId);
+    if (comp.layout2D) copy.layout2D = { ...comp.layout2D, x: comp.layout2D.x + 40, y: comp.layout2D.y + 40 };
     next.components[nid] = copy;
     newIds.push(nid);
     void part;
