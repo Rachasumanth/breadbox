@@ -57,8 +57,8 @@ export const SKILLS: Record<SkillId, AgentSkill> = {
     name: 'Sim Debugger',
     description: 'Closed-loop physics & electromechanical debugger.',
     triggers: [/stall|brownout|sag|drift|crash|why.*(robot|motor|wheel)|simulat|physics|rollout|stress|voltage drop|reset|wheel.*spin|bump|restart|wind|rain|water|light|test script/i],
-    tools: ['get_sim_telemetry', 'research_web', 'configure_sim_arena', 'set_sim_environment', 'run_sim_rollout', 'run_sim_test_script', 'run_external_tool', 'move_rotate_component', 'attach_component_to_cad', 'connect_pins', 'disconnect_net', 'vfs_patch', 'run_verifiers', 'update_plan'],
-    playbook: 'Correlate physical load with circuit faults: battery internal resistance, driver drop, regulator overload, stall current. Configure 3D spawn pose (z/pitch/roll) and real environment effects (light, wind speed/direction/gusts, water level/rain/flow, temperature) via set_sim_environment / configure_sim_arena. Write structured simulation test scripts with run_sim_test_script (saved to tests/sim_test.json) asserting sensor responses, actuator outputs, serial logs, rail voltage and no brownout. When assertions fail, edit wiring/firmware/CAD and re-run the test script until every assertion passes. Call capture_screenshot(view="simulate") to visually verify.',
+    tools: ['get_sim_telemetry', 'control_simulation', 'research_web', 'configure_sim_arena', 'set_sim_environment', 'run_sim_rollout', 'run_sim_test_script', 'run_external_tool', 'move_rotate_component', 'attach_component_to_cad', 'connect_pins', 'disconnect_net', 'vfs_patch', 'run_verifiers', 'update_plan'],
+    playbook: 'Correlate physical load with circuit faults: battery internal resistance, driver drop, regulator overload, stall current. Use control_simulation for live play/pause/reset/step, controller and device overrides, fault injection, and goals. Configure 3D spawn pose (z/pitch/roll) and real environment effects (light, wind speed/direction/gusts, water level/rain/flow, temperature) via set_sim_environment / configure_sim_arena. Write structured simulation test scripts with run_sim_test_script (saved to tests/sim_test.json) asserting sensor responses, actuator outputs, serial logs, rail voltage and no brownout. When assertions fail, edit wiring/firmware/CAD and re-run the test script until every assertion passes. Call capture_screenshot(view="simulate") to visually verify.',
     verificationContract: ['erc', 'sim'],
   },
   'rl-trainer': {
@@ -149,6 +149,7 @@ export function scopedToolsForSkills(skills: string[]): Set<string> {
     'vfs_read',
     'vfs_grep',
     'get_sim_telemetry',
+    'control_simulation',
     'get_rl_job_status',
     'get_usb_status',
     'load_skill',

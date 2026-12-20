@@ -7,9 +7,10 @@
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import initSqlJs, { type Database, type SqlValue } from 'sql.js';
 import { atomicWriteFileSync } from './persistence.js';
+import { restoreCloudFile, scheduleCloudFileWrite } from './cloudPersistence.js';
 
 const require = createRequire(import.meta.url);
 const wasmPath = resolve(dirname(require.resolve('sql.js')), 'sql-wasm.wasm');
@@ -17,7 +18,10 @@ const SQL = await initSqlJs({ locateFile: () => wasmPath });
 
 const DATA_DIR = resolve(import.meta.dirname, '../../../.data');
 const DB_FILE = resolve(DATA_DIR, 'breadbox.sqlite');
+const DB_CLOUD_KEY = 'breadbox/breadbox.sqlite';
 mkdirSync(DATA_DIR, { recursive: true });
+
+await restoreCloudFile(DB_FILE, DB_CLOUD_KEY);
 
 const rawDb: Database = existsSync(DB_FILE) ? new SQL.Database(readFileSync(DB_FILE)) : new SQL.Database();
 
@@ -36,22 +40,6 @@ rawDb.run(`
     user_id TEXT NOT NULL,
     created_at TEXT NOT NULL,
     expires_at TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS otp_codes (
-    id TEXT PRIMARY KEY,
-    email TEXT NOT NULL,
-    code_hash TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    attempts INTEGER NOT NULL DEFAULT 0,
-    consumed_at TEXT,
-    created_at TEXT NOT NULL
-  );
-  CREATE TABLE IF NOT EXISTS magic_links (
-    token_hash TEXT PRIMARY KEY,
-    email TEXT NOT NULL,
-    expires_at TEXT NOT NULL,
-    consumed_at TEXT,
-    created_at TEXT NOT NULL
   );
   CREATE TABLE IF NOT EXISTS projects (
     id TEXT PRIMARY KEY,
@@ -110,6 +98,7 @@ rawDb.run(`
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 function writeDbSnapshot(): void {
   atomicWriteFileSync(DB_FILE, Buffer.from(rawDb.export()), { mode: 0o600 });
+  scheduleCloudFileWrite(DB_FILE, DB_CLOUD_KEY);
 }
 export function persistDb(): void {
   if (persistTimer) return;
@@ -151,35 +140,9 @@ export function get<T = Record<string, any>>(sql: string, params: SqlValue[] = [
   return all<T>(sql, params)[0];
 }
 
-// ── Auth secret & hashing ────────────────────────────────────────────────────
-const SECRET_FILE = resolve(DATA_DIR, 'auth-secret');
-
-function loadAuthSecret(): string {
-  const configured = process.env.AUTH_SECRET ?? '';
-  if (configured) return configured;
-  try {
-    if (existsSync(SECRET_FILE)) {
-      const existing = readFileSync(SECRET_FILE, 'utf8').trim();
-      if (existing) return existing;
-    }
-    const generated = randomBytes(32).toString('hex');
-    atomicWriteFileSync(SECRET_FILE, generated, { mode: 0o600 });
-    return generated;
-  } catch (error) {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('AUTH_SECRET is not configured and the auth secret file could not be read or written securely.', { cause: error });
-    }
-    // Local development and tests retain the explicit, non-production fallback.
-    return 'breadbox-dev-secret-fallback';
-  }
-}
-
-const authSecret = loadAuthSecret();
+// ── Token hashing ────────────────────────────────────────────────────────────
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
-}
-export function hmac(value: string): string {
-  return createHmac('sha256', authSecret).update(value).digest('hex');
 }
 
 // ── Users & sessions ─────────────────────────────────────────────────────────
@@ -211,17 +174,21 @@ export function findUserById(id: string): DbUser | undefined {
   const row = get('SELECT * FROM users WHERE id = ?', [id]);
   return row ? mapUser(row) : undefined;
 }
-export function createVerifiedUser(email: string): DbUser {
+export function createVerifiedUser(email: string, name?: string): DbUser {
   const existing = findUserByEmail(email);
+  const preferredName = name?.trim();
   if (existing) {
-    if (!existing.verifiedEmail) run('UPDATE users SET verified_email = 1, is_anonymous = 0 WHERE id = ?', [existing.id]);
-    return { ...existing, verifiedEmail: true, isAnonymous: false };
+    const displayName = preferredName || existing.name || email.split('@')[0];
+    if (!existing.verifiedEmail || existing.name !== displayName) {
+      run('UPDATE users SET verified_email = 1, is_anonymous = 0, name = ? WHERE id = ?', [displayName, existing.id]);
+    }
+    return { ...existing, name: displayName, verifiedEmail: true, isAnonymous: false };
   }
   const id = `usr_${randomUUID().slice(0, 12)}`;
   const now = new Date().toISOString();
-  const name = email.split('@')[0];
-  run('INSERT INTO users (id, email, name, verified_email, is_anonymous, created_at) VALUES (?,?,?,?,?,?)', [id, email, name, 1, 0, now]);
-  return { id, email, name, verifiedEmail: true, isAnonymous: false, createdAt: now };
+  const displayName = preferredName || email.split('@')[0];
+  run('INSERT INTO users (id, email, name, verified_email, is_anonymous, created_at) VALUES (?,?,?,?,?,?)', [id, email, displayName, 1, 0, now]);
+  return { id, email, name: displayName, verifiedEmail: true, isAnonymous: false, createdAt: now };
 }
 export function createGuestUser(): DbUser {
   const id = `guest_${randomUUID().slice(0, 12)}`;
@@ -237,8 +204,6 @@ let lastAuthPrune = Number.NEGATIVE_INFINITY;
 export function pruneExpiredAuth(now = new Date()): void {
   const cutoff = now.toISOString();
   run('DELETE FROM sessions WHERE expires_at <= ?', [cutoff]);
-  run('DELETE FROM otp_codes WHERE expires_at <= ?', [cutoff]);
-  run('DELETE FROM magic_links WHERE expires_at <= ?', [cutoff]);
 }
 
 function maybePruneExpiredAuth(): void {
@@ -275,62 +240,6 @@ export function getUserBySession(token: string | undefined): DbUser | undefined 
 export function deleteSession(token: string | undefined): void {
   if (!token) return;
   run('DELETE FROM sessions WHERE token_hash = ?', [sha256(token)]);
-}
-
-// ── OTP & magic links ────────────────────────────────────────────────────────
-export function countRecentOtps(email: string, windowMs = 10 * 60 * 1000): number {
-  maybePruneExpiredAuth();
-  const since = new Date(Date.now() - windowMs).toISOString();
-  const row = get('SELECT COUNT(*) AS n FROM otp_codes WHERE lower(email) = lower(?) AND created_at > ?', [email, since]);
-  return Number(row?.n ?? 0);
-}
-export function createOtp(email: string): { code: string; expiresAt: string } {
-  maybePruneExpiredAuth();
-  const code = String(randomInt(100000, 1000000));
-  const now = new Date();
-  const expires = new Date(now.getTime() + 10 * 60 * 1000);
-  run('INSERT INTO otp_codes (id, email, code_hash, expires_at, attempts, created_at) VALUES (?,?,?,?,0,?)', [
-    `otp_${randomUUID().slice(0, 10)}`,
-    email,
-    hmac(`${email.toLowerCase()}:${code}`),
-    expires.toISOString(),
-    now.toISOString(),
-  ]);
-  return { code, expiresAt: expires.toISOString() };
-}
-export function verifyOtpCode(email: string, code: string): { ok: boolean; error?: string } {
-  // Look up before pruning so an expired credential retains its specific,
-  // user-facing "expired" error rather than becoming "no active code".
-  const row = get('SELECT * FROM otp_codes WHERE lower(email) = lower(?) AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1', [email]);
-  if (!row) return { ok: false, error: 'No active code — request a new one.' };
-  if (isExpired(row.expires_at)) return { ok: false, error: 'Code expired — request a new one.' };
-  if (Number(row.attempts) >= 5) return { ok: false, error: 'Too many attempts — request a new code.' };
-  const expected = Buffer.from(hmac(`${email.toLowerCase()}:${code.trim()}`), 'hex');
-  const actual = Buffer.from(String(row.code_hash), 'hex');
-  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-    run('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', [row.id]);
-    return { ok: false, error: 'Incorrect code.' };
-  }
-  run('UPDATE otp_codes SET consumed_at = ? WHERE id = ?', [new Date().toISOString(), row.id]);
-  return { ok: true };
-}
-export function createMagicLink(email: string): { token: string; expiresAt: string } {
-  maybePruneExpiredAuth();
-  const token = randomBytes(24).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || randomBytes(24).toString('hex');
-  const now = new Date();
-  const expires = new Date(now.getTime() + 15 * 60 * 1000);
-  run('INSERT OR REPLACE INTO magic_links (token_hash, email, expires_at, created_at) VALUES (?,?,?,?)', [sha256(token), email, expires.toISOString(), now.toISOString()]);
-  return { token, expiresAt: expires.toISOString() };
-}
-export function consumeMagicLink(token: string): { email?: string; error?: string } {
-  // As with OTPs, preserve the explicit expired-link error; creation and other
-  // auth operations perform the periodic expired-row cleanup.
-  const row = get('SELECT * FROM magic_links WHERE token_hash = ?', [sha256(token)]);
-  if (!row) return { error: 'Invalid magic link.' };
-  if (row.consumed_at) return { error: 'Magic link already used.' };
-  if (isExpired(row.expires_at)) return { error: 'Magic link expired.' };
-  run('UPDATE magic_links SET consumed_at = ? WHERE token_hash = ?', [new Date().toISOString(), row.token_hash]);
-  return { email: row.email };
 }
 
 // ── Projects & membership ────────────────────────────────────────────────────

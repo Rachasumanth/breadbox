@@ -172,7 +172,7 @@ export function withExponentialBackoff<T>(fn: (attempt: number) => Promise<T>, o
       } catch (e) {
         lastErr = e as Error;
         const msg = lastErr.message ?? '';
-        const retryable = /\b(429|500|502|503|504)\b|rate.?limit|timeout|ECONNRESET|ETIMEDOUT|fetch failed/i.test(msg);
+        const retryable = /\b(429|500|502|503|504)\b|rate.?limit|timeout|ECONNRESET|ETIMEDOUT|EPIPE|UND_ERR_SOCKET|socket hang up|input stream|premature close|terminated|fetch failed/i.test(msg);
         if (!retryable || attempt === maxAttempts) throw lastErr;
         const delay = Math.min(maxMs, baseMs * 2 ** (attempt - 1)) + Math.floor(Math.random() * 100);
         opts.onRetry?.(attempt, lastErr, delay);

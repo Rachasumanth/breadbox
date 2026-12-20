@@ -415,12 +415,166 @@ export function PartThumb({ partId, color, size = 88 }: { partId: string; color?
   );
 }
 
-export type TemplateArtKind = 'rover' | 'plant' | 'biped' | 'blank' | 'enclosure' | 'plate';
+export type TemplateArtKind = 'rover' | 'plant' | 'biped' | 'blank' | 'enclosure' | 'plate' | 'traffic' | 'dog' | 'spider' | 'dustbin';
 
 export function TemplateArt({ kind, size = 120 }: { kind: TemplateArtKind; size?: number }) {
   const stroke = INK;
   let content: ReactNode;
-  if (kind === 'rover') {
+  if (kind === 'traffic') {
+    content = (
+      <>
+        <ellipse cx="62" cy="86" rx="38" ry="6" fill="#1A1A1A" opacity="0.09" />
+        {/* Base plate & Uno controller hint */}
+        <path d="M22 76l34-12 42 12-34 14-42-14z" fill="#f3f3ef" stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+        <path d="M22 76l42 14v4L22 80v-4z" fill="#dcdcd6" stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M64 90l34-14v4L64 94v-4z" fill="#c9c9c2" stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M26 74l20-7 14 5-20 7-14-5z" fill="#0e7c86" stroke={stroke} strokeWidth="1.2" strokeLinejoin="round" />
+        {/* Traffic light mast & housing */}
+        <rect x="65" y="58" width="7" height="20" rx="1.5" fill="#4b535c" stroke={stroke} strokeWidth="1.4" />
+        <rect x="52" y="12" width="32" height="50" rx="7" fill="#23282e" stroke={stroke} strokeWidth="1.7" />
+        <rect x="55" y="15" width="26" height="44" rx="5" fill="#2f363e" opacity="0.7" />
+        {/* Sun visors / hoods */}
+        <path d="M58 21a10 5 0 0 1 20 0" fill="none" stroke="#111519" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M58 35a10 5 0 0 1 20 0" fill="none" stroke="#111519" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M58 49a10 5 0 0 1 20 0" fill="none" stroke="#111519" strokeWidth="2.2" strokeLinecap="round" />
+        {/* Red, Yellow, Green lenses with glow */}
+        <circle cx="68" cy="24" r="6" fill="#ef4444" stroke={stroke} strokeWidth="1.2" />
+        <circle cx="66.3" cy="22.3" r="1.8" fill="#fecaca" opacity="0.9" />
+        <circle cx="68" cy="38" r="6" fill="#f59e0b" stroke={stroke} strokeWidth="1.2" />
+        <circle cx="66.3" cy="36.3" r="1.8" fill="#fef3c7" opacity="0.9" />
+        <circle cx="68" cy="52" r="6" fill="#10b981" stroke={stroke} strokeWidth="1.2" />
+        <circle cx="66.3" cy="50.3" r="1.8" fill="#d1fae5" opacity="0.95" />
+        {/* LDR ambient light sensor + incoming light rays */}
+        <circle cx="28" cy="40" r="8" fill="#fef3c7" opacity="0.65" />
+        <circle cx="28" cy="40" r="4.5" fill="#f59e0b" stroke={stroke} strokeWidth="1.2" />
+        <g stroke="#f59e0b" strokeWidth="1.6" strokeLinecap="round">
+          <line x1="28" y1="26" x2="28" y2="31" />
+          <line x1="16" y1="34" x2="20" y2="36" />
+          <line x1="16" y1="46" x2="20" y2="44" />
+          <line x1="37" y1="33" x2="43" y2="30" strokeDasharray="2 2.5" />
+          <line x1="38" y1="41" x2="45" y2="41" strokeDasharray="2 2.5" />
+        </g>
+        <path d="M36 58h14v-6" fill="none" stroke="#FF5500" strokeWidth="1.4" strokeLinecap="round" strokeDasharray="2.5 2.5" />
+        <rect x="26" y="54" width="12" height="8" rx="2" fill="#7a5c2e" stroke={stroke} strokeWidth="1.2" />
+        <circle cx="32" cy="58" r="2.2" fill="#fef3c7" stroke={stroke} strokeWidth="0.9" />
+      </>
+    );
+  } else if (kind === 'dog') {
+    content = (
+      <>
+        <ellipse cx="62" cy="86" rx="40" ry="6" fill="#1A1A1A" opacity="0.09" />
+        {/* Back legs (behind torso) */}
+        <path d="M35 50l-6 15 4 16" fill="none" stroke="#1f2937" strokeWidth="4.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M33 81h7" stroke={stroke} strokeWidth="3.2" strokeLinecap="round" />
+        <path d="M78 49l5 16-2 15" fill="none" stroke="#1f2937" strokeWidth="4.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M81 80h7" stroke={stroke} strokeWidth="3.2" strokeLinecap="round" />
+        {/* Tail */}
+        <path d="M29 44l-10-10" stroke="#4b535c" strokeWidth="3.4" strokeLinecap="round" />
+        <circle cx="19" cy="34" r="2.4" fill="#FF5500" stroke={stroke} strokeWidth="1.1" />
+        {/* Quadruped torso shell */}
+        <path d="M28 43l12-8h38l8 10v11l-8 5H34l-6-6V43z" fill="#f3f3ef" stroke={stroke} strokeWidth="1.7" strokeLinejoin="round" />
+        <path d="M36 42h38l4 6H34l2-6z" fill="#0e7c86" stroke={stroke} strokeWidth="1.2" strokeLinejoin="round" />
+        <path d="M44 45h16" stroke="#8fe3ff" strokeWidth="1.5" strokeLinecap="round" opacity="0.85" />
+        {/* Orange collar neck joint */}
+        <rect x="75" y="34" width="8" height="14" rx="2" transform="rotate(-14 75 34)" fill="#FF5500" stroke={stroke} strokeWidth="1.3" />
+        {/* Robot head + ultrasonic eyes + ears */}
+        <path d="M81 20l4-8 4 8" fill="#2f6fb0" stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
+        <path d="M92 22l5-7 2 8" fill="#2f6fb0" stroke={stroke} strokeWidth="1.3" strokeLinejoin="round" />
+        <rect x="79" y="21" width="27" height="18" rx="6" fill="#f3f3ef" stroke={stroke} strokeWidth="1.6" />
+        <rect x="87" y="25" width="17" height="10" rx="4" fill="#1f2937" stroke={stroke} strokeWidth="1.2" />
+        <circle cx="92" cy="30" r="2.8" fill="#38bdf8" />
+        <circle cx="100" cy="30" r="2.8" fill="#38bdf8" />
+        <circle cx="91.2" cy="29.2" r="0.9" fill="#e0f2fe" />
+        <circle cx="99.2" cy="29.2" r="0.9" fill="#e0f2fe" />
+        {/* Front legs with SG90 servo joints */}
+        <path d="M42 54l-7 15 6 16" fill="none" stroke="#f3f3ef" strokeWidth="6.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M42 54l-7 15 6 16" fill="none" stroke={stroke} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="42" cy="54" r="5" fill="#2f6fb0" stroke={stroke} strokeWidth="1.4" />
+        <circle cx="35" cy="69" r="3.4" fill="#4b535c" stroke={stroke} strokeWidth="1.2" />
+        <rect x="37" y="82" width="10" height="4.5" rx="2.2" fill="#23282e" stroke={stroke} strokeWidth="1.1" />
+        <path d="M74 54l-5 15 7 16" fill="none" stroke="#f3f3ef" strokeWidth="6.4" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M74 54l-5 15 7 16" fill="none" stroke={stroke} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="74" cy="54" r="5" fill="#2f6fb0" stroke={stroke} strokeWidth="1.4" />
+        <circle cx="69" cy="69" r="3.4" fill="#4b535c" stroke={stroke} strokeWidth="1.2" />
+        <rect x="72" y="82" width="10" height="4.5" rx="2.2" fill="#23282e" stroke={stroke} strokeWidth="1.1" />
+      </>
+    );
+  } else if (kind === 'spider') {
+    content = (
+      <>
+        <ellipse cx="60" cy="84" rx="44" ry="7" fill="#1A1A1A" opacity="0.09" />
+        {/* Subtle neural / RL pulse rings */}
+        <path d="M24 31a40 30 0 0 1 72 0" fill="none" stroke="#FF5500" strokeWidth="1.4" strokeDasharray="3 4" opacity="0.55" />
+        <path d="M34 22a28 19 0 0 1 52 0" fill="none" stroke="#0e7c86" strokeWidth="1.4" strokeDasharray="2.5 3.5" opacity="0.65" />
+        <circle cx="24" cy="31" r="2.2" fill="#FF5500" opacity="0.8" />
+        <circle cx="96" cy="31" r="2.2" fill="#FF5500" opacity="0.8" />
+        <circle cx="60" cy="12" r="2.4" fill="#00B86B" opacity="0.9" />
+        {/* Rear spider legs */}
+        <path d="M44 48L24 36l-10 24" fill="none" stroke="#2f363e" strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M76 48l20-12 10 24" fill="none" stroke="#2f363e" strokeWidth="4.6" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="24" cy="36" r="3.2" fill="#2f6fb0" stroke={stroke} strokeWidth="1.2" />
+        <circle cx="96" cy="36" r="3.2" fill="#2f6fb0" stroke={stroke} strokeWidth="1.2" />
+        {/* Front spider legs */}
+        <path d="M44 58L22 56l-9 23" fill="none" stroke="#f3f3ef" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M44 58L22 56l-9 23" fill="none" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M76 58l22-2 9 23" fill="none" stroke="#f3f3ef" strokeWidth="6" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M76 58l22-2 9 23" fill="none" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+        {/* Servo knuckles & rubber foot tips */}
+        <circle cx="22" cy="56" r="3.8" fill="#2f6fb0" stroke={stroke} strokeWidth="1.3" />
+        <circle cx="98" cy="54" r="3.8" fill="#2f6fb0" stroke={stroke} strokeWidth="1.3" />
+        <circle cx="13" cy="79" r="2.6" fill="#FF5500" stroke={stroke} strokeWidth="1.1" />
+        <circle cx="107" cy="79" r="2.6" fill="#FF5500" stroke={stroke} strokeWidth="1.1" />
+        <circle cx="14" cy="60" r="2.2" fill="#1f2937" />
+        <circle cx="106" cy="60" r="2.2" fill="#1f2937" />
+        {/* Octagonal spider chassis body */}
+        <path d="M46 38h28l11 10v14L74 72H46L35 62V48l11-10z" fill="#1f2937" stroke={stroke} strokeWidth="1.7" strokeLinejoin="round" />
+        <path d="M48 41h24l8 8v8l-8 8H48l-8-8v-8l8-8z" fill="#0e7c86" stroke={stroke} strokeWidth="1.2" strokeLinejoin="round" />
+        {/* Neural node ring & RL active LED */}
+        <circle cx="60" cy="52" r="8.5" fill="none" stroke="#8fe3ff" strokeWidth="1.2" strokeDasharray="3 2" opacity="0.85" />
+        <circle cx="60" cy="52" r="3.6" fill="#00B86B" stroke={stroke} strokeWidth="1.1" />
+        {/* Front ultrasonic pod */}
+        <rect x="46" y="61" width="28" height="12" rx="3" fill="#1c4f9c" stroke={stroke} strokeWidth="1.3" />
+        <circle cx="53" cy="67" r="3.6" fill="#c9ced4" stroke={stroke} strokeWidth="1.1" />
+        <circle cx="67" cy="67" r="3.6" fill="#c9ced4" stroke={stroke} strokeWidth="1.1" />
+        <circle cx="53" cy="67" r="1.5" fill="#38bdf8" />
+        <circle cx="67" cy="67" r="1.5" fill="#38bdf8" />
+      </>
+    );
+  } else if (kind === 'dustbin') {
+    content = (
+      <>
+        <ellipse cx="58" cy="86" rx="36" ry="6" fill="#1A1A1A" opacity="0.09" />
+        {/* Back servo hinge housing */}
+        <rect x="26" y="29" width="12" height="14" rx="2.5" fill="#2f6fb0" stroke={stroke} strokeWidth="1.4" />
+        <circle cx="32" cy="34" r="3.2" fill="#e8e8e2" stroke={stroke} strokeWidth="1.1" />
+        {/* Open hinged lid tilted ~42 deg */}
+        <g transform="rotate(-38 32 34)">
+          <path d="M29 31h48c3 0 5 2 5 5v2H27v-5c0-1.2.8-2 2-2z" fill="#e3e3dd" stroke={stroke} strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M46 27h14v4H46z" fill="#4b535c" stroke={stroke} strokeWidth="1.2" strokeLinejoin="round" />
+        </g>
+        {/* Inner opening */}
+        <path d="M32 36l44 0 4 5H28l4-5z" fill="#23282e" stroke={stroke} strokeWidth="1.4" strokeLinejoin="round" />
+        {/* Tapered smart dustbin body */}
+        <path d="M28 41h52l-5 44H33l-5-44z" fill="#f3f3ef" stroke={stroke} strokeWidth="1.7" strokeLinejoin="round" />
+        <path d="M64 41h16l-5 44H62l2-44z" fill="#dcdcd6" stroke={stroke} strokeWidth="1" strokeLinejoin="round" opacity="0.85" />
+        {/* Status LED strip */}
+        <rect x="37" y="46" width="18" height="3.2" rx="1.6" fill="#00B86B" opacity="0.9" />
+        {/* Front HC-SR04 ultrasonic sensor module */}
+        <rect x="36" y="55" width="32" height="15" rx="3" fill="#1c4f9c" stroke={stroke} strokeWidth="1.4" />
+        <circle cx="44.5" cy="62.5" r="4.5" fill="#c9ced4" stroke={stroke} strokeWidth="1.2" />
+        <circle cx="59.5" cy="62.5" r="4.5" fill="#c9ced4" stroke={stroke} strokeWidth="1.2" />
+        <circle cx="44.5" cy="62.5" r="2" fill="#4b535c" />
+        <circle cx="59.5" cy="62.5" r="2" fill="#4b535c" />
+        {/* Ultrasonic wave arcs */}
+        <g fill="none" stroke="#2f6fd0" strokeWidth="1.7" strokeLinecap="round">
+          <path d="M77 56a12 12 0 0 1 0 13" opacity="0.9" />
+          <path d="M84 52a19 19 0 0 1 0 21" opacity="0.65" />
+          <path d="M91 48a26 26 0 0 1 0 29" opacity="0.4" />
+        </g>
+        <circle cx="101" cy="62.5" r="3.2" fill="#FF5500" opacity="0.7" />
+      </>
+    );
+  } else if (kind === 'rover') {
     content = (
       <>
         <ellipse cx="62" cy="82" rx="42" ry="7" fill="#1A1A1A" opacity="0.08" />

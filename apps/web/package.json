@@ -11,16 +11,17 @@
   },
   "dependencies": {
     "@breadbox/collab": "*",
+    "@breadbox/digital-twin": "*",
     "@breadbox/flash": "*",
+    "@breadbox/sim": "*",
     "@breadbox/telemetry": "*",
     "@mujoco/mujoco": "^4.2.0",
+    "firebase": "^13.5.1",
     "onnxruntime-web": "^1.31.1",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "three": "^0.187.0",
-    "yjs": "^13.6.0",
-    "@breadbox/digital-twin": "*",
-    "@breadbox/sim": "*"
+    "yjs": "^13.6.0"
   },
   "devDependencies": {
     "@types/react": "^19.1.0",

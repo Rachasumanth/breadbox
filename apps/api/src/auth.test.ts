@@ -1,27 +1,29 @@
-import { randomUUID } from 'node:crypto';
+import { createSign, generateKeyPairSync, randomUUID } from 'node:crypto';
 import Fastify, { type FastifyReply } from 'fastify';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { getTemplate } from '@breadbox/projects';
 import type { ProjectDoc } from '@breadbox/schema';
 import {
+  AuthTokenError,
   clearSessionCookie,
   parseCookies,
   registerAuthRoutes,
   setSessionCookie,
+  verifyGoogleIdToken,
 } from './auth.js';
 import {
+  addProjectMember,
   createGuestUser,
-  createMagicLink,
-  createOtp,
   createSession,
   deleteProjectRow,
   ensureProjectRow,
   flushDb,
   get,
+  getMemberRole,
   pruneExpiredAuth,
+  removeProjectMember,
   run,
   sha256,
-  verifyOtpCode,
 } from './db.js';
 
 const EMAIL_PREFIX = 'w13-auth-';
@@ -29,6 +31,50 @@ const apps: Array<ReturnType<typeof Fastify>> = [];
 const projectIds = new Set<string>();
 const guestIds = new Set<string>();
 let nextIp = 1;
+
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const TEST_KID = 'breadbox-test-key';
+const TEST_PROJECT = 'breadbox-sumanth';
+const publicJwk = publicKey.export({ format: 'jwk' }) as Record<string, unknown>;
+
+function stubGoogleJwks() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      new Response(JSON.stringify({ keys: [{ ...publicJwk, kid: TEST_KID, alg: 'RS256', use: 'sig' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    ),
+  );
+}
+
+function validGooglePayload(overrides: Record<string, unknown> = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    aud: TEST_PROJECT,
+    iss: `https://securetoken.google.com/${TEST_PROJECT}`,
+    sub: 'google-uid-123',
+    email: `${EMAIL_PREFIX}${randomUUID()}@example.com`,
+    email_verified: true,
+    name: 'Google User',
+    iat: now - 10,
+    auth_time: now - 10,
+    exp: now + 3600,
+    firebase: { sign_in_provider: 'google.com' },
+    ...overrides,
+  };
+}
+
+function signGoogleToken(payload: Record<string, unknown>, opts: { alg?: string; kid?: string } = {}): string {
+  const header = { alg: opts.alg ?? 'RS256', kid: opts.kid ?? TEST_KID, typ: 'JWT' };
+  const h = Buffer.from(JSON.stringify(header)).toString('base64url');
+  const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signer = createSign('RSA-SHA256');
+  signer.update(`${h}.${p}`);
+  const sig = signer.sign(privateKey).toString('base64url');
+  return `${h}.${p}.${sig}`;
+}
 
 function testEmail(): string {
   return `${EMAIL_PREFIX}${randomUUID()}@example.com`;
@@ -56,6 +102,8 @@ function authApp() {
     saveProject,
     ensureProjectMeta,
     addProjectMember,
+    getMemberRole: (projectId, userId) => getMemberRole(projectId, userId),
+    removeProjectMember: (projectId, userId) => removeProjectMember(projectId, userId),
   });
   return { app, projects, saveProject, ensureProjectMeta, addProjectMember };
 }
@@ -67,10 +115,9 @@ function remoteAddress(): string {
 afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   await Promise.all(apps.splice(0).map((app) => app.close()));
   run('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email LIKE ?)', [`${EMAIL_PREFIX}%`]);
-  run('DELETE FROM otp_codes WHERE email LIKE ?', [`${EMAIL_PREFIX}%`]);
-  run('DELETE FROM magic_links WHERE email LIKE ?', [`${EMAIL_PREFIX}%`]);
   run('DELETE FROM users WHERE email LIKE ?', [`${EMAIL_PREFIX}%`]);
   for (const id of guestIds) {
     run('DELETE FROM sessions WHERE user_id = ?', [id]);
@@ -101,49 +148,151 @@ describe('auth transport hardening', () => {
     expect(header.mock.calls[1][1]).toContain('Max-Age=0');
   });
 
-  it('falls back to a local path for protocol-relative magic-link redirects', async () => {
+  it('exposes the Google sign-in provider config', async () => {
     const { app } = authApp();
-    const email = testEmail();
-    const { token } = createMagicLink(email);
-    const response = await app.inject({
-      method: 'GET',
-      url: `/api/auth/magic?token=${encodeURIComponent(token)}&redirect=${encodeURIComponent('//evil.com')}`,
-      remoteAddress: remoteAddress(),
+    vi.stubEnv('FIREBASE_PROJECT_ID', TEST_PROJECT);
+    vi.stubEnv('FIREBASE_API_KEY', 'test-api-key');
+    vi.stubEnv('FIREBASE_APP_ID', '1:123:web:abc');
+    const response = await app.inject({ method: 'GET', url: '/api/auth/config' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({
+      provider: 'google',
+      firebase: {
+        apiKey: 'test-api-key',
+        authDomain: `${TEST_PROJECT}.firebaseapp.com`,
+        projectId: TEST_PROJECT,
+        appId: '1:123:web:abc',
+      },
+      devLogin: true,
     });
-    expect(response.statusCode).toBe(302);
-    expect(response.headers.location).toBe('/');
+  });
+
+  it('reports Google sign-in as unavailable when Firebase env is missing', async () => {
+    const { app } = authApp();
+    const response = await app.inject({ method: 'GET', url: '/api/auth/config' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual({ provider: 'google', firebase: null, devLogin: true });
   });
 });
 
-describe('OTP project migration', () => {
-  it('rejects an invalid migration document without consuming the OTP', async () => {
-    const { app, saveProject } = authApp();
-    const email = testEmail();
-    const { code } = createOtp(email);
+describe('Google ID token verification', () => {
+  it('accepts a valid Google-provider Firebase token', async () => {
+    stubGoogleJwks();
+    const payload = validGooglePayload();
+    const identity = await verifyGoogleIdToken(signGoogleToken(payload), TEST_PROJECT);
+    expect(identity).toEqual({
+      uid: payload.sub,
+      email: payload.email,
+      name: 'Google User',
+      picture: undefined,
+    });
+  });
+
+  it('rejects wrong audience, issuer, expiry, unverified email and non-Google providers', async () => {
+    stubGoogleJwks();
+    const now = Math.floor(Date.now() / 1000);
+    const cases: Array<Record<string, unknown>> = [
+      validGooglePayload({ aud: 'another-project' }),
+      validGooglePayload({ iss: 'https://securetoken.google.com/another-project' }),
+      validGooglePayload({ exp: now - 3600 }),
+      validGooglePayload({ email_verified: false }),
+      validGooglePayload({ firebase: { sign_in_provider: 'password' } }),
+      validGooglePayload({ sub: '' }),
+    ];
+    for (const payload of cases) {
+      await expect(verifyGoogleIdToken(signGoogleToken(payload), TEST_PROJECT)).rejects.toBeInstanceOf(AuthTokenError);
+    }
+  });
+
+  it('rejects tampered signatures and malformed tokens', async () => {
+    stubGoogleJwks();
+    const token = signGoogleToken(validGooglePayload());
+    const [h, p] = token.split('.');
+    await expect(verifyGoogleIdToken(`${h}.${p}.AAAA`, TEST_PROJECT)).rejects.toBeInstanceOf(AuthTokenError);
+    await expect(verifyGoogleIdToken('not-a-jwt', TEST_PROJECT)).rejects.toBeInstanceOf(AuthTokenError);
+  });
+});
+
+describe('Google sign-in route and project migration', () => {
+  it('returns 503 when Firebase is not configured', async () => {
+    const { app } = authApp();
     const response = await app.inject({
       method: 'POST',
-      url: '/api/auth/verify-otp',
+      url: '/api/auth/google',
       remoteAddress: remoteAddress(),
-      payload: { email, code, migrateProject: { id: 'incomplete' } },
+      payload: { idToken: 'x'.repeat(40) },
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json().code).toBe('GOOGLE_AUTH_NOT_CONFIGURED');
+  });
+
+  it('rejects missing or invalid Google credentials', async () => {
+    const { app } = authApp();
+    vi.stubEnv('FIREBASE_PROJECT_ID', TEST_PROJECT);
+    const missing = await app.inject({ method: 'POST', url: '/api/auth/google', remoteAddress: remoteAddress(), payload: {} });
+    expect(missing.statusCode).toBe(400);
+    stubGoogleJwks();
+    const invalid = await app.inject({
+      method: 'POST',
+      url: '/api/auth/google',
+      remoteAddress: remoteAddress(),
+      payload: { idToken: signGoogleToken(validGooglePayload({ aud: 'wrong' })) },
+    });
+    expect(invalid.statusCode).toBe(401);
+    expect(invalid.json().code).toBe('GOOGLE_AUTH_INVALID');
+  });
+
+  it('creates a verified user, sets a session cookie and migrates a guest project', async () => {
+    const { app, projects, ensureProjectMeta, addProjectMember } = authApp();
+    vi.stubEnv('FIREBASE_PROJECT_ID', TEST_PROJECT);
+    stubGoogleJwks();
+    const doc = testProject();
+    const payload = validGooglePayload();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/google',
+      remoteAddress: remoteAddress(),
+      payload: { idToken: signGoogleToken(payload), migrateProject: doc },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.user.email).toBe(payload.email);
+    expect(body.user.name).toBe('Google User');
+    expect(body.user.verifiedEmail).toBe(true);
+    expect(body.migratedProjectId).toBe(doc.id);
+    expect(projects.get(doc.id)?.meta.ownerId).toBe(body.user.id);
+    expect(ensureProjectMeta).toHaveBeenCalledWith(doc.id, doc.meta.name, body.user.id);
+    expect(addProjectMember).toHaveBeenCalledWith(doc.id, body.user.id, 'owner');
+    expect(String(response.headers['set-cookie'])).toContain('breadbox_session=');
+  });
+
+  it('rejects an invalid migration document', async () => {
+    const { app, saveProject } = authApp();
+    vi.stubEnv('FIREBASE_PROJECT_ID', TEST_PROJECT);
+    stubGoogleJwks();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/google',
+      remoteAddress: remoteAddress(),
+      payload: { idToken: signGoogleToken(validGooglePayload()), migrateProject: { id: 'incomplete' } },
     });
     expect(response.statusCode).toBe(422);
     expect(saveProject).not.toHaveBeenCalled();
-    expect(verifyOtpCode(email, code).ok).toBe(true);
   });
 
-  it('refuses to overwrite or claim a stored project owned by another user', async () => {
+  it('refuses to claim a stored project owned by another user', async () => {
     const { app, projects, saveProject, addProjectMember } = authApp();
+    vi.stubEnv('FIREBASE_PROJECT_ID', TEST_PROJECT);
+    stubGoogleJwks();
     const existing = testProject('usr_another_user');
     projects.set(existing.id, existing);
     const incoming = structuredClone(existing);
     incoming.meta.name = 'Takeover attempt';
-    const email = testEmail();
-    const { code } = createOtp(email);
     const response = await app.inject({
       method: 'POST',
-      url: '/api/auth/verify-otp',
+      url: '/api/auth/google',
       remoteAddress: remoteAddress(),
-      payload: { email, code, migrateProject: incoming },
+      payload: { idToken: signGoogleToken(validGooglePayload()), migrateProject: incoming },
     });
     expect(response.statusCode).toBe(403);
     expect(response.json().code).toBe('PROJECT_OWNERSHIP_CONFLICT');
@@ -152,81 +301,98 @@ describe('OTP project migration', () => {
     expect(projects.get(existing.id)?.meta.name).toBe(existing.meta.name);
   });
 
-  it('also refuses a project ownership conflict present only in database metadata', async () => {
-    const { app, saveProject } = authApp();
-    const doc = testProject();
-    ensureProjectRow(doc.id, doc.meta.name, 'usr_another_user');
-    const email = testEmail();
-    const { code } = createOtp(email);
+  it('transfers a guest collaborator membership role to the verified account on sign-in', async () => {
+    const { app, projects, addProjectMember: addMemberMock } = authApp();
+    vi.stubEnv('FIREBASE_PROJECT_ID', TEST_PROJECT);
+    stubGoogleJwks();
+    const doc = testProject('usr_owner');
+    projects.set(doc.id, doc);
+    const guest = createGuestUser();
+    guestIds.add(guest.id);
+    const guestSession = createSession(guest.id);
+    addProjectMember(doc.id, guest.id, 'editor');
+    const payload = validGooglePayload();
     const response = await app.inject({
       method: 'POST',
-      url: '/api/auth/verify-otp',
+      url: '/api/auth/google',
       remoteAddress: remoteAddress(),
-      payload: { email, code, migrateProject: doc },
+      headers: { cookie: `breadbox_session=${encodeURIComponent(guestSession.token)}` },
+      payload: { idToken: signGoogleToken(payload), claimProjectId: doc.id },
+    });
+    expect(response.statusCode).toBe(200);
+    const body = response.json();
+    expect(body.claimedProjectId).toBe(doc.id);
+    expect(body.claimedRole).toBe('editor');
+    expect(addMemberMock).toHaveBeenCalledWith(doc.id, body.user.id, 'editor');
+    expect(getMemberRole(doc.id, guest.id)).toBeNull();
+  });
+
+  it('also refuses a project ownership conflict present only in database metadata', async () => {
+    const { app, saveProject } = authApp();
+    vi.stubEnv('FIREBASE_PROJECT_ID', TEST_PROJECT);
+    stubGoogleJwks();
+    const doc = testProject();
+    ensureProjectRow(doc.id, doc.meta.name, 'usr_another_user');
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/google',
+      remoteAddress: remoteAddress(),
+      payload: { idToken: signGoogleToken(validGooglePayload()), migrateProject: doc },
     });
     expect(response.statusCode).toBe(403);
     expect(saveProject).not.toHaveBeenCalled();
   });
+});
 
-  it('validates and migrates a new project to the verified user', async () => {
-    const { app, projects, ensureProjectMeta, addProjectMember } = authApp();
+describe('dev login, sessions and rate limits', () => {
+  it('allows dev login only outside production and migrates guest projects', async () => {
+    const { app, projects } = authApp();
     const doc = testProject();
     const email = testEmail();
-    const { code } = createOtp(email);
     const response = await app.inject({
       method: 'POST',
-      url: '/api/auth/verify-otp',
+      url: '/api/auth/dev-login',
       remoteAddress: remoteAddress(),
-      payload: { email, code, migrateProject: doc },
+      payload: { email, name: 'Dev User', migrateProject: doc },
     });
     expect(response.statusCode).toBe(200);
     const body = response.json();
+    expect(body.user.email).toBe(email);
+    expect(body.user.name).toBe('Dev User');
+    expect(body.user.verifiedEmail).toBe(true);
     expect(body.migratedProjectId).toBe(doc.id);
     expect(projects.get(doc.id)?.meta.ownerId).toBe(body.user.id);
-    expect(ensureProjectMeta).toHaveBeenCalledWith(doc.id, doc.meta.name, body.user.id);
-    expect(addProjectMember).toHaveBeenCalledWith(doc.id, body.user.id, 'owner');
   });
-});
 
-describe('auth credential bounds and rate limits', () => {
-  it('generates OTPs without Math.random and verifies them', () => {
-    vi.spyOn(Math, 'random').mockImplementation(() => {
-      throw new Error('Math.random must not be used for OTPs');
+  it('does not register dev login in production', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    const { app } = authApp();
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/auth/dev-login',
+      remoteAddress: remoteAddress(),
+      payload: { email: testEmail() },
     });
-    const email = testEmail();
-    const { code } = createOtp(email);
-    expect(code).toMatch(/^\d{6}$/);
-    expect(verifyOtpCode(email, code)).toEqual({ ok: true });
+    expect(response.statusCode).toBe(404);
   });
 
-  it('prunes expired sessions, OTPs and magic links', () => {
+  it('prunes expired sessions', () => {
     const user = createGuestUser();
     guestIds.add(user.id);
     const session = createSession(user.id);
-    const email = testEmail();
-    createOtp(email);
-    const magic = createMagicLink(email);
     const past = new Date(Date.now() - 1000).toISOString();
     run('UPDATE sessions SET expires_at = ? WHERE token_hash = ?', [past, sha256(session.token)]);
-    run('UPDATE otp_codes SET expires_at = ? WHERE email = ?', [past, email]);
-    run('UPDATE magic_links SET expires_at = ? WHERE token_hash = ?', [past, sha256(magic.token)]);
     pruneExpiredAuth();
     expect(get('SELECT token_hash FROM sessions WHERE token_hash = ?', [sha256(session.token)])).toBeUndefined();
-    expect(get('SELECT id FROM otp_codes WHERE email = ?', [email])).toBeUndefined();
-    expect(get('SELECT token_hash FROM magic_links WHERE token_hash = ?', [sha256(magic.token)])).toBeUndefined();
   });
 
-  it('rate-limits OTP verification by IP', async () => {
+  it('rate-limits Google sign-in by IP', async () => {
     const { app } = authApp();
+    vi.stubEnv('FIREBASE_PROJECT_ID', TEST_PROJECT);
     const ip = remoteAddress();
     let lastStatus = 0;
     for (let i = 0; i < 31; i++) {
-      const response = await app.inject({
-        method: 'POST',
-        url: '/api/auth/verify-otp',
-        remoteAddress: ip,
-        payload: { email: 'invalid', code: 'bad' },
-      });
+      const response = await app.inject({ method: 'POST', url: '/api/auth/google', remoteAddress: ip, payload: {} });
       lastStatus = response.statusCode;
       if (i < 30) expect(response.statusCode).toBe(400);
     }
@@ -244,18 +410,6 @@ describe('auth credential bounds and rate limits', () => {
         expect(response.statusCode).toBe(200);
         guestIds.add(response.json().user.id);
       }
-    }
-    expect(lastStatus).toBe(429);
-  });
-
-  it('rate-limits magic link consumption by IP', async () => {
-    const { app } = authApp();
-    const ip = remoteAddress();
-    let lastStatus = 0;
-    for (let i = 0; i < 31; i++) {
-      const response = await app.inject({ method: 'GET', url: '/api/auth/magic?token=bad', remoteAddress: ip });
-      lastStatus = response.statusCode;
-      if (i < 30) expect(response.statusCode).toBe(400);
     }
     expect(lastStatus).toBe(429);
   });

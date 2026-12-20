@@ -18,6 +18,7 @@ import { defaultArena, type ArenaSpec } from '@breadbox/digital-twin';
 import { Icon } from '../icons';
 import { RLStudio, type RlBackendBadge } from './RLStudio';
 import type { RlStudioController } from './useRlStudio';
+import { ControllerPanel, detectControllableDevices } from './ControllerPanel';
 import { DeviceProbePanel } from './DeviceProbePanel';
 import { FmeaPanel } from './FmeaPanel';
 import { ScenariosPanel } from './ScenariosPanel';
@@ -39,6 +40,9 @@ export function SimSubBar({
   onSubMode,
   rlBackend,
   hasRl,
+  hasController,
+  controllerOpen,
+  onToggleController,
   cloudSim,
   onCloudSim,
 }: {
@@ -47,6 +51,9 @@ export function SimSubBar({
   onSubMode: (m: SimSubMode) => void;
   rlBackend: RlBackendBadge;
   hasRl: boolean;
+  hasController?: boolean;
+  controllerOpen?: boolean;
+  onToggleController?: () => void;
   cloudSim?: { status: 'idle' | 'busy' | 'ok' | 'err'; label: string };
   onCloudSim?: () => void;
 }) {
@@ -108,6 +115,72 @@ export function SimSubBar({
           </button>
         )}
       </div>
+
+      {subMode === 'sandbox' && state.policy.loaded && (
+        <div
+          className="sim-policy-switch"
+          role="group"
+          aria-label="Robot controller mode"
+          data-testid="sim-policy-toggle"
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 2,
+            padding: 2,
+            borderRadius: 8,
+            border: '1px solid var(--border)',
+            background: '#f7f7f4',
+          }}
+        >
+          <button
+            type="button"
+            className={`sim-seg ${state.controllerMode === 'policy' ? 'is-active' : ''}`}
+            style={{
+              height: 24,
+              padding: '0 8px',
+              border: 'none',
+              ...(state.controllerMode === 'policy'
+                ? { background: '#059669', color: '#fff' }
+                : { background: 'transparent' }),
+            }}
+            onClick={() => engine.setController('policy')}
+            data-testid="sim-mode-policy-btn"
+            title={`Run trained RL policy: ${state.policy.name ?? 'ONNX'}`}
+          >
+            RL Policy
+          </button>
+          <button
+            type="button"
+            className={`sim-seg ${state.controllerMode === 'firmware' || state.controllerMode === 'manual' ? 'is-active' : ''}`}
+            style={{
+              height: 24,
+              padding: '0 8px',
+              border: 'none',
+              ...(state.controllerMode === 'firmware' || state.controllerMode === 'manual'
+                ? { background: 'var(--ink)', color: '#fff' }
+                : { background: 'transparent' }),
+            }}
+            onClick={() => engine.setController(state.firmware.error && !state.firmware.loaded ? 'manual' : 'firmware')}
+            data-testid="sim-mode-firmware-btn"
+            title="Switch to Arduino firmware / manual control to compare"
+          >
+            Firmware / Manual
+          </button>
+        </div>
+      )}
+
+      {subMode === 'sandbox' && hasController && onToggleController && (
+        <button
+          type="button"
+          className={`sim-controller-toggle mini-btn${controllerOpen ? ' is-on' : ''}`}
+          onClick={onToggleController}
+          aria-expanded={!!controllerOpen}
+          data-testid="sim-controller-toggle-btn"
+          title="Open tactile manual controller & input triggers"
+        >
+          Controller
+        </button>
+      )}
 
       <div className="sim-status-pop-wrap" ref={popWrapRef}>
         <button
@@ -177,14 +250,30 @@ export function SandboxToolbar({
   useSimTick(engine);
   const state = useSimState(engine);
   const frame = engine.latestFrame;
-  const controllerLabel = state.policy.loaded
-    ? `Policy: ${state.policy.name ?? 'ONNX'}`
-    : state.firmware.running
-      ? 'Firmware: AVR'
-      : state.firmware.error
-        ? 'Firmware unavailable'
-        : 'Idle';
+  const controllerLabel = state.controllerMode === 'policy' && state.policy.loaded
+    ? `RL: ${state.policy.name ?? 'ONNX'}`
+    : state.controllerMode === 'manual'
+      ? 'Manual Control'
+      : state.firmware.running
+        ? 'Firmware: AVR'
+        : state.firmware.error
+          ? 'Firmware unavailable'
+          : state.policy.loaded
+            ? `Policy ready: ${state.policy.name ?? 'ONNX'}`
+            : 'Idle';
   const cameraModes = ALL_CAMERA_MODES.filter((c) => !c.mobileOnly || isMobile || (c.id === 'pov' && hasRangeSensor));
+  const isWalkingRig =
+    state.manifest?.rigType === 'rl-robot-spider' || state.manifest?.rigType === 'robot-dog';
+  const effectiveCameraModes = isWalkingRig && !cameraModes.some((c) => c.id === 'follow')
+    ? [...cameraModes, ALL_CAMERA_MODES.find((c) => c.id === 'follow')!]
+    : cameraModes;
+  const [userPickedCam, setUserPickedCam] = useState(false);
+  const projectId = state.manifest?.meta?.projectId;
+  useEffect(() => {
+    setUserPickedCam(false);
+  }, [projectId]);
+  const activeCameraMode: CameraMode =
+    isWalkingRig && !userPickedCam && cameraMode === 'orbit' ? 'follow' : cameraMode;
 
   return (
     <div className="sim-toolbar">
@@ -228,12 +317,15 @@ export function SandboxToolbar({
 
       <div className="sim-tool-group">
         <span className="sim-tool-label">Camera</span>
-        {cameraModes.map((c) => (
+        {effectiveCameraModes.map((c) => (
           <button
             key={c.id}
             type="button"
-            className={`sim-seg ${cameraMode === c.id ? 'is-active' : ''}`}
-            onClick={() => onCameraMode(c.id)}
+            className={`sim-seg ${activeCameraMode === c.id ? 'is-active' : ''}`}
+            onClick={() => {
+              setUserPickedCam(true);
+              onCameraMode(c.id);
+            }}
           >
             {c.label}
           </button>
@@ -619,6 +711,7 @@ export function SimulateLayer({
   const [leftTab, setLeftTab] = useState<'devices' | 'arena'>('devices');
   const [scenarioTab, setScenarioTab] = useState<'scenarios' | 'fmea' | 'survival'>('scenarios');
   const [arenaAccordionOpen, setArenaAccordionOpen] = useState(false);
+  const [controllerOpen, setControllerOpen] = useState(false);
   const [cloudSim, setCloudSim] = useState<{ status: 'idle' | 'busy' | 'ok' | 'err'; label: string }>({ status: 'idle', label: 'Cloud Sim offload' });
   const [bottomClearancePx, setBottomClearancePx] = useState<number | null>(null);
   const docIdRef = useRef<string | undefined>(doc?.id);
@@ -637,6 +730,10 @@ export function SimulateLayer({
   const hasBootError = componentCount > 0 && !state.manifest && state.status === 'error';
   const isAwaitingManifest = componentCount > 0 && !state.manifest && !isInitializing && !hasBootError;
   const caps = useMemo(() => getSimCapabilities(state.manifest, doc, catalog), [state.manifest, doc, catalog]);
+  const controllable = useMemo(
+    () => detectControllableDevices(state.manifest, doc, catalog),
+    [state.manifest, doc, catalog],
+  );
   const selId = onSelectComponent ? selectedComponentId : localSelectedId;
   const setSelId = (id: string | null) => {
     if (onSelectComponent) onSelectComponent(id);
@@ -646,9 +743,18 @@ export function SimulateLayer({
   // Fallback away from RL Studio if current project is stationary IoT.
   const effectiveSubMode: SimSubMode = subMode === 'rl' && !caps.hasRl ? 'sandbox' : subMode;
   const isReliabilityTab = effectiveSubMode === 'scenarios' && (scenarioTab === 'fmea' || scenarioTab === 'survival');
+  const isControllerActive = effectiveSubMode === 'sandbox' && controllerOpen && controllable.hasAny;
+  const needsBottomClearance = isReliabilityTab || isControllerActive;
+
+  // Stop active manual drive when leaving Bench Test or closing Controller.
+  useEffect(() => {
+    if (!isControllerActive && engine.state.controllerMode === 'manual') {
+      engine.setManualDrive(0, 0);
+    }
+  }, [isControllerActive, engine]);
 
   useEffect(() => {
-    if (!isReliabilityTab || typeof window === 'undefined' || typeof document === 'undefined') {
+    if (!needsBottomClearance || typeof window === 'undefined' || typeof document === 'undefined') {
       setBottomClearancePx(null);
       return;
     }
@@ -729,7 +835,7 @@ export function SimulateLayer({
       teleResizeObs?.disconnect();
       toolbarResizeObs?.disconnect();
     };
-  }, [isReliabilityTab, panelOpen]);
+  }, [needsBottomClearance, panelOpen, controllerOpen]);
 
   const runCloudSim = async () => {
     if (!doc || cloudSim.status === 'busy') return;
@@ -886,6 +992,9 @@ export function SimulateLayer({
         onSubMode={onSubMode}
         rlBackend={rlBackend}
         hasRl={caps.hasRl}
+        hasController={controllable.hasAny}
+        controllerOpen={isControllerActive}
+        onToggleController={() => setControllerOpen((v) => !v)}
         cloudSim={cloudSim}
         onCloudSim={() => void runCloudSim()}
       />
@@ -1090,6 +1199,27 @@ export function SimulateLayer({
             <button type="button" className="arena-reopen" onClick={() => setPanelOpen(true)}>
               {effectiveSubMode === 'scenarios' ? 'Scenarios' : 'Devices'}
             </button>
+          )}
+          {isControllerActive && (
+            <div
+              className="sim-controller-wrap"
+              style={{
+                bottom:
+                  bottomClearancePx !== null
+                    ? `${bottomClearancePx}px`
+                    : 'calc(var(--tele-bottom, 246px) + 58px)',
+              }}
+            >
+              <ControllerPanel
+                engine={engine}
+                manifest={state.manifest}
+                doc={doc}
+                catalog={catalog}
+                active={isControllerActive}
+                onClose={() => setControllerOpen(false)}
+                onToast={onToast}
+              />
+            </div>
           )}
           <div className="sim-toolbar-wrap">
             <SandboxToolbar

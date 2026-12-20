@@ -16,6 +16,16 @@ import {
   type CadPartEntry,
   type CutawayPlaneDescriptor,
 } from './design/explodedView';
+import {
+  RIG_CAMERA_FRAMING,
+  createProceduralRig,
+  readRigTypeFromDoc,
+  type RigController,
+  type SimRigType,
+} from './render3d/proceduralRigs';
+
+export type RigViewMode = 'assembled' | 'electronics';
+const RIG_TO_SCENE_SCALE = 100; // 1 m in shared rig = 100 Scene3D units (since SCENE_MM_SCALE = 0.1 = 10 mm)
 
 export const SCENE_MM_SCALE = 0.1; // 1 three.js unit = 10 mm
 const S = SCENE_MM_SCALE;
@@ -500,6 +510,20 @@ function applySelectionToMaterials(mats: THREE.MeshStandardMaterial[]) {
 function refreshSelectionBox(h: SceneHandles, componentId: string) {
   disposeObject3D(h.selection);
   h.selection.clear();
+  if (h.activeRig) {
+    const parts = h.activeRig.subPartObjects.get(componentId);
+    if (parts && parts.length > 0) {
+      const box = new THREE.Box3();
+      for (const o of parts) box.expandByObject(o);
+      if (!box.isEmpty()) {
+        h.selection.add(new THREE.Box3Helper(box, 0xff5500));
+        return;
+      }
+    }
+    const whole = new THREE.Box3().setFromObject(h.rigGroup);
+    if (!whole.isEmpty()) h.selection.add(new THREE.Box3Helper(whole, 0xff5500));
+    return;
+  }
   const target = h.dynamic.children.find((o) => o.userData.componentId === componentId);
   if (target) h.selection.add(new THREE.BoxHelper(target, 0xff5500));
 }
@@ -643,6 +667,8 @@ interface Props {
   remoteEditors?: Array<{ id: string; name: string; color: string; selection?: string | null }>;
   /** Optional non-destructive assembly state (exploded view, cutaway plane, step playback). */
   assemblyState?: AssemblyState | null;
+  /** Design view mode for premade rig projects ('assembled' matches Simulate; 'electronics' shows flat parts & wires). */
+  rigViewMode?: RigViewMode;
 }
 
 interface SceneHandles {
@@ -651,6 +677,11 @@ interface SceneHandles {
   renderer: THREE.WebGLRenderer;
   controls: OrbitControls;
   dynamic: THREE.Group;
+  rigGroup: THREE.Group;
+  rigFloor: THREE.Mesh;
+  rigShadowFloor: THREE.Mesh;
+  minorGrid: THREE.GridHelper;
+  grid: THREE.GridHelper;
   wiresGroup: THREE.Group;
   selection: THREE.Group;
   cadGroup: THREE.Group;
@@ -664,6 +695,10 @@ interface SceneHandles {
   activeClipPlane: THREE.Plane;
   clipEnabled: boolean;
   componentOffsetsMm: Record<string, Vec3>;
+  activeRig: RigController | null;
+  activeRigType: SimRigType | null;
+  activeRigDocId: string | null;
+  rigFramedKey: string | null;
   camAnim: { fromPos: THREE.Vector3; toPos: THREE.Vector3; fromTarget: THREE.Vector3; toTarget: THREE.Vector3; start: number; duration: number } | null;
 }
 
@@ -893,6 +928,7 @@ export function Scene3D({
   onRequestFrame,
   remoteEditors,
   assemblyState = null,
+  rigViewMode = 'assembled',
 }: Props) {
   const mountRef = useRef<HTMLDivElement>(null);
   const handlesRef = useRef<SceneHandles | null>(null);
@@ -976,6 +1012,7 @@ export function Scene3D({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.setSize(Math.max(1, mount.clientWidth), Math.max(1, mount.clientHeight));
     renderer.shadowMap.enabled = false;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     mount.appendChild(renderer.domElement);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -1007,13 +1044,24 @@ export function Scene3D({
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0xbdbdb4, 1.25));
     const dir = new THREE.DirectionalLight(0xffffff, 1.65);
-    dir.position.set(14, 30, 12);
+    dir.position.set(22, 42, 20);
+    dir.castShadow = true;
+    dir.shadow.mapSize.set(1024, 1024);
+    dir.shadow.camera.near = 1;
+    dir.shadow.camera.far = 140;
+    dir.shadow.camera.left = -40;
+    dir.shadow.camera.right = 40;
+    dir.shadow.camera.top = 40;
+    dir.shadow.camera.bottom = -40;
+    dir.shadow.bias = -0.0005;
     scene.add(dir);
     const rim = new THREE.DirectionalLight(0xffe2cc, 0.35);
     rim.position.set(-18, 12, -16);
     scene.add(rim);
 
     const dynamic = new THREE.Group();
+    const rigGroup = new THREE.Group();
+    rigGroup.visible = false;
     const wiresGroup = new THREE.Group();
     const selection = new THREE.Group();
     const cadGroup = new THREE.Group();
@@ -1022,6 +1070,7 @@ export function Scene3D({
     const measureGroup = new THREE.Group();
     const remoteGroup = new THREE.Group();
     scene.add(dynamic);
+    scene.add(rigGroup);
     scene.add(wiresGroup);
     scene.add(selection);
     scene.add(cadGroup);
@@ -1030,12 +1079,39 @@ export function Scene3D({
     scene.add(measureGroup);
     scene.add(remoteGroup);
 
+    // Subtle grounded studio floor shown ONLY for unified assembled rigs so
+    // Design Mode feels like Unity Edit Mode matching Simulate Mode's floor.
+    const rigFloor = new THREE.Mesh(
+      new THREE.CircleGeometry(180, 64),
+      new THREE.MeshStandardMaterial({ color: 0xecece6, roughness: 0.94, metalness: 0.0, transparent: true, opacity: 0.85 }),
+    );
+    rigFloor.rotation.x = -Math.PI / 2;
+    rigFloor.position.y = -0.06;
+    rigFloor.receiveShadow = true;
+    rigFloor.visible = false;
+    scene.add(rigFloor);
+
+    const rigShadowFloor = new THREE.Mesh(
+      new THREE.PlaneGeometry(180, 180),
+      new THREE.ShadowMaterial({ opacity: 0.16 }),
+    );
+    rigShadowFloor.rotation.x = -Math.PI / 2;
+    rigShadowFloor.position.y = -0.02;
+    rigShadowFloor.receiveShadow = true;
+    rigShadowFloor.visible = false;
+    scene.add(rigShadowFloor);
+
     const handles: SceneHandles = {
       scene,
       camera,
       renderer,
       controls,
       dynamic,
+      rigGroup,
+      rigFloor,
+      rigShadowFloor,
+      minorGrid,
+      grid,
       wiresGroup,
       selection,
       cadGroup,
@@ -1049,6 +1125,10 @@ export function Scene3D({
       activeClipPlane: new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0),
       clipEnabled: false,
       componentOffsetsMm: {},
+      activeRig: null,
+      activeRigType: null,
+      activeRigDocId: null,
+      rigFramedKey: null,
       camAnim: null,
     };
     handlesRef.current = handles;
@@ -1057,8 +1137,11 @@ export function Scene3D({
         const prevPos = camera.position.clone();
         const prevTarget = controls.target.clone();
         const box = new THREE.Box3();
-        if (dynamic.children.length > 0) box.expandByObject(dynamic);
-        if (cadGroup.children.length > 0) box.expandByObject(cadGroup);
+        if (handles.activeRig && rigGroup.visible) box.expandByObject(rigGroup);
+        else {
+          if (dynamic.children.length > 0) box.expandByObject(dynamic);
+          if (cadGroup.children.length > 0) box.expandByObject(cadGroup);
+        }
         const center = box.isEmpty() ? new THREE.Vector3(0, 0.05, 0) : box.getCenter(new THREE.Vector3());
         const size = box.isEmpty() ? new THREE.Vector3(0.4, 0.2, 0.4) : box.getSize(new THREE.Vector3());
         const dist = Math.max(0.45, size.length() * 1.35);
@@ -1163,8 +1246,9 @@ export function Scene3D({
     };
 
     const pickSurfacePoint = (): THREE.Vector3 | null => {
+      const targets = handles.activeRig && rigGroup.visible ? [rigGroup] : [...dynamic.children, ...cadGroup.children];
       const hits = raycaster
-        .intersectObjects([...dynamic.children, ...cadGroup.children], true)
+        .intersectObjects(targets, true)
         .filter((h) => isEffectivelyVisible(h.object) && !(h.object as any).isSprite && !h.object.userData?.isPinDot);
       if (hits.length > 0) return hits[0].point.clone();
       const planeObj = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -1198,6 +1282,29 @@ export function Scene3D({
       if ((tool === 'move' || tool === 'rotate') && selId && handles.gizmoGroup.children.length > 0) {
         const gHits = raycaster.intersectObjects(handles.gizmoGroup.children, true).filter((h) => h.object.userData?.gizmoAxis);
         if (gHits.length > 0) {
+          if (handles.activeRig && rigGroup.visible) {
+            const axis = gHits[0].object.userData.gizmoAxis as 'x' | 'y' | 'z' | 'xz';
+            const dragPlane = makeAxisDragPlane(axis, rigGroup.position);
+            const startWorld = new THREE.Vector3();
+            if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(rigGroup.position);
+            dragRef.current = {
+              id: selId,
+              mode: tool === 'rotate' ? 'rotate' : 'move',
+              axis,
+              startX: e.clientX,
+              startY: e.clientY,
+              startWorld,
+              dragPlane,
+              origPos: rigGroup.position.clone(),
+              origEuler: quatToEulerDeg([rigGroup.quaternion.x, rigGroup.quaternion.y, rigGroup.quaternion.z, rigGroup.quaternion.w]),
+              origGizmoPos: handles.gizmoGroup.position.clone(),
+              moved: false,
+            };
+            controls.enabled = false;
+            e.stopImmediatePropagation();
+            e.preventDefault();
+            return;
+          }
           const group = handles.compGroups.get(selId);
           const comp = docRef.current.components[selId];
           if (group && comp && !comp.locked) {
@@ -1226,42 +1333,128 @@ export function Scene3D({
         }
       }
 
-      // 2. Otherwise hit-test placed components (click to select, drag to move/rotate).
-      const hits = raycaster
-        .intersectObjects(dynamic.children, true)
-        .filter((h) => isEffectivelyVisible(h.object) && !(h.object as any).isSprite && !h.object.userData?.isPinDot && !h.object.userData?.wireId);
-      for (const hit of hits) {
-        const group = findComponentGroup(hit.object);
-        if (!group) continue;
-        const id = group.userData.componentId as string;
-        const comp = docRef.current.components[id];
-        if (!comp) continue;
-        const dragPlane = makeAxisDragPlane('xz', group.position);
-        const startWorld = new THREE.Vector3();
-        if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(group.position);
-        dragRef.current = {
-          id,
-          mode: tool === 'rotate' ? 'rotate' : 'move',
-          axis: tool === 'rotate' ? 'y' : 'xz',
-          startX: e.clientX,
-          startY: e.clientY,
-          startWorld,
-          dragPlane,
-          origPos: group.position.clone(),
-          origEuler: quatToEulerDeg([group.quaternion.x, group.quaternion.y, group.quaternion.z, group.quaternion.w]),
-          origGizmoPos: handles.gizmoGroup.position.clone(),
-          moved: false,
-        };
-        controls.enabled = false;
-        e.stopImmediatePropagation();
-        e.preventDefault();
-        return;
+      // 2. Otherwise hit-test placed components (or unified rig sub-parts).
+      if (handles.activeRig && rigGroup.visible) {
+        const rHits = raycaster
+          .intersectObjects([rigGroup], true)
+          .filter((h) => isEffectivelyVisible(h.object) && !(h.object as any).isSprite);
+        for (const hit of rHits) {
+          let cur: THREE.Object3D | null = hit.object;
+          let cid: string | undefined;
+          while (cur && cur !== rigGroup) {
+            if (typeof cur.userData?.componentId === 'string') {
+              cid = cur.userData.componentId;
+              break;
+            }
+            cur = cur.parent;
+          }
+          if (!cid) continue;
+          const dragPlane = makeAxisDragPlane('xz', rigGroup.position);
+          const startWorld = new THREE.Vector3();
+          if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(rigGroup.position);
+          dragRef.current = {
+            id: cid,
+            mode: tool === 'rotate' ? 'rotate' : 'move',
+            axis: tool === 'rotate' ? 'y' : 'xz',
+            startX: e.clientX,
+            startY: e.clientY,
+            startWorld,
+            dragPlane,
+            origPos: rigGroup.position.clone(),
+            origEuler: quatToEulerDeg([rigGroup.quaternion.x, rigGroup.quaternion.y, rigGroup.quaternion.z, rigGroup.quaternion.w]),
+            origGizmoPos: handles.gizmoGroup.position.clone(),
+            moved: false,
+          };
+          controls.enabled = false;
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          return;
+        }
+      } else {
+        const hits = raycaster
+          .intersectObjects(dynamic.children, true)
+          .filter((h) => isEffectivelyVisible(h.object) && !(h.object as any).isSprite && !h.object.userData?.isPinDot && !h.object.userData?.wireId);
+        for (const hit of hits) {
+          const group = findComponentGroup(hit.object);
+          if (!group) continue;
+          const id = group.userData.componentId as string;
+          const comp = docRef.current.components[id];
+          if (!comp) continue;
+          const dragPlane = makeAxisDragPlane('xz', group.position);
+          const startWorld = new THREE.Vector3();
+          if (!raycaster.ray.intersectPlane(dragPlane, startWorld)) startWorld.copy(group.position);
+          dragRef.current = {
+            id,
+            mode: tool === 'rotate' ? 'rotate' : 'move',
+            axis: tool === 'rotate' ? 'y' : 'xz',
+            startX: e.clientX,
+            startY: e.clientY,
+            startWorld,
+            dragPlane,
+            origPos: group.position.clone(),
+            origEuler: quatToEulerDeg([group.quaternion.x, group.quaternion.y, group.quaternion.z, group.quaternion.w]),
+            origGizmoPos: handles.gizmoGroup.position.clone(),
+            moved: false,
+          };
+          controls.enabled = false;
+          e.stopImmediatePropagation();
+          e.preventDefault();
+          return;
+        }
       }
     };
 
     const onPointerMove = (e: PointerEvent) => {
       const d = dragRef.current;
       if (!d) return;
+      if (handles.activeRig && rigGroup.visible) {
+        if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 3 && !d.moved) return;
+        if (!updatePointer(e)) return;
+        if (d.mode === 'move') {
+          const pt = new THREE.Vector3();
+          if (!raycaster.ray.intersectPlane(d.dragPlane, pt)) return;
+          const { visualPos, docPosMm } = computeExplodedDragPosition({
+            origPos: [d.origPos.x, d.origPos.y, d.origPos.z],
+            delta: [pt.x - d.startWorld.x, pt.y - d.startWorld.y, pt.z - d.startWorld.z],
+            offsetMm: null,
+            axis: d.axis,
+            snapOn: snapOnRef.current,
+          });
+          const [nx, ny, nz] = visualPos;
+          rigGroup.position.set(nx, ny, nz);
+          handles.gizmoGroup.position.set(
+            d.origGizmoPos.x + (nx - d.origPos.x),
+            d.origGizmoPos.y + (ny - d.origPos.y),
+            d.origGizmoPos.z + (nz - d.origPos.z),
+          );
+          refreshSelectionBox(handles, d.id);
+          d.moved = true;
+          showHud(`[Assembly] X: ${docPosMm[0].toFixed(1)} mm · Y: ${docPosMm[1].toFixed(1)} mm · Z: ${docPosMm[2].toFixed(1)} mm`, true);
+        } else {
+          const dx = e.clientX - d.startX;
+          const dy = e.clientY - d.startY;
+          const deltaDeg = (d.axis === 'y' ? dx : dx - dy) * 0.65;
+          let rx = d.origEuler.rx;
+          let ry = d.origEuler.ry;
+          let rz = d.origEuler.rz;
+          if (d.axis === 'x') rx = d.origEuler.rx + deltaDeg;
+          else if (d.axis === 'z') rz = d.origEuler.rz + deltaDeg;
+          else ry = d.origEuler.ry + deltaDeg;
+          if (snapOnRef.current) {
+            if (d.axis === 'x') rx = Math.round(rx / 15) * 15;
+            else if (d.axis === 'z') rz = Math.round(rz / 15) * 15;
+            else ry = Math.round(ry / 15) * 15;
+          }
+          const q = eulerDegToQuat(rx, ry, rz);
+          rigGroup.quaternion.set(q[0], q[1], q[2], q[3]);
+          refreshSelectionBox(handles, d.id);
+          d.moved = true;
+          const activeDeg = d.axis === 'x' ? rx : d.axis === 'z' ? rz : ry;
+          const normDeg = Math.round(((activeDeg % 360) + 360) % 360);
+          showHud(`[Assembly Rot ${d.axis.toUpperCase()}] ${normDeg}°`, true);
+        }
+        return;
+      }
       const comp = docRef.current.components[d.id];
       if (!comp || comp.locked) return;
       const group = handles.compGroups.get(d.id);
@@ -1319,6 +1512,11 @@ export function Scene3D({
       if (d) {
         dragRef.current = null;
         controls.enabled = true;
+        if (handles.activeRig && rigGroup.visible) {
+          if (!d.moved) onSelectRef.current(d.id, e.shiftKey);
+          setHud(null);
+          return;
+        }
         const group = handles.compGroups.get(d.id);
         if (d.moved && group && onTransformRef.current) {
           const q = group.quaternion;
@@ -1352,6 +1550,23 @@ export function Scene3D({
           onPinClickRef.current?.({ componentId: o.userData.componentId as string, pinId: o.userData.pinId as string });
           return;
         }
+      }
+      if (handles.activeRig && rigGroup.visible) {
+        const rHits = raycaster
+          .intersectObjects([rigGroup], true)
+          .filter((h) => isEffectivelyVisible(h.object) && !(h.object as any).isSprite);
+        for (const hit of rHits) {
+          let cur: THREE.Object3D | null = hit.object;
+          while (cur && cur !== rigGroup) {
+            if (typeof cur.userData?.componentId === 'string') {
+              onSelectRef.current(cur.userData.componentId, e.shiftKey);
+              return;
+            }
+            cur = cur.parent;
+          }
+        }
+        onSelectRef.current(null, false);
+        return;
       }
       const hits = raycaster
         .intersectObjects(dynamic.children, true)
@@ -1464,6 +1679,12 @@ export function Scene3D({
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
       window.removeEventListener('keydown', onKeyDown);
+      if (handles.activeRig) {
+        handles.activeRig.dispose();
+        handles.activeRig = null;
+        handles.activeRigType = null;
+        handles.activeRigDocId = null;
+      }
       disposeAnimRegistry(handles.anim);
       disposeObject3D(scene);
       handles.materials.clear();
@@ -1497,6 +1718,98 @@ export function Scene3D({
     h.materials.clear();
     h.pinDots.clear();
     h.compGroups.clear();
+
+    const rigType = readRigTypeFromDoc(doc);
+    const showAssembledRig = rigType !== null && rigViewMode !== 'electronics';
+    h.dynamic.visible = !showAssembledRig;
+    h.wiresGroup.visible = !showAssembledRig;
+    h.cadGroup.visible = !showAssembledRig;
+    h.rigGroup.visible = showAssembledRig;
+    h.rigFloor.visible = showAssembledRig;
+    h.rigShadowFloor.visible = showAssembledRig;
+    h.renderer.shadowMap.enabled = showAssembledRig;
+    if (showAssembledRig) {
+      h.scene.background = new THREE.Color(0xf1f1ee);
+      h.scene.fog = new THREE.Fog(0xf1f1ee, 160, 420);
+      h.controls.minDistance = 20;
+      h.controls.maxDistance = 260;
+      h.minorGrid.visible = false;
+      h.grid.scale.setScalar(2.4);
+      h.grid.position.y = -0.01;
+      (h.grid.material as THREE.Material).opacity = 0.35;
+    } else {
+      h.scene.background = null;
+      h.scene.fog = null;
+      h.controls.minDistance = 8;
+      h.controls.maxDistance = 90;
+      h.minorGrid.visible = true;
+      h.grid.scale.setScalar(1);
+      h.grid.position.y = 0;
+      (h.grid.material as THREE.Material).opacity = 0.55;
+    }
+
+    if (showAssembledRig && rigType) {
+      const needsRebuild = h.activeRigType !== rigType || h.activeRigDocId !== doc.id || !h.activeRig;
+      if (needsRebuild) {
+        if (h.activeRig) {
+          h.activeRig.dispose();
+          h.activeRig = null;
+        }
+        h.rigGroup.clear();
+        const partIdByComponent: Record<string, string> = {};
+        for (const [cid, comp] of Object.entries(doc.components ?? {})) {
+          partIdByComponent[cid] = comp.partId;
+        }
+        const rig = createProceduralRig(rigType, {
+          componentIds: Object.keys(doc.components ?? {}),
+          partIdByComponent,
+        });
+        rig.root.position.set(0, rig.restHeightM, 0);
+        rig.root.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (mesh.isMesh) {
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+          }
+        });
+        h.rigGroup.position.set(0, 0, 0);
+        h.rigGroup.quaternion.identity();
+        h.rigGroup.scale.setScalar(RIG_TO_SCENE_SCALE);
+        h.rigGroup.add(rig.root);
+        h.activeRig = rig;
+        h.activeRigType = rigType;
+        h.activeRigDocId = doc.id;
+      }
+      // Match initial camera framing identically to Simulate Mode (×100 scale) once per project/rig entry.
+      const frameKey = `${doc.id}:${rigType}`;
+      if (h.rigFramedKey !== frameKey) {
+        const framing = RIG_CAMERA_FRAMING[rigType];
+        h.camera.position.set(
+          framing.pos[0] * RIG_TO_SCENE_SCALE,
+          framing.pos[1] * RIG_TO_SCENE_SCALE,
+          framing.pos[2] * RIG_TO_SCENE_SCALE,
+        );
+        h.controls.target.set(
+          framing.target[0] * RIG_TO_SCENE_SCALE,
+          framing.target[1] * RIG_TO_SCENE_SCALE,
+          framing.target[2] * RIG_TO_SCENE_SCALE,
+        );
+        h.camera.lookAt(h.controls.target);
+        h.controls.update();
+        h.camAnim = null;
+        h.rigFramedKey = frameKey;
+      }
+      if (selectedId) refreshSelectionBox(h, selectedId);
+      setSceneStats({ wires: Object.keys(doc.wires).length, components: Object.keys(doc.components).length, glb: 1 });
+      return;
+    } else if (h.activeRig) {
+      h.activeRig.dispose();
+      h.activeRig = null;
+      h.activeRigType = null;
+      h.activeRigDocId = null;
+      h.rigGroup.clear();
+      if (rigType === null) h.rigFramedKey = null;
+    }
 
     const partMap = new Map(catalog.map((p) => [p.id, p]));
     let renderedWires = 0;
@@ -1589,15 +1902,31 @@ export function Scene3D({
       const showPinLabels = !!layers?.pinLabels && (selectedId === cid || pendingPin?.componentId === cid || activeTool === 'wire' || part.electrical.pins.length <= 6);
       if (showPinLabels) {
         const anchorsForPart = part.electrical.pins;
+        const denseBoard = anchorsForPart.length > 20;
         const compact = anchorsForPart.length > 14;
-        for (const pin of anchorsForPart) {
-          const local = new THREE.Vector3(pin.position[0] * S, (pin.position[2] + 1) * S + 0.32, -pin.position[1] * S);
-          const col = pin.role === 'power' ? '#e02424' : pin.role === 'ground' ? '#1f2937' : '#2563eb';
-          const tag = makePinLabelSprite(pin.id, col);
-          tag.position.copy(local);
-          if (compact) tag.scale.set(1.15, 0.4, 1);
-          tag.userData.pinLabel = true;
-          group.add(tag);
+        // On dense boards (>20 pins), only expand full labels when selected or actively wiring a pin on that board.
+        if (!denseBoard || selectedId === cid || pendingPin?.componentId === cid) {
+          const placed = [...anchorsForPart].sort((a, b) => a.position[1] - b.position[1] || a.position[0] - b.position[0]);
+          const seenSideIdx = new Map<string, number>();
+          for (const pin of placed) {
+            const sideKey = denseBoard ? (pin.position[0] >= 0 ? 'r' : 'l') : 'a';
+            const sideIdx = seenSideIdx.get(sideKey) ?? 0;
+            seenSideIdx.set(sideKey, sideIdx + 1);
+            const staggerY = denseBoard ? (sideIdx % 3) * 0.24 : 0;
+            const staggerX = denseBoard ? (pin.position[0] >= 0 ? 0.35 : -0.35) : 0;
+            const local = new THREE.Vector3(
+              pin.position[0] * S + staggerX,
+              (pin.position[2] + 1) * S + 0.32 + staggerY,
+              -pin.position[1] * S,
+            );
+            const col = pin.role === 'power' ? '#e02424' : pin.role === 'ground' ? '#1f2937' : '#2563eb';
+            const tag = makePinLabelSprite(pin.id, col);
+            tag.position.copy(local);
+            if (denseBoard) tag.scale.set(0.72, 0.25, 1);
+            else if (compact) tag.scale.set(1.15, 0.4, 1);
+            tag.userData.pinLabel = true;
+            group.add(tag);
+          }
         }
       }
 
@@ -1724,14 +2053,15 @@ export function Scene3D({
     return () => {
       cancelled = true;
     };
-  }, [doc, catalog, selectedId, pendingPin, ghost, activeTool, layers?.pinLabels, layers?.sensorCones, collisionsKey, contextRestoreNonce]);
+  }, [doc, catalog, selectedId, pendingPin, ghost, activeTool, layers?.pinLabels, layers?.sensorCones, collisionsKey, contextRestoreNonce, rigViewMode]);
 
   // ── Non-destructive Exploded View, Cutaway Plane & Assembly Playback ──────
   useEffect(() => {
     const h = handlesRef.current;
     if (!h) return;
+    if (h.activeRig && h.rigGroup.visible) return;
     applyAssemblyToHandles(h, doc, catalog, assemblyState, selectedId, ghost, lastWireKeyRef);
-  }, [assemblyState, doc, catalog, selectedId, ghost, contextRestoreNonce]);
+  }, [assemblyState, doc, catalog, selectedId, ghost, contextRestoreNonce, rigViewMode]);
 
   // ── Transform gizmos (Move arrows / Rotate rings) ─────────────────────────
   useEffect(() => {
@@ -1743,10 +2073,18 @@ export function Scene3D({
     h.renderer.domElement.style.cursor =
       activeTool === 'move' ? 'move' : activeTool === 'rotate' ? 'grab' : activeTool === 'wire' || activeTool === 'measure' ? 'crosshair' : 'default';
     if (!selectedId || ghost) return;
-    const group = h.compGroups.get(selectedId);
+    const isRigMode = Boolean(h.activeRig && h.rigGroup.visible);
+    const group = isRigMode ? h.rigGroup : h.compGroups.get(selectedId);
     if (!group) return;
     h.gizmoGroup.userData.baseGroupPos = group.position.clone();
-    const bbox = new THREE.Box3().setFromObject(group);
+    const bbox = new THREE.Box3();
+    if (isRigMode) {
+      const sub = h.activeRig!.subPartObjects.get(selectedId);
+      if (sub && sub.length > 0) for (const o of sub) bbox.expandByObject(o);
+      if (bbox.isEmpty()) bbox.setFromObject(h.rigGroup);
+    } else {
+      bbox.setFromObject(group);
+    }
     const size = bbox.getSize(new THREE.Vector3());
     const center = bbox.getCenter(new THREE.Vector3());
     const origin = group.position.clone();
@@ -1755,6 +2093,7 @@ export function Scene3D({
     if (activeTool === 'move') {
       const lenXZ = span * 0.85 + 2.0;
       const lenY = Math.max(3.4, size.y * 0.9 + 1.8);
+      const knobClearance = 0.55;
       const mkAxis = (axis: 'x' | 'y' | 'z', dir: THREE.Vector3, len: number, color: number) => {
         const arrow = new THREE.ArrowHelper(dir, origin, len, color, 0.72, 0.42);
         arrow.traverse((o) => {
@@ -1763,8 +2102,9 @@ export function Scene3D({
           o.renderOrder = 999;
           o.userData.gizmoAxis = axis;
         });
-        const hitCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, len + 0.6, 8), hitMat());
-        hitCyl.position.copy(origin).addScaledVector(dir, len * 0.5);
+        const hitLen = Math.max(0.6, len - knobClearance);
+        const hitCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, hitLen, 8), hitMat());
+        hitCyl.position.copy(origin).addScaledVector(dir, knobClearance + hitLen * 0.5);
         if (axis === 'x') hitCyl.rotation.z = -Math.PI / 2;
         else if (axis === 'z') hitCyl.rotation.x = Math.PI / 2;
         hitCyl.userData.gizmoAxis = axis;
@@ -1777,7 +2117,10 @@ export function Scene3D({
       knob.position.copy(origin);
       knob.renderOrder = 1000;
       knob.userData.gizmoAxis = 'xz';
-      h.gizmoGroup.add(knob);
+      const knobHit = new THREE.Mesh(new THREE.SphereGeometry(knobClearance, 12, 12), hitMat());
+      knobHit.position.copy(origin);
+      knobHit.userData.gizmoAxis = 'xz';
+      h.gizmoGroup.add(knob, knobHit);
     } else if (activeTool === 'rotate') {
       const r = span * 0.72 + 1.2;
       const mkRing = (axis: 'x' | 'y' | 'z', color: number) => {
@@ -1815,7 +2158,7 @@ export function Scene3D({
       tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
       h.gizmoGroup.add(new THREE.LineSegments(tickGeo, new THREE.LineBasicMaterial({ color: 0x5c5c57, depthTest: false })));
     }
-  }, [doc, catalog, selectedId, activeTool, ghost, contextRestoreNonce]);
+  }, [doc, catalog, selectedId, activeTool, ghost, contextRestoreNonce, rigViewMode]);
 
   // ── Remote collaborator selection highlights ("Editing: Priya") ───────────
   const remoteKey = (remoteEditors ?? []).map((p) => `${p.id}:${p.selection ?? ''}`).join('|');
@@ -1847,14 +2190,25 @@ export function Scene3D({
   useEffect(() => {
     const h = handlesRef.current;
     if (!h || !viewCommand) return;
-    const target = h.compGroups.get(selectedId ?? '')?.position.clone() ?? h.controls.target.clone();
+    const isRigMode = Boolean(h.activeRig && h.rigGroup.visible);
+    const rigFraming = isRigMode && h.activeRigType ? RIG_CAMERA_FRAMING[h.activeRigType] : null;
+    const target = isRigMode && rigFraming
+      ? new THREE.Vector3(rigFraming.target[0] * RIG_TO_SCENE_SCALE, rigFraming.target[1] * RIG_TO_SCENE_SCALE, rigFraming.target[2] * RIG_TO_SCENE_SCALE)
+      : h.compGroups.get(selectedId ?? '')?.position.clone() ?? h.controls.target.clone();
+    const baseDist = isRigMode ? 52 : 50;
     const offsets: Record<ViewName, [number, number, number]> = {
-      top: [0, 54, 0.01],
-      front: [0, 18, 50],
-      back: [0, 18, -50],
-      right: [50, 18, 0],
-      left: [-50, 18, 0],
-      iso: [36, 36, 40],
+      top: [0, baseDist * 1.08, 0.01],
+      front: [0, baseDist * 0.36, baseDist],
+      back: [0, baseDist * 0.36, -baseDist],
+      right: [baseDist, baseDist * 0.36, 0],
+      left: [-baseDist, baseDist * 0.36, 0],
+      iso: rigFraming
+        ? [
+            (rigFraming.pos[0] - rigFraming.target[0]) * RIG_TO_SCENE_SCALE,
+            (rigFraming.pos[1] - rigFraming.target[1]) * RIG_TO_SCENE_SCALE,
+            (rigFraming.pos[2] - rigFraming.target[2]) * RIG_TO_SCENE_SCALE,
+          ]
+        : [36, 36, 40],
     };
     const off = offsets[viewCommand.view] ?? offsets.iso;
     const toPos = target.clone().add(new THREE.Vector3(off[0], off[1], off[2]));
@@ -1874,15 +2228,16 @@ export function Scene3D({
   useEffect(() => {
     const h = handlesRef.current;
     if (!h || !frameRequest) return;
-    const group = h.compGroups.get(selectedId ?? '');
-    const targetObj = group ?? (h.dynamic.children.length > 0 ? h.dynamic : null);
+    const isRigMode = Boolean(h.activeRig && h.rigGroup.visible);
+    const group = isRigMode ? null : h.compGroups.get(selectedId ?? '');
+    const targetObj = isRigMode ? h.rigGroup : group ?? (h.dynamic.children.length > 0 ? h.dynamic : null);
     if (!targetObj) return;
     const box = new THREE.Box3().setFromObject(targetObj);
     if (box.isEmpty()) return;
     const center = box.getCenter(new THREE.Vector3());
     const size = box.getSize(new THREE.Vector3());
     const dir = h.camera.position.clone().sub(h.controls.target).normalize();
-    const dist = Math.max(10, Math.min(110, size.length() * (group ? 1.8 : 2.15)));
+    const dist = Math.max(isRigMode ? 24 : 10, Math.min(180, size.length() * (group ? 1.8 : 2.15)));
     h.camAnim = {
       fromPos: h.camera.position.clone(),
       toPos: center.clone().add(dir.multiplyScalar(dist)),

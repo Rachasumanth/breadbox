@@ -684,10 +684,10 @@ export function InstrumentsPanel({
                 type="number"
                 min="0"
                 step="0.05"
-                value={triggerHystV}
+                value={Number(triggerHystV.toFixed(4))}
                 onChange={(e) => {
                   const v = Number(e.target.value);
-                  if (Number.isFinite(v) && v >= 0) setTriggerHystV(v);
+                  if (Number.isFinite(v) && v >= 0) setTriggerHystV(Math.round(v * 10000) / 10000);
                 }}
                 aria-label="Trigger hysteresis in volts"
                 style={{ width: '52px' }}
@@ -835,13 +835,13 @@ export function InstrumentsPanel({
                         <th scope="row" style={{ textAlign: 'left', padding: '3px 4px', color: entry.config.color, fontWeight: 600, whiteSpace: 'nowrap' }}>
                           {entry.config.label}
                         </th>
-                        <td style={{ padding: '3px 4px' }}>{hasData ? m.Vmin.toFixed(2) : '—'}</td>
-                        <td style={{ padding: '3px 4px' }}>{hasData ? m.Vmax.toFixed(2) : '—'}</td>
-                        <td style={{ padding: '3px 4px' }}>{hasData ? m.Vpp.toFixed(2) : '—'}</td>
-                        <td style={{ padding: '3px 4px' }}>{hasData ? m.Vavg.toFixed(2) : '—'}</td>
-                        <td style={{ padding: '3px 4px' }}>{hasData ? m.Vrms.toFixed(2) : '—'}</td>
-                        <td style={{ padding: '3px 4px' }}>{formatFreq(m.freqHz)}</td>
-                        <td style={{ padding: '3px 4px' }}>{formatNum(m.dutyPct, 1, '%')}</td>
+                        <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{hasData ? m.Vmin.toFixed(2) : '—'}</td>
+                        <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{hasData ? m.Vmax.toFixed(2) : '—'}</td>
+                        <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{hasData ? m.Vpp.toFixed(2) : '—'}</td>
+                        <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{hasData ? m.Vavg.toFixed(2) : '—'}</td>
+                        <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{hasData ? m.Vrms.toFixed(2) : '—'}</td>
+                        <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{formatFreq(m.freqHz)}</td>
+                        <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{formatNum(m.dutyPct, 1, '%')}</td>
                         <td style={{ padding: '3px 4px', whiteSpace: 'nowrap' }}>{formatRiseTime(m.riseTimeUs)}</td>
                       </tr>
                     );

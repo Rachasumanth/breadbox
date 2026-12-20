@@ -54,6 +54,7 @@ export function FmeaPanel({
   const mountedRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
   const runSeqRef = useRef(0);
+  const inFlightRef = useRef(false);
 
   const docSig = useMemo(() => getDocSignature(doc), [doc]);
   const isStale = !!result && resultDocSig !== null && resultDocSig !== docSig;
@@ -72,6 +73,7 @@ export function FmeaPanel({
     if (abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
+      inFlightRef.current = false;
       runSeqRef.current += 1;
       if (mountedRef.current) setLoading(false);
     }
@@ -82,13 +84,15 @@ export function FmeaPanel({
     if (!active && abortRef.current) {
       abortRef.current.abort();
       abortRef.current = null;
+      inFlightRef.current = false;
       runSeqRef.current += 1;
       if (mountedRef.current) setLoading(false);
     }
   }, [active]);
 
   const runMatrix = async () => {
-    if (!doc || loading) return;
+    if (!doc || inFlightRef.current || loading) return;
+    inFlightRef.current = true;
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
@@ -111,7 +115,10 @@ export function FmeaPanel({
       setError(msg);
       onToast?.(`FMEA failed: ${msg}`);
     } finally {
-      if (abortRef.current === controller) abortRef.current = null;
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        inFlightRef.current = false;
+      }
       if (mountedRef.current && runSeqRef.current === seq) {
         setLoading(false);
       }

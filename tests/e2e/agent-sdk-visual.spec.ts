@@ -25,14 +25,34 @@ async function openAgentPanel(page: Page) {
   await page.locator('[data-testid="agent-panel"]').waitFor({ timeout: 15_000 });
 }
 
+async function openAgentSettings(page: Page) {
+  await page.locator('[data-testid="agent-settings-btn"]').click();
+  await page.locator('[data-testid="agent-settings-pop"]').waitFor({ timeout: 10_000 });
+}
+
+async function closeAgentSettings(page: Page) {
+  await page.locator('[data-testid="agent-settings-btn"]').click();
+  await page.waitForTimeout(120);
+}
+
 async function setEngineLocal(page: Page) {
-  const sel = page.locator('select[aria-label="Agent engine"]');
-  await sel.waitFor({ timeout: 10_000 });
-  await sel.selectOption('local');
+  await openAgentSettings(page);
+  await page.locator('select[aria-label="Agent engine"]').selectOption('local');
+  await closeAgentSettings(page);
 }
 
 async function setDial(page: Page, label: 'Guide' | 'Co-Build' | 'Auto-Pilot') {
-  await page.locator('.ai-dial-btn', { hasText: label }).click();
+  await openAgentSettings(page);
+  await page.locator('[data-testid="agent-settings-pop"] .agent-opt-dial-btn', { hasText: label }).click();
+  await closeAgentSettings(page);
+}
+
+async function expandVerifiers(page: Page) {
+  const badge = page.locator('[data-testid^="verifier-"]').first();
+  if ((await badge.count()) === 0) {
+    const toggle = page.locator('[data-testid="agent-verifiers-toggle"]').first();
+    if (await toggle.count()) await toggle.click();
+  }
 }
 
 async function sendPrompt(page: Page, text: string) {
@@ -48,12 +68,8 @@ async function waitProposal(page: Page, timeout = 90_000) {
 async function completeEmailAuth(page: Page, email: string) {
   await page.locator('input[aria-label="Email address"]').waitFor({ timeout: 10_000 });
   await page.locator('input[aria-label="Email address"]').fill(email);
-  await page.locator('.auth-card button', { hasText: /Send 6-digit code/i }).click();
-  await page.locator('[data-testid="dev-otp"]').waitFor({ timeout: 10_000 });
-  const code = await page.locator('[data-testid="dev-otp"]').innerText();
-  expect(code).toMatch(/^\d{6}$/);
-  await page.locator('input[aria-label="6-digit verification code"]').fill(code);
-  await page.locator('.auth-card button', { hasText: /Verify & continue/i }).click();
+  await page.locator('[data-testid="dev-login-btn"]').click();
+  await expect(page.locator('[data-testid="google-auth-card"]')).toHaveCount(0, { timeout: 15_000 });
 }
 
 test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
@@ -72,8 +88,10 @@ test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
     await page.keyboard.press('Escape');
     // Guide mode runs read-only through the SDK and loads the CAD Engineer skill.
     await sendPrompt(page, 'Explain how to add a printable mount for my HC-SR04');
-    await expect(page.locator('[data-testid="agent-skill-pill"]').first()).toContainText(/CAD Engineer|Hardware Architect/i, { timeout: 30_000 });
     await expect(page.locator('.agent-panel')).toContainText(/Guide mode is read-only/i, { timeout: 30_000 });
+    await openAgentSettings(page);
+    await expect(page.locator('[data-testid="agent-skill-pill"]').first()).toContainText(/CAD Engineer|Hardware Architect/i, { timeout: 30_000 });
+    await closeAgentSettings(page);
     // Re-open mention popover for the shell screenshot.
     await input.fill('Reference @');
     await expect(page.locator('[data-testid="agent-mention-pop"]')).toBeVisible();
@@ -82,10 +100,14 @@ test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
     // The same live session persists across DESIGN → WIRE → CODE → SIMULATE.
     await page.getByRole('tab', { name: /WIRE/i }).click();
     await expect(page.locator('[data-testid="agent-panel"]')).toBeVisible();
+    await openAgentSettings(page);
     await expect(page.locator('[data-testid="agent-skill-pill"]').first()).toBeVisible();
+    await closeAgentSettings(page);
     await page.getByRole('tab', { name: /CODE/i }).click();
     await expect(page.locator('[data-testid="agent-panel"]')).toBeVisible();
-    await expect(page.locator('[data-testid="agent-panel"]')).toContainText(/CAD Engineer|Hardware Architect/i);
+    await openAgentSettings(page);
+    await expect(page.locator('[data-testid="agent-skill-pill"]').first()).toContainText(/CAD Engineer|Hardware Architect/i);
+    await closeAgentSettings(page);
     await page.getByRole('tab', { name: /SIMULATE/i }).click();
     await page.waitForTimeout(500);
     await expect(page.locator('[data-testid="agent-panel"]')).toBeVisible();
@@ -102,6 +124,7 @@ test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
     await setDial(page, 'Co-Build');
     await sendPrompt(page, 'Add a printable mount for my HC-SR04');
     await waitProposal(page);
+    await expandVerifiers(page);
     await expect(page.locator('[data-testid="verifier-mechanical"]')).toContainText('PASS');
     await expect(page.locator('[data-testid="verifier-cad"]')).toContainText('PASS');
     await expect(page.locator('[data-testid="agent-tool-card"]').first()).toContainText('get_project_summary');
@@ -130,9 +153,13 @@ test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
     await setDial(page, 'Auto-Pilot');
     await sendPrompt(page, 'Build a complete obstacle-avoiding rover using an ESP32 and 2S 18650 pack');
     await expect(page.locator('[data-testid="agent-applied-card"]')).toBeVisible({ timeout: 120_000 });
+    if ((await page.locator('[data-testid="agent-plan-card"].is-collapsed').count()) > 0) {
+      await page.locator('[data-testid="agent-plan-toggle"]').click();
+    }
     await expect(page.locator('[data-testid="agent-plan-card"]')).toContainText(/DESIGN/i);
     await expect(page.locator('[data-testid="agent-plan-card"]')).toContainText(/SIMULATE/i);
     await expect(page.locator('[data-testid="agent-applied-card"] button', { hasText: /Undo Run/i })).toBeVisible();
+    await expandVerifiers(page);
     await expect(page.locator('[data-testid="verifier-compile"]')).toContainText('PASS');
     await expect(page.locator('[data-testid="verifier-sim"]')).toContainText('PASS');
     await page.screenshot({ path: resolve(OUT, '03-full-project-autopilot-plan.png') });
@@ -159,8 +186,9 @@ test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
     await setDial(page, 'Co-Build');
     await sendPrompt(page, 'Add PID ramping to the main firmware and compile it');
     await waitProposal(page);
+    await expandVerifiers(page);
     await expect(page.locator('[data-testid="verifier-compile"]')).toContainText('PASS');
-    await expect(page.locator('[data-testid="agent-proposal-card"]')).toContainText('CODE');
+    await expect(page.locator('[data-testid="agent-proposal-card"]')).toContainText(/1 file|firmware/i);
     await page.locator('[data-testid="agent-tool-card"]', { hasText: 'vfs_patch' }).first().locator('.agent-tool-head').click();
     await page.waitForTimeout(200);
     await expect(page.locator('[data-testid="agent-tool-card"]', { hasText: 'vfs_patch' }).first()).toContainText('args');
@@ -187,6 +215,7 @@ test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
     await setDial(page, 'Co-Build');
     await sendPrompt(page, 'Fix the brownout and motor stall with a simulation rollout');
     await waitProposal(page, 120_000);
+    await expandVerifiers(page);
     await expect(page.locator('[data-testid="verifier-sim"]')).toContainText('PASS');
     await expect(page.locator('[data-testid="verifier-erc"]')).toContainText('PASS');
     await expect(page.locator('[data-testid="agent-tool-card"]', { hasText: 'disconnect_net' }).first()).toBeVisible();
@@ -214,7 +243,7 @@ test.describe('Breadbox Agent SDK — unified agentic workbench', () => {
     await expect(page.locator('[data-testid="agent-skill-pill"]').first()).toContainText(/RL Trainer/i);
     await page.screenshot({ path: resolve(OUT, '06-rl-skill-and-auth-gate.png') });
     // Verify email inline; the pending RL prompt resumes automatically with context intact.
-    await page.locator('[data-testid="agent-rl-auth-gate"] button', { hasText: /Verify Email/i }).click();
+    await page.locator('[data-testid="agent-rl-auth-gate"] button', { hasText: /Sign in with Google/i }).click();
     await completeEmailAuth(page, uniq('agentrl'));
     await expect(page.locator('[data-testid="agent-rl-card"]')).toBeVisible({ timeout: 90_000 });
     await expect(page.locator('[data-testid="agent-proposal-card"]')).toContainText(/policy_weights\.h|CODE/i);

@@ -88,7 +88,7 @@ Optional toolchains (only needed for firmware compilation, B-rep STEP, SPICE co-
 ```bash
 git clone https://github.com/Rachasumanth/breadbox.git
 cd breadbox
-cp .env.example .env        # set FIREWORKS_API_KEY, FIREWORKS_BASE_URL, FIREWORKS_MODEL (+ AUTH_SECRET for prod)
+cp .env.example .env        # set FIREWORKS_API_KEY, FIREWORKS_BASE_URL, FIREWORKS_MODEL (+ FIREBASE_* for Google sign-in)
 npm install
 npm run build:web           # builds apps/web/dist (syncs mujoco.wasm via scripts/sync-sim-assets.mjs)
 npm run start:api           # starts API + web UI at http://localhost:4311
@@ -115,7 +115,7 @@ python3 -m venv --system-site-packages .venv
 Multi-stage non-root image (`10001:10001`), localhost-bound by default, with optional internal-only `--profile rl` network:
 
 ```bash
-cp .env.example .env        # fill in AUTH_SECRET, provider keys, and RL_INTERNAL_TOKEN (if using RL)
+cp .env.example .env        # fill in FIREBASE_* (Google sign-in), provider keys, and RL_INTERNAL_TOKEN (if using RL)
 docker compose up -d --build
 # optional detached RL engine:
 docker compose --profile rl up -d
@@ -132,8 +132,8 @@ scripts/backup-data.sh [--data-dir .data] [--out-dir .backups] [--keep 14] [--dr
 | Variable | Purpose |
 |---|---|
 | `NODE_ENV` / `API_PORT` / `LOG_LEVEL` | Runtime mode (`production` enforces Secure cookies & disables OTP logs), API port (`4311`), Fastify log level |
-| `PUBLIC_ORIGIN` / `AUTH_SECRET` / `COOKIE_SECURE` / `AUTH_DEV_LOG_OTP` | Magic-link origin, HMAC session secret (required in prod; auto-generated `.data/auth-secret` in dev), cookie flag |
-| `AUTH_EMAIL_FROM` / `RESEND_API_KEY` / `SMTP_*` | Optional OTP/magic-link email delivery (Resend preferred, SMTP fallback) |
+| `PUBLIC_ORIGIN` / `COOKIE_SECURE` | App origin and session cookie Secure flag |
+| `FIREBASE_PROJECT_ID` / `FIREBASE_API_KEY` / `FIREBASE_AUTH_DOMAIN` / `FIREBASE_APP_ID` | Google sign-in via Firebase Authentication (public web config + server-side ID-token verification) |
 | `FIREWORKS_API_KEY` / `FIREWORKS_PROJECT_ID` / `FIREWORKS_BASE_URL` / `FIREWORKS_MODEL` / `FIREWORKS_MODEL_FRONTIER` / `FIREWORKS_AUDIO_MODEL` | Primary Fireworks / Nexus OpenAI-compatible inference, model routing, and optional audio transcription |
 | `ARENA_API_KEYS` / `ARENA_API_KEY..5` / `ARENA_BASE_URL` / `ARENA_MODEL*` / `AGENT_PROVIDER` | Optional Arena AI fallback chain (`auto`: Fireworks → Arena → deterministic local fallback) |
 | `AGENT_MAX_*` / `AGENT_GUEST_MAX_*` / `AGENT_ALLOW_EXTERNAL_TOOLS` / `ALLOW_LOCAL_SKILL_URLS` | Server-enforced agent turn/token/cost ceilings and security toggles (keep external tools & local skill URLs `false` in prod) |

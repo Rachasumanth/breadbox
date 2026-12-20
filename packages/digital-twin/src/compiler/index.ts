@@ -5,7 +5,7 @@ import { buildSensors } from './sensors.js';
 import { defaultArena } from './arena.js';
 import { buildMjcf } from './mjcf.js';
 import { manifestToUrdf } from './urdf.js';
-import { digitalTwinManifestSchema, type ArenaSpec, type DigitalTwinManifest } from './schema.js';
+import { digitalTwinManifestSchema, type ArenaSpec, type DigitalTwinManifest, type RigType } from './schema.js';
 
 export const COMPILER_VERSION = '0.1.0';
 
@@ -56,7 +56,10 @@ export function compileDigitalTwin(doc: ProjectDoc, catalog: PartLookup, opts: C
     : boardPartId
       ? `${boardPartId} has no in-browser firmware loop yet (AVR boards only); RL policies still run in the sandbox.`
       : 'No controller board in the project.';
-  const rl = mechanical.mobile && mechanical.motors.length > 0;
+  const rigType = (doc.build as { rigType?: RigType } | undefined)?.rigType;
+  const rl =
+    (mechanical.mobile && mechanical.motors.length > 0) ||
+    (rigType === 'rl-robot-spider' && mechanical.servos.length > 0);
   const rlReason = rl ? undefined : 'RL tasks require a mobile robot with at least one driven wheel motor.';
 
   const warnings: Array<{ code: string; message: string }> = [
@@ -74,6 +77,8 @@ export function compileDigitalTwin(doc: ProjectDoc, catalog: PartLookup, opts: C
       compilerVersion: COMPILER_VERSION,
       generatedAt: opts.generatedAt ?? new Date().toISOString(),
     },
+    ...(rigType ? { rigType } : {}),
+    servoJoints: mechanical.servoJoints,
     robot,
     sensors: sensorBuild.sensors,
     electrical: electrical.model,

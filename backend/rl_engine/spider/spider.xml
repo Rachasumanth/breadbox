@@ -1,0 +1,102 @@
+<mujoco model="breadbox_rl_spider">
+  <compiler angle="radian" coordinate="local" inertiafromgeom="true" autolimits="true"/>
+  <option timestep="0.0041666667" integrator="implicitfast" gravity="0 0 -9.81" iterations="40"/>
+
+  <default>
+    <joint damping="0.08" armature="0.002" limited="true"/>
+    <geom condim="3" friction="1.2 0.02 0.005" solref="0.02 1" solimp="0.9 0.95 0.001"/>
+    <position kp="2.8" forcelimited="true" forcerange="-0.75 0.75"/>
+  </default>
+
+  <worldbody>
+    <light pos="0 0 2.5" dir="0 0 -1" directional="true"/>
+    <geom name="ground" type="plane" size="20 20 0.1" rgba="0.22 0.24 0.28 1" contype="1" conaffinity="1" friction="1.3 0.02 0.005"/>
+
+    <body name="chassis" pos="0 0 0.086">
+      <freejoint name="root"/>
+      <!-- Main octagonal-ish electronics body (low, centered CoM for stability) -->
+      <geom name="chassis_body" type="box" size="0.056 0.048 0.017" pos="-0.001 0 -0.004" mass="0.26"
+            rgba="0.16 0.18 0.23 1" contype="2" conaffinity="1"/>
+      <!-- Front sensor pod marker (+X is forward) -->
+      <geom name="front_pod" type="box" size="0.012 0.024 0.010" pos="0.060 0 0.006" mass="0.005"
+            rgba="0.18 0.72 0.92 1" contype="2" conaffinity="1"/>
+      <site name="ultrasonic_site" pos="0.072 0 0.006" size="0.005" rgba="0 1 0 1"/>
+
+      <!-- Leg 0: Front-Left (+X, +Y), resting azimuth +45 deg (0.78539816 rad) -->
+      <body name="leg_fl_coxa" pos="0.050 0.046 0" euler="0 0 0.78539816">
+        <joint name="servo_fl_hip" type="hinge" axis="0 0 1" range="-0.52359878 0.52359878"/>
+        <geom name="fl_coxa_geom" type="capsule" fromto="0 0 0 0.032 0 0" size="0.009" mass="0.015"
+              rgba="0.26 0.30 0.38 1" contype="4" conaffinity="1"/>
+        <body name="leg_fl_femur" pos="0.032 0 0">
+          <!-- axis 0 -1 0 so positive angle lifts foot UP (+Z) on all 4 legs -->
+          <joint name="servo_fl_knee" type="hinge" axis="0 -1 0" range="-0.61086524 0.61086524"/>
+          <geom name="fl_femur_geom" type="capsule" fromto="0 0 0 0.045 0 0.024" size="0.0075" mass="0.013"
+                rgba="0.34 0.39 0.48 1" contype="4" conaffinity="1"/>
+          <geom name="fl_tibia_geom" type="capsule" fromto="0.045 0 0.024 0.080 0 -0.072" size="0.006" mass="0.010"
+                rgba="0.18 0.72 0.92 1" contype="4" conaffinity="1"/>
+          <geom name="fl_foot" type="sphere" pos="0.080 0 -0.072" size="0.011" mass="0.005"
+                rgba="0.10 0.12 0.15 1" contype="4" conaffinity="1" friction="1.6 0.02 0.005"/>
+        </body>
+      </body>
+
+      <!-- Leg 1: Front-Right (+X, -Y), resting azimuth -45 deg (-0.78539816 rad) -->
+      <body name="leg_fr_coxa" pos="0.050 -0.046 0" euler="0 0 -0.78539816">
+        <joint name="servo_fr_hip" type="hinge" axis="0 0 1" range="-0.52359878 0.52359878"/>
+        <geom name="fr_coxa_geom" type="capsule" fromto="0 0 0 0.032 0 0" size="0.009" mass="0.015"
+              rgba="0.26 0.30 0.38 1" contype="4" conaffinity="1"/>
+        <body name="leg_fr_femur" pos="0.032 0 0">
+          <joint name="servo_fr_knee" type="hinge" axis="0 -1 0" range="-0.61086524 0.61086524"/>
+          <geom name="fr_femur_geom" type="capsule" fromto="0 0 0 0.045 0 0.024" size="0.0075" mass="0.013"
+                rgba="0.34 0.39 0.48 1" contype="4" conaffinity="1"/>
+          <geom name="fr_tibia_geom" type="capsule" fromto="0.045 0 0.024 0.080 0 -0.072" size="0.006" mass="0.010"
+                rgba="0.18 0.72 0.92 1" contype="4" conaffinity="1"/>
+          <geom name="fr_foot" type="sphere" pos="0.080 0 -0.072" size="0.011" mass="0.005"
+                rgba="0.10 0.12 0.15 1" contype="4" conaffinity="1" friction="1.6 0.02 0.005"/>
+        </body>
+      </body>
+
+      <!-- Leg 2: Rear-Left (-X, +Y), resting azimuth +135 deg (2.35619449 rad) -->
+      <body name="leg_rl_coxa" pos="-0.050 0.046 0" euler="0 0 2.35619449">
+        <joint name="servo_rl_hip" type="hinge" axis="0 0 1" range="-0.52359878 0.52359878"/>
+        <geom name="rl_coxa_geom" type="capsule" fromto="0 0 0 0.032 0 0" size="0.009" mass="0.015"
+              rgba="0.26 0.30 0.38 1" contype="4" conaffinity="1"/>
+        <body name="leg_rl_femur" pos="0.032 0 0">
+          <joint name="servo_rl_knee" type="hinge" axis="0 -1 0" range="-0.61086524 0.61086524"/>
+          <geom name="rl_femur_geom" type="capsule" fromto="0 0 0 0.045 0 0.024" size="0.0075" mass="0.013"
+                rgba="0.34 0.39 0.48 1" contype="4" conaffinity="1"/>
+          <geom name="rl_tibia_geom" type="capsule" fromto="0.045 0 0.024 0.080 0 -0.072" size="0.006" mass="0.010"
+                rgba="0.18 0.72 0.92 1" contype="4" conaffinity="1"/>
+          <geom name="rl_foot" type="sphere" pos="0.080 0 -0.072" size="0.011" mass="0.005"
+                rgba="0.10 0.12 0.15 1" contype="4" conaffinity="1" friction="1.6 0.02 0.005"/>
+        </body>
+      </body>
+
+      <!-- Leg 3: Rear-Right (-X, -Y), resting azimuth -135 deg (-2.35619449 rad) -->
+      <body name="leg_rr_coxa" pos="-0.050 -0.046 0" euler="0 0 -2.35619449">
+        <joint name="servo_rr_hip" type="hinge" axis="0 0 1" range="-0.52359878 0.52359878"/>
+        <geom name="rr_coxa_geom" type="capsule" fromto="0 0 0 0.032 0 0" size="0.009" mass="0.015"
+              rgba="0.26 0.30 0.38 1" contype="4" conaffinity="1"/>
+        <body name="leg_rr_femur" pos="0.032 0 0">
+          <joint name="servo_rr_knee" type="hinge" axis="0 -1 0" range="-0.61086524 0.61086524"/>
+          <geom name="rr_femur_geom" type="capsule" fromto="0 0 0 0.045 0 0.024" size="0.0075" mass="0.013"
+                rgba="0.34 0.39 0.48 1" contype="4" conaffinity="1"/>
+          <geom name="rr_tibia_geom" type="capsule" fromto="0.045 0 0.024 0.080 0 -0.072" size="0.006" mass="0.010"
+                rgba="0.18 0.72 0.92 1" contype="4" conaffinity="1"/>
+          <geom name="rr_foot" type="sphere" pos="0.080 0 -0.072" size="0.011" mass="0.005"
+                rgba="0.10 0.12 0.15 1" contype="4" conaffinity="1" friction="1.6 0.02 0.005"/>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <position name="act_servo_fl_hip" joint="servo_fl_hip" ctrlrange="-0.52359878 0.52359878"/>
+    <position name="act_servo_fl_knee" joint="servo_fl_knee" ctrlrange="-0.61086524 0.61086524"/>
+    <position name="act_servo_fr_hip" joint="servo_fr_hip" ctrlrange="-0.52359878 0.52359878"/>
+    <position name="act_servo_fr_knee" joint="servo_fr_knee" ctrlrange="-0.61086524 0.61086524"/>
+    <position name="act_servo_rl_hip" joint="servo_rl_hip" ctrlrange="-0.52359878 0.52359878"/>
+    <position name="act_servo_rl_knee" joint="servo_rl_knee" ctrlrange="-0.61086524 0.61086524"/>
+    <position name="act_servo_rr_hip" joint="servo_rr_hip" ctrlrange="-0.52359878 0.52359878"/>
+    <position name="act_servo_rr_knee" joint="servo_rr_knee" ctrlrange="-0.61086524 0.61086524"/>
+  </actuator>
+</mujoco>

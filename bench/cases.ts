@@ -432,11 +432,12 @@ export const BENCH_CASES: BenchCase[] = [
     id: 'erc-pwm-servo',
     base: 'obstacle-rover',
     faulty: true,
-    fault: 'servo signal on non-PWM D4',
+    fault: 'L298N ENB motor enable on non-PWM D12 (replaced servo pin check — AVR Servo.h uses Timer1 on any digital pin)',
     expect: ['ERC_PWM_CAPABILITY'],
     build: () => {
       const d = base('obstacle-rover');
-      setNetPins(d, 'servo-sig', ['uno.D4', 'servo.SIG']);
+      setNetPins(d, 'enb', ['uno.D12', 'driver.ENB']);
+      setNetPins(d, 'echo', ['uno.D11', 'ultrasonic.ECHO']);
       return d;
     },
   },
@@ -1636,11 +1637,12 @@ export const BENCH_CASES: BenchCase[] = [
     id: 'erc-pwm-dustbin-servo',
     base: 'smart-dustbin',
     faulty: true,
-    fault: 'smart dustbin lid servo wired to non-PWM D7',
+    fault: 'L298N motor driver ENA wired to non-PWM D4 on Uno',
     expect: ['ERC_PWM_CAPABILITY'],
     build: () => {
       const d = base('smart-dustbin');
-      setNetPins(d, 'servo-sig', ['uno.D7', 'servo.SIG']);
+      addComponent(d, 'driver', 'l298n-module', [-55, -20, 0], 'L298N');
+      addNet(d, 'drv-ena', 'signal', ['uno.D4', 'driver.ENA']);
       return d;
     },
   },
@@ -1838,14 +1840,20 @@ export const BENCH_CASES: BenchCase[] = [
     id: 'pwr-battery-discharge-9v-mg996r-dustbin',
     base: 'smart-dustbin',
     faulty: true,
-    fault: '9V PP3 on VIN overloaded by MG996R 2.5 A servo stall',
+    fault: '9V PP3 on VIN overloaded by MG996R 2.5 A servo stall on Uno 5V rail',
     expect: ['PWR_BATTERY_DISCHARGE_RATE', 'PWR_REGULATOR_OVERLOAD'],
     build: () => {
       const d = base('smart-dustbin');
       replacePart(d, 'servo', 'mg996r-servo');
-      addComponent(d, 'battery', 'battery-9v-pp3', [0, -130, 0], '9V PP3');
-      addNet(d, 'vin', 'power', ['battery.PLUS', 'uno.VIN']);
-      d.nets['gnd'].connections.push({ componentId: 'battery', pinId: 'MINUS' });
+      replacePart(d, 'battery', 'battery-9v-pp3');
+      delete d.components['buck'];
+      delete d.components['cap'];
+      delete d.nets['servo-5v'];
+      setNetPins(d, 'vin', ['battery.PLUS', 'uno.VIN']);
+      d.nets['rail-5v'].connections.push({ componentId: 'servo', pinId: 'VCC' });
+      d.nets['gnd'].connections = d.nets['gnd'].connections.filter(
+        (c) => c.componentId !== 'buck' && c.componentId !== 'cap',
+      );
       return d;
     },
   },
@@ -1931,6 +1939,15 @@ export const BENCH_CASES: BenchCase[] = [
     build: () => {
       const d = base('smart-dustbin');
       replacePart(d, 'servo', 'mg996r-servo');
+      delete d.components['battery'];
+      delete d.components['buck'];
+      delete d.components['cap'];
+      delete d.nets['vin'];
+      delete d.nets['servo-5v'];
+      d.nets['rail-5v'].connections.push({ componentId: 'servo', pinId: 'VCC' });
+      d.nets['gnd'].connections = d.nets['gnd'].connections.filter(
+        (c) => c.componentId !== 'battery' && c.componentId !== 'buck' && c.componentId !== 'cap',
+      );
       return d;
     },
   },

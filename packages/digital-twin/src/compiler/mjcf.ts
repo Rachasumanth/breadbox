@@ -28,19 +28,27 @@ export function hexToRgba(hex: string | undefined, alpha = 1): string {
 
 function geomSize(g: GeomDef): string {
   if (g.type === 'box') return vec(g.size);
+  if (g.type === 'capsule') return g.fromto ? vec([g.size[0]]) : vec([g.size[0], g.size[1]]);
   if (g.type === 'cylinder') return vec([g.size[0], g.size[1]]);
   return vec([g.size[0]]);
 }
 
 function geomAttrs(g: GeomDef, includeMass: boolean): string {
-  const parts = [`name="${xmlEscape(g.name)}"`, `type="${g.type}"`, `pos="${vec(g.pos)}"`, `quat="${vec(g.quat)}"`, `size="${geomSize(g)}"`];
+  const parts = [`name="${xmlEscape(g.name)}"`, `type="${g.type}"`];
+  if (g.fromto) {
+    parts.push(`fromto="${vec(g.fromto)}"`, `size="${geomSize(g)}"`);
+  } else {
+    parts.push(`pos="${vec(g.pos)}"`, `quat="${vec(g.quat)}"`, `size="${geomSize(g)}"`);
+  }
   if (includeMass && g.massKg !== undefined) parts.push(`mass="${fmt(g.massKg)}"`);
-  if (g.friction !== undefined) parts.push(`friction="${fmt(g.friction)} 0.005 0.0001"`);
+  if (g.frictionVec !== undefined) parts.push(`friction="${vec(g.frictionVec)}"`);
+  else if (g.friction !== undefined) parts.push(`friction="${fmt(g.friction)} 0.005 0.0001"`);
   if (g.priority !== undefined) parts.push(`priority="${g.priority}"`);
   if (g.contype !== undefined) parts.push(`contype="${g.contype}"`);
   if (g.conaffinity !== undefined) parts.push(`conaffinity="${g.conaffinity}"`);
   if (g.group !== undefined) parts.push(`group="${g.group}"`);
-  if (g.role === 'chassis_placeholder') parts.push(`rgba="0 0 0 0"`);
+  if (g.rgba !== undefined) parts.push(`rgba="${xmlEscape(g.rgba)}"`);
+  else if (g.role === 'chassis_placeholder') parts.push(`rgba="0 0 0 0"`);
   parts.push(`condim="3"`, `solimp="0.9 0.95 0.001"`, `solref="0.02 1"`);
   return parts.join(' ');
 }
@@ -146,8 +154,9 @@ export function buildMjcf(robot: RobotModel, arena: ArenaSpec, modelName = 'brea
         `    <motor name="${xmlEscape(a.id)}" joint="${xmlEscape(a.jointId)}" gear="${fmt(a.gear)}" ctrllimited="true" ctrlrange="${vec(a.ctrlRange)}" forcerange="${vec(a.forceRange)}"/>`,
       );
     } else {
+      const kvAttr = a.kv === 0 ? '' : ` kv="${fmt(a.kv ?? 0.6)}"`;
       lines.push(
-        `    <position name="${xmlEscape(a.id)}" joint="${xmlEscape(a.jointId)}" gear="${fmt(a.gear)}" kp="${fmt(a.kp ?? 20)}" kv="${fmt(a.kv ?? 0.6)}" ctrllimited="true" ctrlrange="${vec(a.ctrlRange)}" forcerange="${vec(a.forceRange)}"/>`,
+        `    <position name="${xmlEscape(a.id)}" joint="${xmlEscape(a.jointId)}" gear="${fmt(a.gear)}" kp="${fmt(a.kp ?? 20)}"${kvAttr} ctrllimited="true" ctrlrange="${vec(a.ctrlRange)}" forcerange="${vec(a.forceRange)}"/>`,
       );
     }
   }

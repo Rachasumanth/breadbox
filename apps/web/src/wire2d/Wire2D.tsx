@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComponentInstance, Part, ProjectDoc, Vec3 } from '../types';
-import type { PinRef } from '../wiring';
+import {
+  classifyPinMatch,
+  pickSmartWireColor,
+  suggestConnectionsForPin,
+  type PinMatchKind,
+  type PinRef,
+} from '../wiring';
 import type { Tool } from '../ui/CanvasOverlays';
 import { WIRE_COLORS, netWireColor } from '../ui/helpers';
 import { FootprintBody, computePinAnchors, footprintSize, partGraphicUrl, type PinAnchor } from './footprints';
@@ -45,6 +51,8 @@ interface Props {
   onSelectComponent: (id: string | null) => void;
   onSelectNet: (netId: string | null) => void;
   onPinClick: (ref: PinRef, waypoints?: Vec3[]) => void;
+  onQuickConnect?: (a: PinRef, b: PinRef) => void;
+  onAutoWire?: () => void;
   onCommitDoc: (fn: (d: ProjectDoc) => ProjectDoc) => void;
   onCancelPending: () => void;
   onToast: (msg: string) => void;
@@ -129,6 +137,8 @@ export function Wire2D(props: Props) {
     onSelectComponent,
     onSelectNet,
     onPinClick,
+    onQuickConnect,
+    onAutoWire,
     onCommitDoc,
     onToast,
   } = props;
@@ -138,6 +148,8 @@ export function Wire2D(props: Props) {
   const [view, setView] = useState<View>({ tx: 420, ty: 260, scale: 1 });
   const [drag, setDrag] = useState<DragState | null>(null);
   const [dragLayout, setDragLayout] = useState<Layout2D | null>(null);
+  const dragWireRef = useRef<{ source: PinRef; startClientX: number; startClientY: number; pointerId: number } | null>(null);
+  const [dragWireSource, setDragWireSource] = useState<PinRef | null>(null);
   const panRef = useRef<PanState | null>(null);
   const [mouseWorld, setMouseWorld] = useState<Pt>({ x: 0, y: 0 });
   const [hoverPin, setHoverPin] = useState<{ componentId: string; pinId: string; sx: number; sy: number } | null>(null);
@@ -332,6 +344,12 @@ export function Wire2D(props: Props) {
       return;
     }
     if (pendingPin && !readOnly) {
+      if (wireAutoRoute) {
+        // With Auto-Route ON, clicking empty canvas cancels cleanly instead of dropping stray bends.
+        setDraftWaypoints([]);
+        props.onCancelPending();
+        return;
+      }
       const w = toWorld(e.clientX, e.clientY);
       const pt = { x: snapValue(w.x, snapOn), y: snapValue(w.y, snapOn) };
       setDraftWaypoints((prev) => [...prev, pt]);
@@ -408,10 +426,72 @@ export function Wire2D(props: Props) {
     }
   };
 
+  const findMagneticPin = useCallback(
+    (worldPt: Pt, exclude: PinRef | null): { ref: PinRef; pt: Pt; kind: PinMatchKind } | null => {
+      if (!wireSnap) return null;
+      // Generous screen-space snap radius (28 px) converted to world units so users never miss small pins.
+      const maxWorldDist = 28 / Math.max(0.32, view.scale);
+      let best: { ref: PinRef; pt: Pt; kind: PinMatchKind; score: number } | null = null;
+      for (const comp of Object.values(doc.components)) {
+        const part = partById.get(comp.partId);
+        if (!part) continue;
+        const l = layoutOf(comp);
+        const anchors = computePinAnchors(part);
+        for (const pinId of Object.keys(anchors)) {
+          if (exclude && comp.id === exclude.componentId && pinId === exclude.pinId) continue;
+          const local = anchors[pinId];
+          const rot = rotateLocal({ x: local.x, y: local.y }, l.rotationDeg);
+          const pt = { x: l.x + rot.x, y: l.y + rot.y };
+          const d = Math.hypot(pt.x - worldPt.x, pt.y - worldPt.y);
+          if (d > maxWorldDist) continue;
+          const ref: PinRef = { componentId: comp.id, pinId };
+          const kind: PinMatchKind = exclude ? classifyPinMatch(doc, catalog, exclude, ref) : 'compatible';
+          // Prefer recommended pins slightly when two header pins sit close together.
+          const bias = kind === 'recommended' ? -4 / Math.max(0.32, view.scale) : 0;
+          const score = d + bias;
+          if (!best || score < best.score) best = { ref, pt, kind, score };
+        }
+      }
+      return best ? { ref: best.ref, pt: best.pt, kind: best.kind } : null;
+    },
+    [catalog, doc, layoutOf, partById, view.scale, wireSnap],
+  );
+
+  const activeWireSource = dragWireSource ?? pendingPin;
+
+  const snapTarget = useMemo(() => {
+    if (!activeWireSource || readOnly) return null;
+    return findMagneticPin(mouseWorld, activeWireSource);
+  }, [activeWireSource, findMagneticPin, mouseWorld, readOnly]);
+
+  const pinSuggestions = useMemo(() => {
+    if (!pendingPin || readOnly) return [];
+    return suggestConnectionsForPin(doc, catalog, pendingPin, 3);
+  }, [catalog, doc, pendingPin, readOnly]);
+
   const endPointer = (e?: React.PointerEvent) => {
     if (e && e.pointerType === 'touch') {
       touchPointersRef.current.delete(e.pointerId);
       if (touchPointersRef.current.size < 2) pinchRef.current = null;
+    }
+    if (dragWireRef.current && e) {
+      const dw = dragWireRef.current;
+      dragWireRef.current = null;
+      setDragWireSource(null);
+      const movedPx = Math.hypot(e.clientX - dw.startClientX, e.clientY - dw.startClientY);
+      if (movedPx >= 10) {
+        const w = toWorld(e.clientX, e.clientY);
+        const hit = findMagneticPin(w, dw.source);
+        if (hit && hit.kind !== 'self') {
+          if (onQuickConnect) onQuickConnect(dw.source, hit.ref);
+          else {
+            onPinClick(dw.source);
+            onPinClick(hit.ref);
+          }
+          setDraftWaypoints([]);
+          return;
+        }
+      }
     }
     if (panRef.current) {
       panRef.current = null;
@@ -459,9 +539,17 @@ export function Wire2D(props: Props) {
       onPinClick(ref);
       return;
     }
-    const waypoints = pendingPin ? draftWaypoints.map((p) => [p.x, p.y, 0] as Vec3) : undefined;
+    if (!pendingPin) {
+      // Allow either click-then-click OR click-and-drag directly onto a destination pin.
+      dragWireRef.current = { source: ref, startClientX: e.clientX, startClientY: e.clientY, pointerId: e.pointerId };
+      setDragWireSource(ref);
+      setMouseWorld(toWorld(e.clientX, e.clientY));
+      onPinClick(ref);
+      return;
+    }
+    const waypoints = draftWaypoints.map((p) => [p.x, p.y, 0] as Vec3);
     onPinClick(ref, waypoints);
-    if (pendingPin) setDraftWaypoints([]);
+    setDraftWaypoints([]);
   };
 
   const rotateSelected = () => {
@@ -552,22 +640,35 @@ export function Wire2D(props: Props) {
     return { geoms, colors, paths };
   }, [doc.wires, doc.nets, doc.components, wireOrthogonal, pinWorld, obstacles]);
 
-  // Draft wire preview points
+  // Draft wire preview points (magnetically snaps onto nearest valid target pin)
   const previewPoints = useMemo(() => {
-    if (!pendingPin) return null;
-    const a = pinWorld(pendingPin.componentId, pendingPin.pinId);
+    if (!activeWireSource) return null;
+    const a = pinWorld(activeWireSource.componentId, activeWireSource.pinId);
     if (!a) return null;
+    const endPt = snapTarget?.pt ?? mouseWorld;
     if (draftWaypoints.length > 0) {
-      return [a.pt, ...draftWaypoints, mouseWorld];
+      return [a.pt, ...draftWaypoints, endPt];
     }
-    return [a.pt, mouseWorld];
-  }, [pendingPin, draftWaypoints, mouseWorld, pinWorld]);
+    return [a.pt, endPt];
+  }, [activeWireSource, draftWaypoints, mouseWorld, pinWorld, snapTarget]);
 
-  const selectedColor = WIRE_COLORS.find((c) => c.id === wireColorId)?.hex ?? '#0070F3';
+  const selectedColor = useMemo(() => {
+    if (wireColorId === 'auto' && activeWireSource && snapTarget) {
+      return pickSmartWireColor(doc, catalog, activeWireSource, snapTarget.ref);
+    }
+    if (wireColorId === 'auto' && activeWireSource) {
+      return pickSmartWireColor(doc, catalog, activeWireSource, activeWireSource);
+    }
+    return WIRE_COLORS.find((c) => c.id === wireColorId)?.hex ?? '#0070F3';
+  }, [activeWireSource, catalog, doc, snapTarget, wireColorId]);
   const hoverComp = hoverPin ? doc.components[hoverPin.componentId] : undefined;
   const hoverPart = hoverComp ? partById.get(hoverComp.partId) : undefined;
   const hoverPinObj = hoverPart?.electrical.pins.find((p) => p.id === hoverPin?.pinId);
   const hoverNetId = hoverPin ? Object.values(doc.nets).find((n) => n.connections.some((c) => c.componentId === hoverPin.componentId && c.pinId === hoverPin.pinId))?.id : undefined;
+  const hoverMatchKind: PinMatchKind | null =
+    hoverPin && activeWireSource ? classifyPinMatch(doc, catalog, activeWireSource, { componentId: hoverPin.componentId, pinId: hoverPin.pinId }) : null;
+  const selectedCompIsModule =
+    !!selectedId && !!doc.components[selectedId] && !partById.get(doc.components[selectedId].partId)?.electrical.boardRules;
 
   const pulsePt = pulsePin ? pinWorld(pulsePin.componentId, pulsePin.pinId)?.pt : null;
   const measureDist = measurePts.length === 2 ? Math.hypot(measurePts[1].x - measurePts[0].x, measurePts[1].y - measurePts[0].y) : null;
@@ -678,14 +779,37 @@ export function Wire2D(props: Props) {
                 {/* pins */}
                 {Object.entries(anchors).map(([pinId, a]) => {
                   const pin = part.electrical.pins.find((p) => p.id === pinId);
-                  const isPending = pendingPin?.componentId === comp.id && pendingPin.pinId === pinId;
+                  const isPending = activeWireSource?.componentId === comp.id && activeWireSource.pinId === pinId;
+                  const isSnapTarget = snapTarget?.ref.componentId === comp.id && snapTarget.ref.pinId === pinId;
+                  const matchKind: PinMatchKind | null = activeWireSource
+                    ? classifyPinMatch(doc, catalog, activeWireSource, { componentId: comp.id, pinId })
+                    : null;
+                  const isRecommended = matchKind === 'recommended';
+                  const isShort = matchKind === 'warning-short';
+                  const isDimmed =
+                    !!activeWireSource && !isPending && !isSnapTarget && (matchKind === 'same-component' || matchKind === 'already-connected');
                   const isHover = hoverPin?.componentId === comp.id && hoverPin.pinId === pinId;
                   const isPulse = pulsePin?.componentId === comp.id && pulsePin.pinId === pinId;
                   const netId = Object.values(doc.nets).find((n) => n.connections.some((c) => c.componentId === comp.id && c.pinId === pinId))?.id;
                   const connected = !!netId;
                   const r = Math.max(3.4, 4.4 / view.scale);
                   return (
-                    <g key={pinId} className={`w2d-pin ${isPending ? 'is-pending' : ''} ${isHover ? 'is-hover' : ''} ${isPulse ? 'is-pulse' : ''}`}>
+                    <g
+                      key={pinId}
+                      className={`w2d-pin ${isPending ? 'is-pending' : ''} ${isHover || isSnapTarget ? 'is-hover' : ''} ${isRecommended ? 'is-recommended' : ''} ${isShort ? 'is-short' : ''} ${isDimmed ? 'is-dimmed' : ''} ${isPulse ? 'is-pulse' : ''}`}
+                    >
+                      {(isRecommended || isShort || isSnapTarget) && (
+                        <circle
+                          className="w2d-pin-halo"
+                          cx={a.x}
+                          cy={a.y}
+                          r={isSnapTarget ? r * 2.5 : r * 2.05}
+                          fill="none"
+                          stroke={isShort ? '#e02424' : '#10b981'}
+                          strokeWidth={isSnapTarget ? 2.4 : 1.7}
+                          pointerEvents="none"
+                        />
+                      )}
                       <text
                         x={a.labelX}
                         y={a.labelY}
@@ -693,7 +817,7 @@ export function Wire2D(props: Props) {
                         fontSize={pinFont}
                         fontFamily="'JetBrains Mono', monospace"
                         fontWeight={700}
-                        fill={isPending ? '#ff5500' : labelFill}
+                        fill={isPending ? '#ff5500' : isShort ? '#b42318' : isRecommended ? '#065f46' : labelFill}
                         stroke={isPending ? '#fff7ed' : light ? '#ffffff' : '#0f172a'}
                         strokeWidth={2.1}
                         strokeOpacity={0.86}
@@ -707,16 +831,32 @@ export function Wire2D(props: Props) {
                       <circle
                         cx={a.x}
                         cy={a.y}
-                        r={isHover || isPending ? r * 1.45 : r}
-                        fill={isPending ? '#ff5500' : isHover ? '#ff5500' : connected ? ROLE_FILL[pin?.role ?? 'gpio'] ?? '#64748b' : '#e2e8f0'}
-                        stroke={isHover || isPending ? '#7a2b00' : '#475569'}
+                        r={isHover || isPending || isSnapTarget ? r * 1.48 : isRecommended ? r * 1.22 : r}
+                        fill={
+                          isPending
+                            ? '#ff5500'
+                            : isSnapTarget
+                              ? isShort
+                                ? '#e02424'
+                                : '#10b981'
+                              : isHover
+                                ? '#ff5500'
+                                : isRecommended
+                                  ? '#10b981'
+                                  : isShort
+                                    ? '#fecaca'
+                                    : connected
+                                      ? ROLE_FILL[pin?.role ?? 'gpio'] ?? '#64748b'
+                                      : '#e2e8f0'
+                        }
+                        stroke={isHover || isPending ? '#7a2b00' : isShort ? '#e02424' : isRecommended ? '#065f46' : '#475569'}
                         strokeWidth={1.1}
                         pointerEvents="none"
                       />
                       <circle
                         cx={a.x}
                         cy={a.y}
-                        r={Math.max(10, 12 / view.scale)}
+                        r={Math.max(12, 15 / view.scale)}
                         fill="transparent"
                         className="w2d-pin-hit"
                         data-pin-id={pinId}
@@ -809,7 +949,7 @@ export function Wire2D(props: Props) {
               {draftWaypoints.map((p, i) => (
                 <circle key={i} cx={p.x} cy={p.y} r={4.5} fill="#fff" stroke={selectedColor} strokeWidth={2} />
               ))}
-              <circle cx={mouseWorld.x} cy={mouseWorld.y} r={4} fill={selectedColor} />
+              <circle cx={snapTarget ? snapTarget.pt.x : mouseWorld.x} cy={snapTarget ? snapTarget.pt.y : mouseWorld.y} r={snapTarget ? 6 : 4} fill={snapTarget?.kind === 'warning-short' ? '#e02424' : selectedColor} />
             </g>
           )}
 
@@ -853,7 +993,15 @@ export function Wire2D(props: Props) {
         <div className="w2d-tooltip" style={{ left: Math.min(hoverPin.sx + 14, (wrapRef.current?.clientWidth ?? 600) - 250), top: hoverPin.sy + 14 }}>
           <b>{hoverPart.name.replace(/\s*\(.*\)\s*$/, '')}</b> • <span className="mono">{hoverPin.pinId}</span>
           {hoverPinObj?.capabilities?.length ? <span className="mono"> ({hoverPinObj.capabilities.join(', ')})</span> : null} •{' '}
-          {hoverNetId ? <span className="w2d-tip-ok">Connected</span> : <span className="w2d-tip-open">Unconnected</span>}
+          {hoverMatchKind === 'warning-short' ? (
+            <span className="w2d-tip-bad">⚠ Short circuit (Power ↔ GND)</span>
+          ) : hoverMatchKind === 'recommended' ? (
+            <span className="w2d-tip-ok">✓ Recommended match</span>
+          ) : hoverNetId ? (
+            <span className="w2d-tip-ok">Connected</span>
+          ) : (
+            <span className="w2d-tip-open">Unconnected</span>
+          )}
         </div>
       )}
 
@@ -903,7 +1051,12 @@ export function Wire2D(props: Props) {
 
       {wireAutoRoute && (
         <div className="w2d-autoroute-note">
-          <span>Auto-Route: orthogonal obstacle avoidance active</span>
+          <span>Auto-Route: obstacle avoidance active</span>
+          {selectedCompIsModule && onAutoWire && !readOnly && (
+            <button type="button" className="mini-btn is-on" onClick={onAutoWire} data-testid="w2d-autowire-btn">
+              Auto-Wire {selectedId}
+            </button>
+          )}
           <button
             type="button"
             className="mini-btn"
@@ -921,8 +1074,27 @@ export function Wire2D(props: Props) {
       )}
 
       {pendingPin && (
-        <div className="w2d-wiring-hint">
-          Routing from <b className="mono">{pendingPin.componentId}.{pendingPin.pinId}</b> — click a destination pin or empty canvas to add a bend
+        <div className="w2d-wiring-hint" data-testid="w2d-wiring-hint">
+          <span>
+            From <b className="mono">{pendingPin.componentId}.{pendingPin.pinId}</b>
+            {pinSuggestions.length > 0 ? ' — quick connect:' : wireAutoRoute ? ' — drag or click a glowing pin' : ' — click destination or canvas to bend'}
+          </span>
+          {pinSuggestions.map((s) => (
+            <button
+              key={s.label}
+              type="button"
+              className="w2d-suggest-chip mono"
+              title={`${s.reason} — connect immediately`}
+              data-testid={`w2d-suggest-${s.target.componentId}-${s.target.pinId}`}
+              onClick={() => {
+                if (onQuickConnect) onQuickConnect(pendingPin, s.target);
+                else onPinClick(s.target);
+                setDraftWaypoints([]);
+              }}
+            >
+              → {s.label} ({s.reason})
+            </button>
+          ))}
           <button type="button" className="mini-btn" onClick={props.onCancelPending}>
             Cancel (Esc)
           </button>

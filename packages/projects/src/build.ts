@@ -1,14 +1,36 @@
-import type { ProjectDoc, Vec3, Net, Wire } from '@breadbox/schema';
+import type { ProjectDoc, Vec3, Quat, Layout2D, Net, Wire, Firmware } from '@breadbox/schema';
+
+export interface TemplateComponentSpec {
+  id: string;
+  partId: string;
+  label?: string;
+  position: Vec3;
+  rotation?: Quat;
+  layout2D?: Layout2D;
+  locked?: boolean;
+  config?: Record<string, unknown>;
+}
 
 export interface TemplateSpec {
   id: string;
   name: string;
   description: string;
   boardPartId: string;
-  components: Array<{ id: string; partId: string; label?: string; position: Vec3 }>;
+  components: TemplateComponentSpec[];
+  mates?: ProjectDoc['mates'];
   /** Nets are declared as lists of "componentId.pinId" refs. */
-  nets: Array<{ id: string; name?: string; kind: Net['kind']; pins: string[] }>;
-  firmware: { entry: string; files: Record<string, string>; libraries: string[] };
+  nets: Array<{ id: string; name?: string; kind: Net['kind']; pins: string[]; color?: string }>;
+  firmware: {
+    entry: string;
+    files: Record<string, string>;
+    libraries: string[];
+    framework?: Firmware['framework'];
+    vfs?: boolean;
+    language?: Firmware['language'];
+    activeBoardId?: string;
+  };
+  simulation?: ProjectDoc['simulation'];
+  build?: ProjectDoc['build'];
 }
 
 export function buildProject(spec: TemplateSpec, opts: { id?: string; now?: string } = {}): ProjectDoc {
@@ -19,7 +41,10 @@ export function buildProject(spec: TemplateSpec, opts: { id?: string; now?: stri
       id: c.id,
       partId: c.partId,
       ...(c.label ? { label: c.label } : {}),
-      transform: { position: c.position, rotation: [0, 0, 0, 1] },
+      transform: { position: c.position, rotation: c.rotation ?? [0, 0, 0, 1] },
+      ...(c.layout2D ? { layout2D: c.layout2D } : {}),
+      ...(c.locked !== undefined ? { locked: c.locked } : {}),
+      ...(c.config ? { config: c.config } : {}),
     };
   }
   const nets: ProjectDoc['nets'] = {};
@@ -32,11 +57,17 @@ export function buildProject(spec: TemplateSpec, opts: { id?: string; now?: stri
     nets[n.id] = { id: n.id, ...(n.name ? { name: n.name } : {}), kind: n.kind, connections };
     for (let i = 1; i < connections.length; i++) {
       const wid = `${n.id}-w${i}`;
-      const wire: Wire = { id: wid, netId: n.id, from: connections[0], to: connections[i] };
+      const wire: Wire = {
+        id: wid,
+        netId: n.id,
+        from: connections[0],
+        to: connections[i],
+        ...(n.color ? { color: n.color } : {}),
+      };
       wires[wid] = wire;
     }
   }
-  return {
+  const doc: ProjectDoc = {
     schemaVersion: '0.1',
     id: opts.id ?? `tpl-${spec.id}`,
     meta: {
@@ -49,16 +80,23 @@ export function buildProject(spec: TemplateSpec, opts: { id?: string; now?: stri
     },
     catalogVersion: '0.1.0',
     components,
-    mates: {},
+    mates: spec.mates ?? {},
     nets,
     wires,
     firmware: {
       board: spec.boardPartId,
-      framework: 'arduino',
-      files: spec.firmware.files,
+      framework: spec.firmware.framework ?? 'arduino',
+      files: { ...spec.firmware.files },
       entry: spec.firmware.entry,
-      libraries: spec.firmware.libraries,
+      libraries: [...spec.firmware.libraries],
+      ...(spec.firmware.vfs !== undefined ? { vfs: spec.firmware.vfs } : {}),
+      ...(spec.firmware.language ? { language: spec.firmware.language } : {}),
+      ...(spec.firmware.activeBoardId ? { activeBoardId: spec.firmware.activeBoardId } : {}),
     },
-    simulation: { environment: 'workbench' },
+    simulation: spec.simulation ?? { environment: 'workbench' },
   };
+  if (spec.build) {
+    doc.build = spec.build;
+  }
+  return doc;
 }

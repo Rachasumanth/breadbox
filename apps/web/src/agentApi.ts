@@ -61,6 +61,7 @@ export async function streamAgentRun(
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let sawTerminalEvent = false;
   const dispatch = (raw: string) => {
     const lines = raw.split('\n');
     let data = '';
@@ -70,24 +71,52 @@ export async function streamAgentRun(
     if (!data) return;
     try {
       const ev = JSON.parse(data) as AgentEvent;
+      if (ev.type === 'done' || ev.type === 'error' || ev.type === 'proposal') {
+        sawTerminalEvent = true;
+      }
       if (ev.type === 'session') handlers.onSession?.(ev.sessionId);
       handlers.onEvent(ev);
     } catch {
       /* ignore malformed keep-alive frame */
     }
   };
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let idx: number;
-    while ((idx = buffer.indexOf('\n\n')) >= 0) {
-      const frame = buffer.slice(0, idx);
-      buffer = buffer.slice(idx + 2);
-      dispatch(frame);
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx: number;
+      while ((idx = buffer.indexOf('\n\n')) >= 0) {
+        const frame = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + 2);
+        dispatch(frame);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) dispatch(buffer);
+  } catch (err) {
+    if (handlers.signal?.aborted || (err as { name?: string })?.name === 'AbortError') {
+      throw err;
+    }
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (/error in input stream|network ?error|premature close|failed to fetch|load failed|terminated|socket hang up/i.test(rawMsg)) {
+      throw new Error(
+        'Connection to the agent stream was interrupted (the server may have restarted or the network dropped). Your prompt is preserved — please retry.',
+      );
+    }
+    throw err;
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      /* ignore */
     }
   }
-  if (buffer.trim()) dispatch(buffer);
+  if (!sawTerminalEvent && !handlers.signal?.aborted) {
+    throw new Error(
+      'Agent stream ended before finishing (the server may have restarted or the connection closed early). Please retry.',
+    );
+  }
 }
 
 export async function steerAgent(sessionId: string, message: string): Promise<{ ok: boolean; queued?: number; error?: string }> {

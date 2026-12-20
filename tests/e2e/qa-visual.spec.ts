@@ -77,11 +77,8 @@ function validateStl(file: string) {
 async function completeEmailAuth(page: Page, email: string) {
   await page.locator('input[aria-label="Email address"]').waitFor({ timeout: 10_000 });
   await page.locator('input[aria-label="Email address"]').fill(email);
-  await page.locator('.auth-card button', { hasText: /Send 6-digit code/i }).click();
-  await page.locator('[data-testid="dev-otp"]').waitFor({ timeout: 10_000 });
-  const code = await page.locator('[data-testid="dev-otp"]').innerText();
-  await page.locator('input[aria-label="6-digit verification code"]').fill(code);
-  await page.locator('.auth-card button', { hasText: /Verify & continue/i }).click();
+  await page.locator('[data-testid="dev-login-btn"]').click();
+  await expect(page.locator('[data-testid="google-auth-card"]')).toHaveCount(0, { timeout: 15_000 });
 }
 
 test.describe('QA — exhaustive desktop controls & visual capture', () => {
@@ -358,8 +355,9 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     await openBlank(A);
     await addPart(A, 'Arduino Uno');
     const emailA = uniq('qaowner');
-    await A.locator('.topbar button[title*="Share"]').click();
+    await A.locator('.profile-btn').click();
     await completeEmailAuth(A, emailA);
+    await A.locator('.topbar button[title*="Share"]').click();
     await A.locator('.share-modal').waitFor({ timeout: 20_000 });
     await A.locator('.share-modal button', { hasText: /Create invite link/i }).click();
     await A.locator('input[aria-label="Invite link"]').waitFor({ timeout: 10_000 });
@@ -372,8 +370,8 @@ test.describe('QA — exhaustive desktop controls & visual capture', () => {
     B.on('pageerror', (e) => errorsB.push(e.message));
     await B.goto(inviteUrl);
     await B.locator('.join-invite-head h1').waitFor({ timeout: 20_000 });
-    await B.locator('.join-btn, [data-testid="email-auth-card"]').first().waitFor({ timeout: 15_000 });
-    if (await B.getByTestId('email-auth-card').isVisible()) {
+    await B.locator('.join-btn, [data-testid="google-auth-card"]').first().waitFor({ timeout: 15_000 });
+    if (await B.getByTestId('google-auth-card').isVisible()) {
       await completeEmailAuth(B, uniq('qaeditor'));
     }
     await B.locator('.join-btn').waitFor({ timeout: 15_000 });

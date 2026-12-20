@@ -114,6 +114,13 @@ export const projectDocSchema = z.object({
       // Simulated physical environment for generic IoT sensors (soil moisture, LDR,
       // gas, temperature, etc.): componentId -> normalized 0..1 reading.
       environment: z.record(z.string(), z.number().min(0).max(1)).optional(),
+      // Optional procedural rig preset for premade starter assemblies and 3D visuals.
+      rigType: z.enum(['traffic-light', 'robot-dog', 'rl-robot-spider', 'smart-dustbin']).optional(),
+      // Optional bundled RL policy artifact URLs loaded automatically on Simulate.
+      policyUrl: z.string().min(1).optional(),
+      policySpecUrl: z.string().min(1).optional(),
+      // Concise quick-test guidance shown to users exploring a premade starter.
+      quickTestHint: z.string().optional(),
     })
     .optional(),
 });

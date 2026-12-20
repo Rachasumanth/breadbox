@@ -1,6 +1,53 @@
 import type { DigitalTwinManifest, ArenaSpec } from '@breadbox/digital-twin';
 
-export type ControllerMode = 'firmware' | 'policy' | 'idle';
+export type ControllerMode = 'firmware' | 'policy' | 'manual' | 'idle';
+
+export type SimRigType = 'traffic-light' | 'robot-dog' | 'rl-robot-spider' | 'smart-dustbin';
+
+export interface ServoJointMeta {
+  componentId: string;
+  jointName: string;
+  actuatorName: string;
+  pin?: string | null;
+  neutralDeg?: number;
+  minDeg?: number;
+  maxDeg?: number;
+}
+
+export interface ManualControlState {
+  /** Normalized differential drive commands in [-1, 1]. null/undefined = stop. */
+  drive?: { left: number; right: number } | null;
+  /** Per-motor normalized duty overrides in [-1, 1] (overrides drive for that motor). */
+  motors: Record<string, number>;
+  /** Per-servo target angle overrides in degrees [0, 180]. */
+  servos: Record<string, number>;
+  /** Per-pump ON/OFF overrides. */
+  pumps: Record<string, boolean>;
+  /** Per-relay ON/OFF overrides. */
+  relays: Record<string, boolean>;
+  /** Per-component pressed state for input buttons/switches (componentId -> pressed). */
+  buttons: Record<string, boolean>;
+}
+
+export function createEmptyManualControl(): ManualControlState {
+  return {
+    drive: null,
+    motors: {},
+    servos: {},
+    pumps: {},
+    relays: {},
+    buttons: {},
+  };
+}
+
+export function clampManualDrive(left: number, right: number): { left: number; right: number } {
+  const clampAxis = (v: number) => {
+    if (!Number.isFinite(v)) return 0;
+    const c = Math.max(-1, Math.min(1, v));
+    return c === 0 ? 0 : c;
+  };
+  return { left: clampAxis(left), right: clampAxis(right) };
+}
 
 export type SimFault = 'open' | 'short_gnd' | 'stuck' | 'rail_sag' | 'stall';
 
@@ -8,6 +55,27 @@ export interface SimFaultSpec {
   type: SimFault;
   /** Optional parameter (e.g. target sagged rail voltage in V for 'rail_sag', or short current in A for 'short_gnd'). */
   value?: number;
+}
+
+/** A validated, browser-agnostic simulation command staged by the agent. */
+export interface AgentSimulationCommand {
+  action?: 'play' | 'pause' | 'reset' | 'step';
+  steps?: number;
+  timeScale?: number;
+  initialSoc?: number;
+  randomization?: boolean;
+  lowPower?: boolean;
+  controllerMode?: ControllerMode;
+  clearManual?: boolean;
+  drive?: { left: number; right: number } | null;
+  motors?: Record<string, number | null>;
+  servos?: Record<string, number | null>;
+  pumps?: Record<string, boolean | null>;
+  relays?: Record<string, boolean | null>;
+  buttons?: Record<string, boolean>;
+  clearFaults?: boolean;
+  faults?: Record<string, SimFaultSpec | null>;
+  goal?: { x: number; y: number };
 }
 
 export type SimEnvKey =
@@ -48,6 +116,10 @@ export interface RobotPoseFrame {
   servoAngles: Record<string, number>;
   /** Servo angle 0..180 for visual horns keyed by servo component id. */
   servoAnglesDeg: Record<string, number>;
+  /** Raw servo joint angles (rad) keyed by MuJoCo joint name when available. */
+  jointAngles?: Record<string, number>;
+  /** Raw servo joint velocities (rad/s) keyed by MuJoCo joint name when available. */
+  jointVelocities?: Record<string, number>;
   bodies: Record<string, BodyPose>;
   sites: Record<string, BodyPose>;
   sensorRays: Record<string, SensorRayViz>;
@@ -148,21 +220,51 @@ export interface PolicyObsTerm {
   name: string;
   scale?: number;
   clip?: number;
+  /** Optional index metadata used by spider obsLayout specs. */
+  index?: number;
+}
+
+export interface PolicyActionSpec {
+  type: 'differential_drive' | 'duty' | 'servo_joints';
+  scale?: number;
+  defaultServoDeg?: number;
+  /** Ordered MuJoCo joint / component IDs for `servo_joints` policies. */
+  jointNames?: string[];
+  /** Neutral servo angle in degrees (default 90). */
+  neutralDeg?: number | number[];
+  /** Symmetric range in degrees around neutralDeg for act in [-1, 1] (default 45). */
+  rangeDeg?: number | number[];
+  /** Optional min/max servo angle bounds in degrees (default [0, 180]). */
+  minDeg?: number | number[];
+  maxDeg?: number | number[];
+  /** Optional per-spec control frequency when nested under action. */
+  controlHz?: number;
+  /** Optional gait phase frequency (Hz) for rhythmic locomotion policies. */
+  gaitHz?: number;
 }
 
 export interface PolicySpec {
+  schemaVersion?: string;
+  id?: string;
   name: string;
-  obs: PolicyObsTerm[];
-  action: { type: 'differential_drive' | 'duty'; scale: number; defaultServoDeg?: number };
-  controlHz: number;
+  obs?: PolicyObsTerm[];
+  /** Alternative observation descriptor emitted by multi-joint trainers. */
+  obsLayout?: Array<string | PolicyObsTerm>;
+  obsDim?: number;
+  actionDim?: number;
+  action: PolicyActionSpec;
+  controlHz?: number;
   inputName?: string;
   outputName?: string;
   hidden?: number[];
   task?: string;
   trainedSteps?: number;
+  /** Optional gait frequency (Hz) if specified at top level. */
+  gaitHz?: number;
   /** Optional mean/std normalization computed by the trainer (if obs is normalized inside the ONNX graph these are omitted). */
   obsMean?: number[];
   obsStd?: number[];
+  metrics?: Record<string, unknown>;
 }
 
 export interface EngineOptions {
@@ -201,9 +303,11 @@ export type ToWorker =
   | { type: 'setRandomization'; enabled: boolean; seed?: number }
   | { type: 'setLowPower'; enabled: boolean }
   | { type: 'setFirmware'; hexBase64?: string; board: string; entry?: string; error?: string }
-  | { type: 'loadPolicy'; onnx: ArrayBuffer; spec: PolicySpec }
+  | { type: 'loadPolicy'; onnx: ArrayBuffer; spec: PolicySpec; source?: 'bundled' | 'uploaded'; autoActivate?: boolean }
+  | { type: 'loadPolicyFromUrl'; policyUrl: string; policySpecUrl: string; autoActivate?: boolean }
   | { type: 'clearPolicy' }
   | { type: 'setController'; mode: ControllerMode }
+  | { type: 'setManualControl'; state: ManualControlState }
   | { type: 'poke'; point: Vec3; dir: Vec3; magnitude: number }
   | { type: 'setButton'; componentId: string; pressed: boolean }
   | { type: 'setSensorValue'; sensorId: string; normalized: number }
@@ -219,7 +323,17 @@ export type FromWorker =
   | { type: 'status'; status: 'idle' | 'running' | 'paused' | 'error'; message?: string }
   | { type: 'error'; message: string }
   | { type: 'serial'; lines: string[] }
-  | { type: 'policyLoaded'; name: string; inputDim: number; outputDim: number; provider: string; warning?: string }
+  | {
+      type: 'policyLoaded';
+      name: string;
+      inputDim: number;
+      outputDim: number;
+      provider: string;
+      actionType?: PolicyActionSpec['type'];
+      source?: 'bundled' | 'uploaded';
+      autoActivate?: boolean;
+      warning?: string;
+    }
   | { type: 'policyCleared' }
   | { type: 'firmwareLoaded'; board: string; entry?: string; ok: boolean; message?: string }
   | { type: 'manifestCompiled'; manifest: DigitalTwinManifest };

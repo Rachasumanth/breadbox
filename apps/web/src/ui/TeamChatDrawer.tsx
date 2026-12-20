@@ -453,7 +453,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
         <div className="commit-composer">
           {isLocalProject && (
             <div className="auth-error" role="status" data-testid="chat-local-notice">
-              <Icon name="warning" size={13} /> This project is stored only on this device. Sign in with email to save it to the cloud and use Team Chat &amp; Commits.
+              <Icon name="warning" size={13} /> This project is stored only on this device. Sign in with Google to save it to the cloud and use Team Chat &amp; Commits.
             </div>
           )}
           {!isLocalProject && (
@@ -488,7 +488,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
               className="btn btn-primary btn-sm"
               onClick={() => void doCommit()}
               disabled={isLocalProject || role === 'viewer' || !uncommitted?.hasChanges || committing}
-              title={isLocalProject ? 'Sign in with email to commit snapshots' : role === 'viewer' ? 'Viewers cannot commit' : !uncommitted?.hasChanges ? 'No uncommitted changes' : 'Create a named snapshot'}
+              title={isLocalProject ? 'Sign in with Google to commit snapshots' : role === 'viewer' ? 'Viewers cannot commit' : !uncommitted?.hasChanges ? 'No uncommitted changes' : 'Create a named snapshot'}
             >
               {committing ? <Spinner small /> : <Icon name="save" size={13} />} Commit
             </button>
@@ -610,7 +610,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
                 notifyTyping();
               }}
               onKeyDown={(e) => e.key === 'Enter' && void send()}
-              placeholder={isLocalProject ? 'Sign in with email to chat' : role === 'viewer' ? 'Viewers cannot chat' : 'Message your team… use @part or #net:id'}
+              placeholder={isLocalProject ? 'Sign in with Google to chat' : role === 'viewer' ? 'Viewers cannot chat' : 'Message your team… use @part or #net:id'}
               aria-label="Team chat message"
               disabled={isLocalProject || role === 'viewer'}
             />

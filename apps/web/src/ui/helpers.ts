@@ -223,6 +223,7 @@ export function round2(n: number): number {
 // ── Nets & wires ─────────────────────────────────────────────────────────────
 
 export const WIRE_COLORS = [
+  { id: 'auto', label: 'Auto (Smart)', hex: '#0070F3' },
   { id: 'red', label: 'Red (+5V)', hex: '#E02424' },
   { id: 'black', label: 'Black (GND)', hex: '#1A1A1A' },
   { id: 'yellow', label: 'Yellow (Signal)', hex: '#E8B100' },

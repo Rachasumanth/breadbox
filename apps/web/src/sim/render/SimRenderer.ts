@@ -11,6 +11,7 @@ import {
 import type { SimEngineClient } from '../SimEngineClient';
 import type { SimFrame } from '../protocol';
 import { RobotAssembly, physToThreeQuat, toThree, type CadPreviewItem } from './robotAssembly';
+import { RIG_CAMERA_FRAMING, readRigType } from '../../render3d/proceduralRigs';
 import { GpuRaycastBatch } from './raycastCompute';
 import { arenaUi, moveEntity, placeObstacle, removeEntity } from '../arena/arenaStore';
 
@@ -130,6 +131,7 @@ export class SimRenderer {
     rayGeo.setDrawRange(0, 0);
     this.rayLines = new THREE.LineSegments(rayGeo, new THREE.LineBasicMaterial({ color: 0xff6b1a, transparent: true, opacity: 0.95 }));
     this.rayLines.frustumCulled = false;
+    this.rayLines.visible = false;
     this.scene.add(this.rayLines);
 
     const ptGeo = new THREE.BufferGeometry();
@@ -137,6 +139,7 @@ export class SimRenderer {
     ptGeo.setDrawRange(0, 0);
     this.rayPoints = new THREE.Points(ptGeo, new THREE.PointsMaterial({ color: 0xe02424, size: 0.018, sizeAttenuation: true }));
     this.rayPoints.frustumCulled = false;
+    this.rayPoints.visible = false;
     this.scene.add(this.rayPoints);
 
     const gpuGeo = new THREE.BufferGeometry();
@@ -248,7 +251,7 @@ export class SimRenderer {
     renderer.setSize(w, h);
     renderer.shadowMap.enabled = true;
     try {
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
     } catch {
       /* ignore */
     }
@@ -262,10 +265,25 @@ export class SimRenderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const isStatic = !this.manifest.robot.mobile;
+    const rigType = readRigType(this.manifest);
     const spawn = this.arena.spawn;
     const spawnRoot = toThree([spawn.x, spawn.y, this.manifest.robot.spawnZ + Math.max(0, spawn.z ?? 0)]);
     const defaultTarget = new THREE.Vector3();
-    if (isStatic) {
+    if (rigType) {
+      const framing = RIG_CAMERA_FRAMING[rigType];
+      const baseY = rigType === 'rl-robot-spider' || rigType === 'robot-dog' ? 0 : spawnRoot.y;
+      defaultTarget.set(
+        spawnRoot.x + framing.target[0],
+        baseY + framing.target[1],
+        spawnRoot.z + framing.target[2],
+      );
+      this.camera.position.set(
+        spawnRoot.x + framing.pos[0],
+        baseY + framing.pos[1],
+        spawnRoot.z + framing.pos[2],
+      );
+      if (framing.follow) this.cameraMode = 'follow';
+    } else if (isStatic) {
       defaultTarget.set(spawnRoot.x, spawnRoot.y + 0.1, spawnRoot.z);
       this.camera.position.set(spawnRoot.x + 0.36, spawnRoot.y + 0.34, spawnRoot.z + 0.52);
     } else {
@@ -316,6 +334,7 @@ export class SimRenderer {
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 0.25;
     this.controls.maxDistance = 8;
+    this.controls.enabled = this.cameraMode === 'orbit';
     this.controls.update();
 
     this.buildArena();
@@ -706,13 +725,20 @@ export class SimRenderer {
       this.camera.lookAt(root.x, 0, root.z);
       return;
     }
-    // follow
+    // follow — keep spider/dog well-framed using shared RIG_CAMERA_FRAMING offsets
     const q = physToThreeQuat(frame.pose.rootQuat);
     const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
     const left = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
-    const desired = root.clone().addScaledVector(fwd, -0.62).addScaledVector(left, 0.22).add(new THREE.Vector3(0, 0.36, 0));
-    this.camera.position.lerp(desired, Math.min(1, dt * 4));
-    const target = root.clone().addScaledVector(fwd, 0.12).add(new THREE.Vector3(0, 0.04, 0));
+    const rigType = readRigType(this.manifest);
+    const f = rigType ? RIG_CAMERA_FRAMING[rigType].follow : undefined;
+    const backDist = f?.backDist ?? -0.62;
+    const sideDist = f?.sideDist ?? 0.26;
+    const upDist = f?.upDist ?? 0.34;
+    const lookAhead = f?.lookAhead ?? 0.10;
+    const lookUp = f?.lookUp ?? 0.04;
+    const desired = root.clone().addScaledVector(fwd, backDist).addScaledVector(left, sideDist).add(new THREE.Vector3(0, upDist, 0));
+    this.camera.position.lerp(desired, Math.min(1, dt * 5));
+    const target = root.clone().addScaledVector(fwd, lookAhead).add(new THREE.Vector3(0, lookUp, 0));
     this.camera.lookAt(target);
   }
 
@@ -739,7 +765,9 @@ export class SimRenderer {
     rayPos.needsUpdate = true;
     ptPos.needsUpdate = true;
     this.rayLines.geometry.setDrawRange(0, seg * 2);
+    this.rayLines.visible = seg > 0;
     this.rayPoints.geometry.setDrawRange(0, pts);
+    this.rayPoints.visible = pts > 0;
 
     // Velocity vector
     const root = toThree(frame.pose.rootPos);
@@ -818,7 +846,6 @@ export class SimRenderer {
       this.gpuScanLines.geometry.setDrawRange(0, 0);
     } else if (this.gpuRaycast?.available && now - this.lastGpuScan > 220) {
       this.lastGpuScan = now;
-      this.gpuScanLines.visible = true;
       const yaw = Math.atan2(2 * (frame.pose.rootQuat[0] * frame.pose.rootQuat[3] + frame.pose.rootQuat[1] * frame.pose.rootQuat[2]), 1 - 2 * (frame.pose.rootQuat[2] ** 2 + frame.pose.rootQuat[3] ** 2));
       const origin: PhysVec3 = [frame.pose.rootPos[0], frame.pose.rootPos[1], 0.12];
       const rays = GpuRaycastBatch.fanRays(origin, yaw, 48, 2.5, Math.PI * 0.9);
@@ -835,6 +862,7 @@ export class SimRenderer {
         }
         arr.needsUpdate = true;
         this.gpuScanLines.geometry.setDrawRange(0, hits.length * 2);
+        this.gpuScanLines.visible = hits.length > 0;
       });
     }
   }

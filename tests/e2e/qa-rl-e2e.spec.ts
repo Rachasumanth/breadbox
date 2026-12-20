@@ -27,11 +27,8 @@ async function openRlStudio(page: Page) {
 async function completeEmailAuth(page: Page, email: string) {
   await page.locator('input[aria-label="Email address"]').waitFor({ timeout: 10_000 });
   await page.locator('input[aria-label="Email address"]').fill(email);
-  await page.locator('.auth-card button', { hasText: /Send 6-digit code/i }).click();
-  await page.locator('[data-testid="dev-otp"]').waitFor({ timeout: 10_000 });
-  const code = await page.locator('[data-testid="dev-otp"]').innerText();
-  await page.locator('input[aria-label="6-digit verification code"]').fill(code);
-  await page.locator('.auth-card button', { hasText: /Verify & continue/i }).click();
+  await page.locator('[data-testid="dev-login-btn"]').click();
+  await expect(page.locator('[data-testid="google-auth-card"]')).toHaveCount(0, { timeout: 15_000 });
 }
 
 test.describe('QA — real tiny RL training, detached persistence, artifacts & browser inference', () => {

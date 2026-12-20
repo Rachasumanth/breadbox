@@ -36,14 +36,17 @@ import {
 import type { PartLookup } from '@breadbox/schema';
 import { MujocoRuntime, type MujocoModule } from './engine/mujocoRuntime';
 import { AvrMcuBridge, isSupportedAvrBoard, unsupportedBoardMessage } from './engine/mcuBridge';
-import { PolicyRuntime, buildObservation } from './engine/policyRuntime';
+import { PolicyRuntime, buildObservation, getPolicyObsTerms, mapServoJointActions, normalizePolicySpec } from './engine/policyRuntime';
 import { randomizeTwin, type RandomizationScales } from './engine/domainRandomizer';
 import {
   FRAME_EVERY,
   STEP_DT,
   STEP_HZ,
+  clampManualDrive,
+  createEmptyManualControl,
   type ControllerMode,
   type FromWorker,
+  type ManualControlState,
   type PolicySpec,
   type SensorRayViz,
   type SimEnvKey,
@@ -88,6 +91,7 @@ let catalogParts: any[] = [];
 let catalogLookup: PartLookup | null = null;
 
 let controllerMode: ControllerMode = 'firmware';
+let manualControl: ManualControlState = createEmptyManualControl();
 let paused = false;
 let timeScale = 1;
 let initialSoc = 0.85;
@@ -115,6 +119,7 @@ let lastSensorRays: Record<string, SensorRayViz> = {};
 let lastCollision: { collision: boolean; colliderId: string | null } = { collision: false, colliderId: null };
 let lastUltrasonicM = 4;
 let lastRootVel: Vec3 = [0, 0, 0];
+let lastRootAngVel: Vec3 = [0, 0, 0];
 let lastRootPose = { pos: [0, 0, 0] as Vec3, quat: [1, 0, 0, 0] as Quat };
 let lastImu = { accel: [0, 0, 9.81] as Vec3, gyro: [0, 0, 0] as Vec3 };
 let lastServoTargets: Record<string, number> = {};
@@ -215,7 +220,9 @@ function pushEnvPhysicalToMcu(simAny: any, key: SimEnvKey, value: number): void 
 }
 
 let prevAction: [number, number] = [0, 0];
-let policyActions: [number, number] = [0, 0];
+let policyActions: number[] = [0, 0];
+let policyServoTargets: Record<string, number> = {};
+let policyStartSimTime = 0;
 let policyAccum = 0;
 let policyInFlight = false;
 
@@ -340,6 +347,8 @@ function resetSim(): void {
   servoStallState.clear();
   stuckSensorValues.clear();
   stuckUltraValues.clear();
+  manualControl = createEmptyManualControl();
+  buttonInputs.clear();
   lastServoDeg.clear();
   lastServoTargets = {};
   lastServos = {};
@@ -353,9 +362,12 @@ function resetSim(): void {
   lastCollision = { collision: false, colliderId: null };
   lastUltrasonicM = 4;
   lastRootVel = [0, 0, 0];
+  lastRootAngVel = [0, 0, 0];
   lastImu = { accel: [0, 0, 9.81], gyro: [0, 0, 0] };
   prevAction = [0, 0];
   policyActions = [0, 0];
+  policyServoTargets = {};
+  policyStartSimTime = 0;
   policyAccum = 0;
   policyInFlight = false;
   if (mcu) {
@@ -465,7 +477,12 @@ function readSensorsAndFeed(): void {
           st = { queue: [], rays: reading.rays, hit: reading.hit, colliderId: reading.colliderId };
           ultraState.set(s.id, st);
         }
-        const rawDist = envExtra.distanceM !== undefined ? clamp(envExtra.distanceM, params.minM, params.maxM) : reading.distanceM;
+        const distOverride = sensorOverrides.get(s.id) ?? sensorOverrides.get(s.componentId);
+        const rawDist = distOverride !== undefined
+          ? clamp(params.minM + clamp(distOverride, 0, 1) * (params.maxM - params.minM), params.minM, params.maxM)
+          : envExtra.distanceM !== undefined
+            ? clamp(envExtra.distanceM, params.minM, params.maxM)
+            : reading.distanceM;
         st.queue.push({ t: simTime, d: rawDist });
         while (st.queue.length > 64) st.queue.shift();
         const cutoff = simTime - params.latencyMs / 1000;
@@ -502,7 +519,7 @@ function readSensorsAndFeed(): void {
         const dists: number[] = [];
         for (let i = 0; i < dirs.length; i++) {
           const wd = quatRotate(pose.quat, dirs[i]);
-          const d = envExtra.distanceM !== undefined ? delayed : (reading.rays[i] ?? params.maxM);
+          const d = (distOverride !== undefined || envExtra.distanceM !== undefined) ? delayed : (reading.rays[i] ?? params.maxM);
           dists.push(d);
           ends.push([pose.pos[0] + wd[0] * d, pose.pos[1] + wd[1] * d, pose.pos[2] + wd[2] * d]);
         }
@@ -515,7 +532,13 @@ function readSensorsAndFeed(): void {
           threshold: num(s.params.threshold, 0.5),
           digitalHighOnDark: s.params.digitalHighOnDark !== false,
         });
-        let dig = reading.digital;
+        const btnIr =
+          buttonInputs.get(s.id) ??
+          buttonInputs.get(s.componentId) ??
+          manualControl.buttons[s.id] ??
+          manualControl.buttons[s.componentId];
+        const ovIr = sensorOverrides.get(s.id) ?? sensorOverrides.get(s.componentId);
+        let dig = btnIr !== undefined ? (btnIr ? 1 : 0) : ovIr !== undefined ? (ovIr >= 0.5 ? 1 : 0) : reading.digital;
         let label = dig ? 'LINE' : 'FLOOR';
         if (fault?.type === 'open' || fault?.type === 'short_gnd') {
           dig = 0;
@@ -589,8 +612,13 @@ function readSensorsAndFeed(): void {
         } else if (env?.temperatureC !== undefined && /temp|dht|lm35|ds18|bme|bmp|therm/.test(sensorName)) {
           envFallback = clamp((env.temperatureC + 10) / 60, 0, 1);
         }
+        const btnEnv =
+          buttonInputs.get(s.id) ??
+          buttonInputs.get(s.componentId) ??
+          manualControl.buttons[s.id] ??
+          manualControl.buttons[s.componentId];
         const manual = sensorOverrides.get(s.id) ?? sensorOverrides.get(s.componentId);
-        let n = clamp(manual ?? envFallback ?? num(s.params.defaultNormalized, 0.5), 0, 1);
+        let n = btnEnv !== undefined ? (btnEnv ? 1 : 0) : clamp(manual ?? envFallback ?? num(s.params.defaultNormalized, 0.5), 0, 1);
         let label = n.toFixed(2);
         if (fault?.type === 'open') {
           n = 0;
@@ -638,8 +666,62 @@ interface ControlOut {
   pumps: Record<string, boolean>;
 }
 
+function findServoJointMeta(name: string): { jointId: string; actuatorId: string; componentId: string; id: string } | null {
+  if (!activeManifest) return null;
+  for (const s of activeManifest.robot.servos) {
+    if (s.id === name || s.componentId === name || s.jointId === name) {
+      return { id: s.id, componentId: s.componentId, jointId: s.jointId, actuatorId: s.actuatorId };
+    }
+  }
+  const extra = (activeManifest as unknown as { servoJoints?: Array<{ componentId: string; jointName: string; actuatorName: string }> }).servoJoints;
+  if (Array.isArray(extra)) {
+    for (const j of extra) {
+      if (j.componentId === name || j.jointName === name) {
+        return { id: j.componentId, componentId: j.componentId, jointId: j.jointName, actuatorId: j.actuatorName };
+      }
+    }
+  }
+  return null;
+}
+
 function featureValue(name: string, rootPose: { pos: Vec3; quat: Quat }, omega: Record<string, number>, e: SolverOutput | null): number {
   if (!activeManifest) return 0;
+  // Spider / legged servo-joint RL observation terms (matches backend/rl_engine/spider/spider.xml)
+  if (name.startsWith('joint_pos_')) {
+    const jName = name.slice('joint_pos_'.length);
+    const meta = findServoJointMeta(jName);
+    if (runtime) return runtime.jointQpos(meta?.jointId ?? jName);
+    return 0;
+  }
+  if (name.startsWith('joint_vel_')) {
+    const jName = name.slice('joint_vel_'.length);
+    const meta = findServoJointMeta(jName);
+    if (runtime) return runtime.jointQvel(meta?.jointId ?? jName);
+    return 0;
+  }
+  if (name === 'base_roll') {
+    const [w, x, y, z] = rootPose.quat;
+    return Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
+  }
+  if (name === 'base_pitch') {
+    const [w, x, y, z] = rootPose.quat;
+    return Math.asin(clamp(2 * (w * y - z * x), -1, 1));
+  }
+  if (name === 'base_height') {
+    return rootPose.pos[2];
+  }
+  if (name === 'base_vx_local' || name === 'base_vy_local') {
+    const localVel = quatRotate(quatConj(rootPose.quat), lastRootVel);
+    return name === 'base_vx_local' ? localVel[0] : localVel[1];
+  }
+  if (name === 'base_wx') return lastRootAngVel[0];
+  if (name === 'base_wy') return lastRootAngVel[1];
+  if (name === 'base_wz') return lastRootAngVel[2];
+  if (name === 'phase_sin' || name === 'phase_cos') {
+    const gaitHz = policy?.spec.gaitHz ?? policy?.spec.action?.gaitHz ?? 1.5;
+    const phase = 2 * Math.PI * gaitHz * Math.max(0, simTime - policyStartSimTime);
+    return name === 'phase_sin' ? Math.sin(phase) : Math.cos(phase);
+  }
   const motors = activeManifest.robot.motors;
   const left = motors.find((m) => m.side === 'left') ?? motors[0];
   const right = motors.find((m) => m.side === 'right') ?? motors[1] ?? left;
@@ -794,9 +876,12 @@ function runControllerFull(rootPose: { pos: Vec3; quat: Quat }, omega: Record<st
 
   if (controllerMode === 'policy' && policy) {
     policyAccum += STEP_DT;
-    const interval = 1 / Math.max(1, policy.spec.controlHz || 20);
-    if (policyAccum >= interval && !policyInFlight) {
-      policyAccum = policyAccum % interval;
+    const hz = policy.spec.controlHz ?? policy.spec.action?.controlHz ?? 20;
+    const interval = 1 / Math.max(1, hz);
+    const isServoPolicy = policy.spec.action?.type === 'servo_joints';
+    // Advance exact step cadence with a small epsilon so 12 * (1/240) === 1/20 never misses a tick from float rounding.
+    if (policyAccum + 1e-9 >= interval && !policyInFlight) {
+      policyAccum = Math.max(0, policyAccum - interval);
       try {
         const p = policy;
         const obs = buildObservation(p.spec, (name) => featureValue(name, rootPose, omega, e));
@@ -805,14 +890,30 @@ function runControllerFull(rootPose: { pos: Vec3; quat: Quat }, omega: Record<st
         p.run(obs)
           .then((act) => {
             if (policy !== p) return;
-            const sc = p.spec.action?.scale ?? 1;
-            policyActions = [clamp((act[0] ?? 0) * sc, -1, 1), clamp((act[1] ?? 0) * sc, -1, 1)];
-            prevAction = [policyActions[0], policyActions[1]];
+            if (p.spec.action?.type === 'servo_joints') {
+              const fallbackNames = activeManifest?.robot.servos.map((s) => s.componentId) ?? [];
+              const mapped = mapServoJointActions(p.spec, act, fallbackNames);
+              const nextTargets: Record<string, number> = {};
+              const nextActions: number[] = [];
+              for (const t of mapped) {
+                nextTargets[t.jointName] = t.targetDeg;
+                nextActions.push(t.action);
+              }
+              policyServoTargets = nextTargets;
+              policyActions = nextActions;
+              prevAction = [nextActions[0] ?? 0, nextActions[1] ?? 0];
+            } else {
+              const sc = p.spec.action?.scale ?? 1;
+              const a0 = clamp((act[0] ?? 0) * sc, -1, 1);
+              const a1 = clamp((act[1] ?? 0) * sc, -1, 1);
+              policyActions = [a0, a1];
+              prevAction = [a0, a1];
+            }
           })
           .catch((err) => {
             if (policy !== p) return;
             pushSerialLine(`[policy] inference error: ${(err as Error)?.message ?? String(err)}`);
-            policyActions = [0, 0];
+            policyActions = isServoPolicy ? [] : [0, 0];
           })
           .finally(() => {
             if (policy === p) policyInFlight = false;
@@ -820,20 +921,90 @@ function runControllerFull(rootPose: { pos: Vec3; quat: Quat }, omega: Record<st
       } catch (err) {
         policyInFlight = false;
         pushSerialLine(`[policy] inference error: ${(err as Error).message}`);
-        policyActions = [0, 0];
+        policyActions = isServoPolicy ? [] : [0, 0];
       }
     }
-    motors.forEach((m, i) => {
-      const a = m.side === 'right' ? policyActions[1] : m.side === 'left' ? policyActions[0] : policyActions[i] ?? 0;
-      out.duties[m.id] = { duty: a, brake: false };
-    });
-    for (const s of servos) {
-      const actual = actualServoDeg(s);
-      const target = clamp(policy.spec.action?.defaultServoDeg ?? 90, 0, 180);
-      out.servoInputs[s.id] = { targetDeg: target, actualDeg: actual, stalled: false };
+    if (isServoPolicy) {
+      for (const m of motors) out.duties[m.id] = { duty: 0, brake: false };
+      for (let i = 0; i < servos.length; i++) {
+        const s = servos[i];
+        const actual = actualServoDeg(s);
+        const neutral = typeof policy.spec.action?.neutralDeg === 'number'
+          ? policy.spec.action.neutralDeg
+          : Array.isArray(policy.spec.action?.neutralDeg)
+            ? (policy.spec.action.neutralDeg[i] ?? 90)
+            : (policy.spec.action?.defaultServoDeg ?? 90);
+        const target =
+          policyServoTargets[s.id] ??
+          policyServoTargets[s.componentId] ??
+          policyServoTargets[s.jointId] ??
+          neutral;
+        out.servoInputs[s.id] = { targetDeg: clamp(target, 0, 180), actualDeg: actual, stalled: false };
+      }
+    } else {
+      motors.forEach((m, i) => {
+        const a = m.side === 'right' ? (policyActions[1] ?? 0) : m.side === 'left' ? (policyActions[0] ?? 0) : (policyActions[i] ?? 0);
+        out.duties[m.id] = { duty: a, brake: false };
+      });
+      for (const s of servos) {
+        const actual = actualServoDeg(s);
+        const target = clamp(policy.spec.action?.defaultServoDeg ?? 90, 0, 180);
+        out.servoInputs[s.id] = { targetDeg: target, actualDeg: actual, stalled: false };
+      }
     }
     for (const r of activeManifest.electrical.relays) out.relays[r.id] = false;
     for (const p of activeManifest.electrical.pumps) out.pumps[p.id] = false;
+    return out;
+  }
+
+  if (controllerMode === 'manual') {
+    const drive = manualControl.drive ? clampManualDrive(manualControl.drive.left, manualControl.drive.right) : null;
+    motors.forEach((m, i) => {
+      const f = faultFor(m.componentId, m.id);
+      if (f?.type === 'open' || f?.type === 'short_gnd') {
+        out.duties[m.id] = { duty: 0, brake: false };
+        return;
+      }
+      let duty = 0;
+      if (Object.prototype.hasOwnProperty.call(manualControl.motors, m.id)) {
+        const raw = manualControl.motors[m.id];
+        duty = Number.isFinite(raw) ? clamp(raw, -1, 1) : 0;
+      } else if (drive) {
+        const key = `${m.id} ${m.componentId}`.toLowerCase();
+        const isLeft = m.side === 'left' || /\bleft\b|_l$|^l_/.test(key);
+        const isRight = m.side === 'right' || /\bright\b|_r$|^r_/.test(key);
+        duty = isRight ? drive.right : isLeft ? drive.left : i % 2 === 0 ? drive.left : drive.right;
+      }
+      if (Math.abs(duty) < 0.005) duty = 0;
+      out.duties[m.id] = { duty, brake: false };
+    });
+    for (const s of servos) {
+      const f = faultFor(s.componentId, s.id);
+      const actual = actualServoDeg(s);
+      if (f?.type === 'open' || f?.type === 'short_gnd') {
+        out.servoInputs[s.id] = { targetDeg: actual, actualDeg: actual, stalled: false };
+        continue;
+      }
+      const hasOverride = Object.prototype.hasOwnProperty.call(manualControl.servos, s.id);
+      const rawDeg = hasOverride ? manualControl.servos[s.id] : (lastServoTargets[s.id] ?? lastServoDeg.get(s.id) ?? 90);
+      const target = clamp(Number.isFinite(rawDeg) ? rawDeg : 90, 0, 180);
+      lastServoDeg.set(s.id, target);
+      out.servoInputs[s.id] = { targetDeg: target, actualDeg: actual, stalled: f?.type === 'stall' };
+    }
+    for (const r of activeManifest.electrical.relays) {
+      const f = faultFor(r.componentId, r.id);
+      const on = Object.prototype.hasOwnProperty.call(manualControl.relays, r.id) ? !!manualControl.relays[r.id] : false;
+      out.relays[r.id] = f?.type === 'open' || f?.type === 'short_gnd' ? false : on;
+    }
+    for (const p of activeManifest.electrical.pumps) {
+      const f = faultFor(p.componentId, p.id);
+      const on = Object.prototype.hasOwnProperty.call(manualControl.pumps, p.id)
+        ? !!manualControl.pumps[p.id]
+        : p.relayId
+          ? !!out.relays[p.relayId]
+          : false;
+      out.pumps[p.id] = f?.type === 'open' || f?.type === 'short_gnd' ? false : on;
+    }
     return out;
   }
 
@@ -863,7 +1034,8 @@ function stepOnceInternal(): void {
   lastRootAccel = [lastRootAccel[0] * 0.7 + accel[0] * 0.3, lastRootAccel[1] * 0.7 + accel[1] * 0.3, lastRootAccel[2] * 0.7 + accel[2] * 0.3];
   prevRootVelForAccel = vel;
   lastRootVel = vel;
-  lastYawRate = runtime.rootYawRate();
+  lastRootAngVel = runtime.rootAngularVelocity();
+  lastYawRate = lastRootAngVel[2];
 
   const omega: Record<string, number> = {};
   for (const m of twin.robot.motors) omega[m.id] = runtime.jointQvel(m.jointId);
@@ -1067,10 +1239,33 @@ function buildPoseFrame() {
   }
   const servoAngles: Record<string, number> = {};
   const servoAnglesDeg: Record<string, number> = {};
+  const jointAngles: Record<string, number> = {};
+  const jointVelocities: Record<string, number> = {};
   for (const s of twin.robot.servos) {
     const rad = rt.jointQpos(s.jointId);
+    const vel = rt.jointQvel(s.jointId);
+    const deg = clamp((rad * 180) / Math.PI + 90, 0, 180);
     servoAngles[s.id] = rad;
-    servoAnglesDeg[s.id] = clamp((rad * 180) / Math.PI + 90, 0, 180);
+    servoAngles[s.componentId] = rad;
+    servoAnglesDeg[s.id] = deg;
+    servoAnglesDeg[s.componentId] = deg;
+    jointAngles[s.jointId] = rad;
+    jointAngles[s.componentId] = rad;
+    jointVelocities[s.jointId] = vel;
+    jointVelocities[s.componentId] = vel;
+  }
+  const extraServoJoints = (twin as unknown as { servoJoints?: Array<{ componentId: string; jointName: string }> }).servoJoints;
+  if (Array.isArray(extraServoJoints)) {
+    for (const j of extraServoJoints) {
+      if (!(j.jointName in jointAngles)) {
+        const rad = rt.jointQpos(j.jointName);
+        const vel = rt.jointQvel(j.jointName);
+        jointAngles[j.jointName] = rad;
+        jointVelocities[j.jointName] = vel;
+        servoAngles[j.componentId] = rad;
+        servoAnglesDeg[j.componentId] = clamp((rad * 180) / Math.PI + 90, 0, 180);
+      }
+    }
   }
   const bodies: Record<string, { pos: Vec3; quat: Quat }> = {};
   for (const b of twin.robot.bodies) {
@@ -1091,6 +1286,8 @@ function buildPoseFrame() {
     wheelOmega,
     servoAngles,
     servoAnglesDeg,
+    jointAngles,
+    jointVelocities,
     bodies,
     sites,
     sensorRays: lastSensorRays,
@@ -1501,20 +1698,30 @@ async function handleMessage(msg: ToWorker): Promise<void> {
       }
       case 'loadPolicy': {
         try {
-          const res = await PolicyRuntime.create(msg.onnx, msg.spec as PolicySpec);
+          const normalized = normalizePolicySpec(msg.spec);
+          const res = await PolicyRuntime.create(msg.onnx, normalized);
           await policy?.dispose();
           policy = res.runtime;
-          controllerMode = 'policy';
+          const shouldActivate = msg.autoActivate !== false;
+          if (shouldActivate) controllerMode = 'policy';
           prevAction = [0, 0];
-          policyActions = [0, 0];
+          policyActions = normalized.action?.type === 'servo_joints' ? [] : [0, 0];
+          policyServoTargets = {};
+          policyStartSimTime = simTime;
           policyAccum = 0;
           policyInFlight = false;
+          const inputDim = getPolicyObsTerms(normalized).length;
+          const outputDim = normalized.actionDim ?? (normalized.action?.jointNames?.length || 2);
+          pushSerialLine(`[policy] loaded ${normalized.name} (${normalized.action?.type ?? 'differential_drive'}, ${inputDim}→${outputDim}, ${res.runtime.provider})`);
           post({
             type: 'policyLoaded',
-            name: msg.spec.name,
-            inputDim: msg.spec.obs.length,
-            outputDim: 2,
+            name: normalized.name,
+            inputDim,
+            outputDim,
             provider: res.runtime.provider,
+            actionType: normalized.action?.type,
+            ...(msg.source ? { source: msg.source } : {}),
+            autoActivate: shouldActivate,
             ...(res.warning ? { warning: res.warning } : {}),
           });
           emitFrame(performance.now(), 0, 0, true);
@@ -1523,11 +1730,51 @@ async function handleMessage(msg: ToWorker): Promise<void> {
         }
         break;
       }
+      case 'loadPolicyFromUrl': {
+        try {
+          const [specRes, onnxRes] = await Promise.all([fetch(msg.policySpecUrl), fetch(msg.policyUrl)]);
+          if (!specRes.ok) throw new Error(`Policy spec fetch failed (${specRes.status}): ${msg.policySpecUrl}`);
+          if (!onnxRes.ok) throw new Error(`Policy ONNX fetch failed (${onnxRes.status}): ${msg.policyUrl}`);
+          const rawSpec = await specRes.json();
+          const onnx = await onnxRes.arrayBuffer();
+          const normalized = normalizePolicySpec(rawSpec);
+          const res = await PolicyRuntime.create(onnx, normalized);
+          await policy?.dispose();
+          policy = res.runtime;
+          const shouldActivate = msg.autoActivate !== false;
+          if (shouldActivate) controllerMode = 'policy';
+          prevAction = [0, 0];
+          policyActions = normalized.action?.type === 'servo_joints' ? [] : [0, 0];
+          policyServoTargets = {};
+          policyStartSimTime = simTime;
+          policyAccum = 0;
+          policyInFlight = false;
+          const inputDim = getPolicyObsTerms(normalized).length;
+          const outputDim = normalized.actionDim ?? (normalized.action?.jointNames?.length || 2);
+          pushSerialLine(`[policy] loaded bundled ${normalized.name} (${normalized.action?.type ?? 'differential_drive'}, ${inputDim}→${outputDim}, ${res.runtime.provider})`);
+          post({
+            type: 'policyLoaded',
+            name: normalized.name,
+            inputDim,
+            outputDim,
+            provider: res.runtime.provider,
+            actionType: normalized.action?.type,
+            source: 'bundled',
+            autoActivate: shouldActivate,
+            ...(res.warning ? { warning: res.warning } : {}),
+          });
+          emitFrame(performance.now(), 0, 0, true);
+        } catch (e) {
+          post({ type: 'error', message: `Bundled policy load failed: ${(e as Error).message}` });
+        }
+        break;
+      }
       case 'clearPolicy': {
         await policy?.dispose();
         policy = null;
         policyInFlight = false;
         policyActions = [0, 0];
+        policyServoTargets = {};
         if (controllerMode === 'policy') controllerMode = mcu ? 'firmware' : 'idle';
         post({ type: 'policyCleared' });
         emitFrame(performance.now(), 0, 0, true);
@@ -1540,8 +1787,39 @@ async function handleMessage(msg: ToWorker): Promise<void> {
           emitFrame(performance.now(), 0, 0, true);
           break;
         }
+        if (controllerMode === 'manual' && msg.mode !== 'manual' && manualControl.drive) {
+          manualControl = { ...manualControl, drive: null };
+        }
         controllerMode = msg.mode;
         emitFrame(performance.now(), 0, 0, true);
+        break;
+      }
+      case 'setManualControl': {
+        const next = msg.state ?? createEmptyManualControl();
+        const prevButtons = manualControl.buttons;
+        const nextButtons = { ...(next.buttons ?? {}) };
+        manualControl = {
+          drive: next.drive ? clampManualDrive(next.drive.left, next.drive.right) : null,
+          motors: { ...(next.motors ?? {}) },
+          servos: { ...(next.servos ?? {}) },
+          pumps: { ...(next.pumps ?? {}) },
+          relays: { ...(next.relays ?? {}) },
+          buttons: nextButtons,
+        };
+        const btnIds = new Set([...Object.keys(prevButtons), ...Object.keys(nextButtons)]);
+        for (const cid of btnIds) {
+          const pressed = !!nextButtons[cid];
+          if (pressed === !!prevButtons[cid] && buttonInputs.has(cid) === Object.prototype.hasOwnProperty.call(nextButtons, cid)) {
+            continue;
+          }
+          if (Object.prototype.hasOwnProperty.call(nextButtons, cid)) {
+            buttonInputs.set(cid, pressed);
+          } else {
+            buttonInputs.delete(cid);
+          }
+          mcu?.pressButton(cid, pressed);
+        }
+        if (paused) emitFrame(performance.now(), 0, 0, true);
         break;
       }
       case 'poke': {
@@ -1554,6 +1832,10 @@ async function handleMessage(msg: ToWorker): Promise<void> {
       }
       case 'setButton': {
         buttonInputs.set(msg.componentId, msg.pressed);
+        manualControl = {
+          ...manualControl,
+          buttons: { ...manualControl.buttons, [msg.componentId]: !!msg.pressed },
+        };
         mcu?.pressButton(msg.componentId, msg.pressed);
         break;
       }

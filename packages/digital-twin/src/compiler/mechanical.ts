@@ -9,7 +9,9 @@ import type {
   MotorDef,
   Placement,
   Quat,
+  RigType,
   ServoDef,
+  ServoJointMeta,
   SiteDef,
   Vec3,
   WheelDef,
@@ -51,6 +53,7 @@ export interface MechanicalBuildResult {
   actuators: ActuatorDef[];
   motors: MotorDef[];
   servos: ServoDef[];
+  servoJoints: ServoJointMeta[];
   wheels: WheelDef[];
   placements: Record<string, Placement>;
   totalMassKg: number;
@@ -138,6 +141,654 @@ function shelfPack(
   return { placements: out, ok };
 }
 
+function yawQuat(rad: number): Quat {
+  return [r4(Math.cos(rad / 2)), 0, 0, r4(Math.sin(rad / 2))];
+}
+
+function buildServoJointMeta(s: ServoDef, jointName: string, actuatorName: string, minDeg?: number, maxDeg?: number): ServoJointMeta {
+  const half = s.electrical.angleRangeDeg / 2;
+  return {
+    componentId: s.componentId,
+    jointName,
+    actuatorName,
+    pin: s.signalPin,
+    neutralDeg: 90,
+    minDeg: minDeg ?? Math.max(0, 90 - half),
+    maxDeg: maxDeg ?? Math.min(180, 90 + half),
+  };
+}
+
+/**
+ * Exact 8-DOF quadruped spider matching backend/rl_engine/spider/spider.xml so
+ * PPO policies trained in Python transfer 1:1 to MuJoCo WASM in the browser.
+ */
+function buildSpiderMechanical(
+  doc: ProjectDoc,
+  catalog: PartLookup,
+  electrical: ElectricalBuildResult,
+  warnings: Array<{ code: string; message: string }>,
+): MechanicalBuildResult {
+  const partOf = (cid: string) => catalog.get(doc.components[cid]?.partId ?? '');
+  const kindOf = (cid: string) => partOf(cid)?.behavioral?.kind ?? 'other';
+  const comps = Object.entries(doc.components);
+  const ultrasonicComp = comps.find(([cid]) => kindOf(cid) === 'hc_sr04')?.[0] ?? null;
+  const hasCustomCad = Array.isArray(doc.build?.cad) && doc.build.cad.length > 0;
+  const rootBodyId = 'chassis';
+  const spawnZ = 0.086;
+
+  const servoById = new Map(electrical.servos.map((s) => [s.componentId, s]));
+  const hipRangeRad = 0.52359878; // ±30 deg
+  const kneeRangeRad = 0.61086524; // ±35 deg
+  const hipRangeDeg = 30;
+  const kneeRangeDeg = 35;
+
+  const legs: Array<{ id: 'fl' | 'fr' | 'rl' | 'rr'; pos: Vec3; az: number }> = [
+    { id: 'fl', pos: [0.05, 0.046, 0], az: Math.PI / 4 },
+    { id: 'fr', pos: [0.05, -0.046, 0], az: -Math.PI / 4 },
+    { id: 'rl', pos: [-0.05, 0.046, 0], az: (3 * Math.PI) / 4 },
+    { id: 'rr', pos: [-0.05, -0.046, 0], az: (-3 * Math.PI) / 4 },
+  ];
+
+  const chassisSites: SiteDef[] = [{ name: 'ultrasonic_site', pos: [0.072, 0, 0.006], quat: Q_ID }];
+  if (ultrasonicComp) {
+    chassisSites.push({ name: `site_ultrasonic_${ultrasonicComp}`, pos: [0.072, 0, 0.006], quat: Q_ID });
+  }
+
+  const bodies: BodyDef[] = [
+    {
+      id: rootBodyId,
+      parent: null,
+      pos: [0, 0, spawnZ],
+      quat: Q_ID,
+      massKg: 0.265,
+      geoms: [
+        {
+          name: 'chassis_body',
+          type: 'box',
+          pos: [-0.001, 0, -0.004],
+          quat: Q_ID,
+          size: [0.056, 0.048, 0.017],
+          massKg: 0.26,
+          role: 'chassis',
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.16 0.18 0.23 1',
+        },
+        {
+          name: 'front_pod',
+          type: 'box',
+          pos: [0.06, 0, 0.006],
+          quat: Q_ID,
+          size: [0.012, 0.024, 0.01],
+          massKg: 0.005,
+          role: 'chassis',
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.18 0.72 0.92 1',
+        },
+      ],
+      sites: chassisSites,
+    },
+  ];
+
+  const joints: JointDef[] = [
+    { id: 'root', bodyId: rootBodyId, type: 'free', axis: [0, 0, 1], range: null, damping: 0, frictionloss: 0, armature: 0 },
+  ];
+  const actuators: ActuatorDef[] = [];
+  const servoDefs: ServoDef[] = [];
+  const servoJoints: ServoJointMeta[] = [];
+  const placements: Record<string, Placement> = {};
+  const mounts: Record<string, MountInfo> = {};
+
+  if (ultrasonicComp) {
+    const upart = partOf(ultrasonicComp);
+    placements[ultrasonicComp] = {
+      componentId: ultrasonicComp,
+      partId: upart?.id ?? 'hc-sr04',
+      bodyId: rootBodyId,
+      pos: [0.06, 0, 0.006],
+      quat: Q_ID,
+      ...(upart?.mechanical.model ? { model: upart.mechanical.model } : {}),
+      bboxMm: upart ? [upart.mechanical.bbox[0], upart.mechanical.bbox[1], upart.mechanical.bbox[2]] : [45, 20, 15],
+      role: 'sensor',
+    };
+    mounts[ultrasonicComp] = { bodyId: rootBodyId, pos: [0.072, 0, 0.006], quat: Q_ID, rootPos: [0.072, 0, 0.006] };
+  }
+
+  for (const leg of legs) {
+    const hipCid = `servo_${leg.id}_hip`;
+    const kneeCid = `servo_${leg.id}_knee`;
+    const hipEl = servoById.get(hipCid);
+    const kneeEl = servoById.get(kneeCid);
+    const coxaBodyId = `leg_${leg.id}_coxa`;
+    const femurBodyId = `leg_${leg.id}_femur`;
+    const hipJointId = hipCid;
+    const kneeJointId = kneeCid;
+    const hipActId = `act_${hipCid}`;
+    const kneeActId = `act_${kneeCid}`;
+    const coxaQuat = yawQuat(leg.az);
+
+    bodies.push({
+      id: coxaBodyId,
+      parent: rootBodyId,
+      pos: leg.pos,
+      quat: coxaQuat,
+      massKg: 0.015,
+      geoms: [
+        {
+          name: `${leg.id}_coxa_geom`,
+          type: 'capsule',
+          pos: [0.016, 0, 0],
+          quat: Q_ID,
+          size: [0.009, 0, 0],
+          fromto: [0, 0, 0, 0.032, 0, 0],
+          massKg: 0.015,
+          role: 'leg',
+          ...(hipEl ? { componentId: hipCid } : {}),
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.26 0.30 0.38 1',
+        },
+      ],
+      sites: [],
+    });
+    joints.push({
+      id: hipJointId,
+      bodyId: coxaBodyId,
+      type: 'hinge',
+      axis: [0, 0, 1],
+      range: [-hipRangeRad, hipRangeRad],
+      damping: 0.08,
+      frictionloss: 0,
+      armature: 0.002,
+    });
+    actuators.push({
+      id: hipActId,
+      kind: 'position',
+      jointId: hipJointId,
+      ...(hipEl ? { componentId: hipCid } : {}),
+      ctrlRange: [-hipRangeRad, hipRangeRad],
+      forceRange: [-0.75, 0.75],
+      kp: 2.8,
+      kv: 0,
+      gear: 1,
+    });
+
+    bodies.push({
+      id: femurBodyId,
+      parent: coxaBodyId,
+      pos: [0.032, 0, 0],
+      quat: Q_ID,
+      massKg: 0.028,
+      geoms: [
+        {
+          name: `${leg.id}_femur_geom`,
+          type: 'capsule',
+          pos: [0.0225, 0, 0.012],
+          quat: Q_ID,
+          size: [0.0075, 0, 0],
+          fromto: [0, 0, 0, 0.045, 0, 0.024],
+          massKg: 0.013,
+          role: 'leg',
+          ...(kneeEl ? { componentId: kneeCid } : {}),
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.34 0.39 0.48 1',
+        },
+        {
+          name: `${leg.id}_tibia_geom`,
+          type: 'capsule',
+          pos: [0.0625, 0, -0.024],
+          quat: Q_ID,
+          size: [0.006, 0, 0],
+          fromto: [0.045, 0, 0.024, 0.08, 0, -0.072],
+          massKg: 0.01,
+          role: 'leg',
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.18 0.72 0.92 1',
+        },
+        {
+          name: `${leg.id}_foot`,
+          type: 'sphere',
+          pos: [0.08, 0, -0.072],
+          quat: Q_ID,
+          size: [0.011, 0, 0],
+          massKg: 0.005,
+          friction: 1.6,
+          frictionVec: [1.6, 0.02, 0.005],
+          priority: 2,
+          role: 'foot',
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.10 0.12 0.15 1',
+        },
+      ],
+      sites: [],
+    });
+    joints.push({
+      id: kneeJointId,
+      bodyId: femurBodyId,
+      type: 'hinge',
+      axis: [0, -1, 0],
+      range: [-kneeRangeRad, kneeRangeRad],
+      damping: 0.08,
+      frictionloss: 0,
+      armature: 0.002,
+    });
+    actuators.push({
+      id: kneeActId,
+      kind: 'position',
+      jointId: kneeJointId,
+      ...(kneeEl ? { componentId: kneeCid } : {}),
+      ctrlRange: [-kneeRangeRad, kneeRangeRad],
+      forceRange: [-0.75, 0.75],
+      kp: 2.8,
+      kv: 0,
+      gear: 1,
+    });
+
+    if (hipEl) {
+      const sDef: ServoDef = {
+        id: hipCid,
+        componentId: hipCid,
+        actuatorId: hipActId,
+        jointId: hipJointId,
+        signalPin: hipEl.signalPin,
+        supplyNetId: hipEl.supplyNetId,
+        electrical: hipEl.electrical,
+      };
+      servoDefs.push(sDef);
+      servoJoints.push(buildServoJointMeta(sDef, hipJointId, hipActId, 90 - hipRangeDeg, 90 + hipRangeDeg));
+      const hp = partOf(hipCid);
+      placements[hipCid] = {
+        componentId: hipCid,
+        partId: hp?.id ?? 'mg90s-micro-servo',
+        bodyId: coxaBodyId,
+        pos: leg.pos,
+        quat: coxaQuat,
+        ...(hp?.mechanical.model ? { model: hp.mechanical.model } : {}),
+        bboxMm: hp ? [hp.mechanical.bbox[0], hp.mechanical.bbox[1], hp.mechanical.bbox[2]] : [23, 12, 29],
+        role: 'servo',
+      };
+      mounts[hipCid] = { bodyId: coxaBodyId, pos: [0, 0, 0], quat: coxaQuat, rootPos: leg.pos, jointId: hipJointId };
+    }
+    if (kneeEl) {
+      const sDef: ServoDef = {
+        id: kneeCid,
+        componentId: kneeCid,
+        actuatorId: kneeActId,
+        jointId: kneeJointId,
+        signalPin: kneeEl.signalPin,
+        supplyNetId: kneeEl.supplyNetId,
+        electrical: kneeEl.electrical,
+      };
+      servoDefs.push(sDef);
+      servoJoints.push(buildServoJointMeta(sDef, kneeJointId, kneeActId, 90 - kneeRangeDeg, 90 + kneeRangeDeg));
+      const kp = partOf(kneeCid);
+      const kneeRootOffset = quatRotate(coxaQuat, [0.032, 0, 0]);
+      const kneeRoot: Vec3 = [r4(leg.pos[0] + kneeRootOffset[0]), r4(leg.pos[1] + kneeRootOffset[1]), r4(leg.pos[2] + kneeRootOffset[2])];
+      placements[kneeCid] = {
+        componentId: kneeCid,
+        partId: kp?.id ?? 'mg90s-micro-servo',
+        bodyId: femurBodyId,
+        pos: kneeRoot,
+        quat: coxaQuat,
+        ...(kp?.mechanical.model ? { model: kp.mechanical.model } : {}),
+        bboxMm: kp ? [kp.mechanical.bbox[0], kp.mechanical.bbox[1], kp.mechanical.bbox[2]] : [23, 12, 29],
+        role: 'servo',
+      };
+      mounts[kneeCid] = { bodyId: femurBodyId, pos: [0.032, 0, 0], quat: Q_ID, rootPos: kneeRoot, jointId: kneeJointId };
+    }
+  }
+
+  for (const [cid, comp] of comps) {
+    if (placements[cid]) continue;
+    const part = partOf(cid);
+    placements[cid] = {
+      componentId: cid,
+      partId: comp.partId,
+      bodyId: rootBodyId,
+      pos: [0, 0, 0.015],
+      quat: Q_ID,
+      ...(part?.mechanical.model ? { model: part.mechanical.model } : {}),
+      bboxMm: part ? [part.mechanical.bbox[0], part.mechanical.bbox[1], part.mechanical.bbox[2]] : [20, 20, 10],
+      role: 'component',
+    };
+    mounts[cid] = { bodyId: rootBodyId, pos: [0, 0, 0.015], quat: Q_ID, rootPos: [0, 0, 0.015] };
+  }
+
+  const totalMassKg = r4(0.26 + 0.005 + 4 * (0.015 + 0.013 + 0.01 + 0.005));
+  return {
+    kind: 'mobile_rover',
+    mobile: true,
+    hasCustomCad,
+    rootBodyId,
+    bodies,
+    joints,
+    actuators,
+    motors: [],
+    servos: servoDefs,
+    servoJoints,
+    wheels: [],
+    placements,
+    totalMassKg,
+    com: [0, 0, -0.004],
+    spawnZ,
+    mounts,
+    warnings,
+  };
+}
+
+/**
+ * Physically stable 8-DOF quadruped robot dog (4 vertical legs × hip pitch +
+ * knee pitch, freejoint chassis, balanced center of mass, front ultrasonic).
+ */
+function buildRobotDogMechanical(
+  doc: ProjectDoc,
+  catalog: PartLookup,
+  electrical: ElectricalBuildResult,
+  warnings: Array<{ code: string; message: string }>,
+): MechanicalBuildResult {
+  const partOf = (cid: string) => catalog.get(doc.components[cid]?.partId ?? '');
+  const kindOf = (cid: string) => partOf(cid)?.behavioral?.kind ?? 'other';
+  const comps = Object.entries(doc.components);
+  const ultrasonicComp = comps.find(([cid]) => kindOf(cid) === 'hc_sr04')?.[0] ?? null;
+  const hasCustomCad = Array.isArray(doc.build?.cad) && doc.build.cad.length > 0;
+  const rootBodyId = 'chassis';
+
+  const hipZ = -0.01;
+  const thighLen = 0.052;
+  const shinLen = 0.052;
+  const footRadius = 0.01;
+  const spawnZ = r4(Math.abs(hipZ) + thighLen + shinLen + footRadius + 0.002); // 0.126 m
+
+  const servoById = new Map(electrical.servos.map((s) => [s.componentId, s]));
+  const legs: Array<{ id: 'fl' | 'fr' | 'rl' | 'rr'; pos: Vec3 }> = [
+    { id: 'fl', pos: [0.068, 0.055, hipZ] },
+    { id: 'fr', pos: [0.068, -0.055, hipZ] },
+    { id: 'rl', pos: [-0.068, 0.055, hipZ] },
+    { id: 'rr', pos: [-0.068, -0.055, hipZ] },
+  ];
+
+  const chassisSites: SiteDef[] = [{ name: 'ultrasonic_site', pos: [0.12, 0, 0.02], quat: Q_ID }];
+  if (ultrasonicComp) {
+    chassisSites.push({ name: `site_ultrasonic_${ultrasonicComp}`, pos: [0.12, 0, 0.02], quat: Q_ID });
+  }
+
+  const bodies: BodyDef[] = [
+    {
+      id: rootBodyId,
+      parent: null,
+      pos: [0, 0, spawnZ],
+      quat: Q_ID,
+      massKg: 0.26,
+      geoms: [
+        {
+          name: 'chassis_body',
+          type: 'box',
+          pos: [0, 0, 0],
+          quat: Q_ID,
+          size: [0.085, 0.042, 0.022],
+          massKg: 0.24,
+          role: 'chassis',
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.88 0.90 0.94 1',
+        },
+        {
+          name: 'head_pod',
+          type: 'box',
+          pos: [0.095, 0, 0.02],
+          quat: Q_ID,
+          size: [0.024, 0.028, 0.018],
+          massKg: 0.02,
+          role: 'chassis',
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.22 0.25 0.30 1',
+        },
+      ],
+      sites: chassisSites,
+    },
+  ];
+
+  const joints: JointDef[] = [
+    { id: 'root', bodyId: rootBodyId, type: 'free', axis: [0, 0, 1], range: null, damping: 0, frictionloss: 0, armature: 0 },
+  ];
+  const actuators: ActuatorDef[] = [];
+  const servoDefs: ServoDef[] = [];
+  const servoJoints: ServoJointMeta[] = [];
+  const placements: Record<string, Placement> = {};
+  const mounts: Record<string, MountInfo> = {};
+
+  if (ultrasonicComp) {
+    const upart = partOf(ultrasonicComp);
+    placements[ultrasonicComp] = {
+      componentId: ultrasonicComp,
+      partId: upart?.id ?? 'hc-sr04',
+      bodyId: rootBodyId,
+      pos: [0.105, 0, 0.02],
+      quat: Q_ID,
+      ...(upart?.mechanical.model ? { model: upart.mechanical.model } : {}),
+      bboxMm: upart ? [upart.mechanical.bbox[0], upart.mechanical.bbox[1], upart.mechanical.bbox[2]] : [45, 20, 15],
+      role: 'sensor',
+    };
+    mounts[ultrasonicComp] = { bodyId: rootBodyId, pos: [0.12, 0, 0.02], quat: Q_ID, rootPos: [0.12, 0, 0.02] };
+  }
+
+  for (const leg of legs) {
+    const hipCid = `servo_${leg.id}_hip`;
+    const kneeCid = `servo_${leg.id}_knee`;
+    const hipEl = servoById.get(hipCid);
+    const kneeEl = servoById.get(kneeCid);
+    const hipBodyId = `leg_${leg.id}_hip`;
+    const kneeBodyId = `leg_${leg.id}_knee`;
+    const hipJointId = hipCid;
+    const kneeJointId = kneeCid;
+    const hipActId = `act_${hipCid}`;
+    const kneeActId = `act_${kneeCid}`;
+    const hipHalfRad = r4((((hipEl?.electrical.angleRangeDeg ?? 180) / 2) * Math.PI) / 180);
+    const kneeHalfRad = r4((((kneeEl?.electrical.angleRangeDeg ?? 180) / 2) * Math.PI) / 180);
+
+    bodies.push({
+      id: hipBodyId,
+      parent: rootBodyId,
+      pos: leg.pos,
+      quat: Q_ID,
+      massKg: 0.016,
+      geoms: [
+        {
+          name: `${leg.id}_thigh`,
+          type: 'capsule',
+          pos: [0, 0, r4(-thighLen / 2)],
+          quat: Q_ID,
+          size: [0.0085, 0, 0],
+          fromto: [0, 0, 0, 0, 0, -thighLen],
+          massKg: 0.016,
+          role: 'leg',
+          ...(hipEl ? { componentId: hipCid } : {}),
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.32 0.36 0.44 1',
+        },
+      ],
+      sites: [],
+    });
+    joints.push({
+      id: hipJointId,
+      bodyId: hipBodyId,
+      type: 'hinge',
+      axis: [0, 1, 0],
+      range: [-hipHalfRad, hipHalfRad],
+      damping: 0.08,
+      frictionloss: 0.005,
+      armature: 0.002,
+    });
+    actuators.push({
+      id: hipActId,
+      kind: 'position',
+      jointId: hipJointId,
+      ...(hipEl ? { componentId: hipCid } : {}),
+      ctrlRange: [-hipHalfRad, hipHalfRad],
+      forceRange: [-0.65, 0.65],
+      kp: 6,
+      kv: 0.2,
+      gear: 1,
+    });
+
+    bodies.push({
+      id: kneeBodyId,
+      parent: hipBodyId,
+      pos: [0, 0, -thighLen],
+      quat: Q_ID,
+      massKg: 0.018,
+      geoms: [
+        {
+          name: `${leg.id}_shin`,
+          type: 'capsule',
+          pos: [0, 0, r4(-shinLen / 2)],
+          quat: Q_ID,
+          size: [0.0065, 0, 0],
+          fromto: [0, 0, 0, 0, 0, -shinLen],
+          massKg: 0.012,
+          role: 'leg',
+          ...(kneeEl ? { componentId: kneeCid } : {}),
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.95 0.55 0.16 1',
+        },
+        {
+          name: `${leg.id}_foot`,
+          type: 'sphere',
+          pos: [0, 0, -shinLen],
+          quat: Q_ID,
+          size: [footRadius, 0, 0],
+          massKg: 0.006,
+          friction: 1.4,
+          frictionVec: [1.4, 0.02, 0.005],
+          priority: 2,
+          role: 'foot',
+          contype: 2,
+          conaffinity: 1,
+          rgba: '0.12 0.14 0.18 1',
+        },
+      ],
+      sites: [],
+    });
+    joints.push({
+      id: kneeJointId,
+      bodyId: kneeBodyId,
+      type: 'hinge',
+      axis: [0, 1, 0],
+      range: [-kneeHalfRad, kneeHalfRad],
+      damping: 0.08,
+      frictionloss: 0.005,
+      armature: 0.002,
+    });
+    actuators.push({
+      id: kneeActId,
+      kind: 'position',
+      jointId: kneeJointId,
+      ...(kneeEl ? { componentId: kneeCid } : {}),
+      ctrlRange: [-kneeHalfRad, kneeHalfRad],
+      forceRange: [-0.65, 0.65],
+      kp: 6,
+      kv: 0.2,
+      gear: 1,
+    });
+
+    if (hipEl) {
+      const sDef: ServoDef = {
+        id: hipCid,
+        componentId: hipCid,
+        actuatorId: hipActId,
+        jointId: hipJointId,
+        signalPin: hipEl.signalPin,
+        supplyNetId: hipEl.supplyNetId,
+        electrical: hipEl.electrical,
+      };
+      servoDefs.push(sDef);
+      servoJoints.push(buildServoJointMeta(sDef, hipJointId, hipActId));
+      const hp = partOf(hipCid);
+      placements[hipCid] = {
+        componentId: hipCid,
+        partId: hp?.id ?? 'sg90-servo',
+        bodyId: hipBodyId,
+        pos: leg.pos,
+        quat: Q_ID,
+        ...(hp?.mechanical.model ? { model: hp.mechanical.model } : {}),
+        bboxMm: hp ? [hp.mechanical.bbox[0], hp.mechanical.bbox[1], hp.mechanical.bbox[2]] : [23, 12, 29],
+        role: 'servo',
+      };
+      mounts[hipCid] = { bodyId: hipBodyId, pos: [0, 0, 0], quat: Q_ID, rootPos: leg.pos, jointId: hipJointId };
+    }
+    if (kneeEl) {
+      const sDef: ServoDef = {
+        id: kneeCid,
+        componentId: kneeCid,
+        actuatorId: kneeActId,
+        jointId: kneeJointId,
+        signalPin: kneeEl.signalPin,
+        supplyNetId: kneeEl.supplyNetId,
+        electrical: kneeEl.electrical,
+      };
+      servoDefs.push(sDef);
+      servoJoints.push(buildServoJointMeta(sDef, kneeJointId, kneeActId));
+      const kp = partOf(kneeCid);
+      const kneeRoot: Vec3 = [leg.pos[0], leg.pos[1], r4(leg.pos[2] - thighLen)];
+      placements[kneeCid] = {
+        componentId: kneeCid,
+        partId: kp?.id ?? 'sg90-servo',
+        bodyId: kneeBodyId,
+        pos: kneeRoot,
+        quat: Q_ID,
+        ...(kp?.mechanical.model ? { model: kp.mechanical.model } : {}),
+        bboxMm: kp ? [kp.mechanical.bbox[0], kp.mechanical.bbox[1], kp.mechanical.bbox[2]] : [23, 12, 29],
+        role: 'servo',
+      };
+      mounts[kneeCid] = { bodyId: kneeBodyId, pos: [0, 0, 0], quat: Q_ID, rootPos: kneeRoot, jointId: kneeJointId };
+    }
+  }
+
+  for (const [cid, comp] of comps) {
+    if (placements[cid]) continue;
+    const part = partOf(cid);
+    placements[cid] = {
+      componentId: cid,
+      partId: comp.partId,
+      bodyId: rootBodyId,
+      pos: [0, 0, 0.02],
+      quat: Q_ID,
+      ...(part?.mechanical.model ? { model: part.mechanical.model } : {}),
+      bboxMm: part ? [part.mechanical.bbox[0], part.mechanical.bbox[1], part.mechanical.bbox[2]] : [20, 20, 10],
+      role: 'component',
+    };
+    mounts[cid] = { bodyId: rootBodyId, pos: [0, 0, 0.02], quat: Q_ID, rootPos: [0, 0, 0.02] };
+  }
+
+  const totalMassKg = r4(0.24 + 0.02 + 4 * (0.016 + 0.012 + 0.006));
+  return {
+    kind: 'mobile_rover',
+    mobile: true,
+    hasCustomCad,
+    rootBodyId,
+    bodies,
+    joints,
+    actuators,
+    motors: [],
+    servos: servoDefs,
+    servoJoints,
+    wheels: [],
+    placements,
+    totalMassKg,
+    com: [0.007, 0, 0.001],
+    spawnZ,
+    mounts,
+    warnings,
+  };
+}
+
 export function buildMechanical(
   doc: ProjectDoc,
   catalog: PartLookup,
@@ -147,6 +798,14 @@ export function buildMechanical(
   const kindOf = (cid: string) => partOf(cid)?.behavioral?.kind ?? 'other';
   const comps = Object.entries(doc.components);
   const warnings: Array<{ code: string; message: string }> = [];
+  const rigType = (doc.build as { rigType?: RigType } | undefined)?.rigType;
+
+  if (rigType === 'rl-robot-spider') {
+    return buildSpiderMechanical(doc, catalog, electrical, warnings);
+  }
+  if (rigType === 'robot-dog') {
+    return buildRobotDogMechanical(doc, catalog, electrical, warnings);
+  }
 
   const motors = electrical.motors;
   const servos = electrical.servos;
@@ -188,7 +847,7 @@ export function buildMechanical(
 
   const servoComp = servos[0]?.componentId ?? null;
   const ultrasonicComp = comps.find(([cid]) => kindOf(cid) === 'hc_sr04')?.[0] ?? null;
-  const ultrasonicOnServo = !!(servoComp && ultrasonicComp);
+  const ultrasonicOnServo = rigType !== 'smart-dustbin' && !!(servoComp && ultrasonicComp);
   const irComps = comps.filter(([cid]) => kindOf(cid) === 'analog_sensor' && /ir_line/.test(String(partOf(cid)?.behavioral?.params?.sensor ?? ''))).map(([cid]) => cid);
 
   // Components that get their own body or special mounting instead of deck packing.
@@ -196,7 +855,7 @@ export function buildMechanical(
   for (const m of motors) special.add(m.id);
   if (chassisKit) special.add(chassisKit[0]);
   if (hasCaster) for (const [cid] of comps) if (/caster/.test(doc.components[cid]?.partId ?? '')) special.add(cid);
-  if (servoComp) special.add(servoComp);
+  for (const s of servos) special.add(s.componentId);
   if (ultrasonicComp && (mobile || ultrasonicOnServo)) special.add(ultrasonicComp);
   if (mobile) for (const cid of irComps) special.add(cid);
 
@@ -296,6 +955,7 @@ export function buildMechanical(
   const actuators: ActuatorDef[] = [];
   const motorDefs: MotorDef[] = [];
   const servoDefs: ServoDef[] = [];
+  const servoJoints: ServoJointMeta[] = [];
   const wheels: WheelDef[] = [];
   const placements: Record<string, Placement> = {};
   const mounts: Record<string, MountInfo> = {};
@@ -526,8 +1186,8 @@ export function buildMechanical(
         massKg,
         role: 'servo',
         componentId: servoComp,
-        contype: 2,
-        conaffinity: 1,
+        contype: rigType === 'smart-dustbin' ? 0 : 2,
+        conaffinity: rigType === 'smart-dustbin' ? 0 : 1,
         group: 3,
       },
     ];
@@ -585,9 +1245,11 @@ export function buildMechanical(
 
     bodies.push({ id: bodyId, parent: rootBodyId, pos: servoPos, quat: servoQuat, massKg, geoms, sites });
     if (ultraBody) bodies.push(ultraBody);
-    joints.push({ id: jointId, bodyId, type: 'hinge', axis: [0, 0, 1], range: [-halfRange, halfRange], damping: 0.01, frictionloss: 0.002, armature: 0.002 });
+    const primaryAxis: Vec3 = rigType === 'smart-dustbin' ? [0, 1, 0] : [0, 0, 1];
+    joints.push({ id: jointId, bodyId, type: 'hinge', axis: primaryAxis, range: [-halfRange, halfRange], damping: 0.01, frictionloss: 0.002, armature: 0.002 });
+    const actuatorId = `servo_${servoComp}`;
     actuators.push({
-      id: `servo_${servoComp}`,
+      id: actuatorId,
       kind: 'position',
       jointId,
       componentId: servoComp,
@@ -597,15 +1259,17 @@ export function buildMechanical(
       kv: 0.6,
       gear: 1,
     });
-    servoDefs.push({
+    const sDef: ServoDef = {
       id: servoComp,
       componentId: servoComp,
-      actuatorId: `servo_${servoComp}`,
+      actuatorId,
       jointId,
       signalPin: s.signalPin,
       supplyNetId: s.supplyNetId,
       electrical: s.electrical,
-    });
+    };
+    servoDefs.push(sDef);
+    servoJoints.push(buildServoJointMeta(sDef, jointId, actuatorId));
     placements[servoComp] = {
       componentId: servoComp,
       partId: part.id,
@@ -617,6 +1281,84 @@ export function buildMechanical(
       role: 'servo',
     };
     mounts[servoComp] = { bodyId, pos: servoPos, quat: servoQuat, rootPos: servoPos, jointId };
+    childMassPoints.push({ mass: massKg, pos: servoPos, inertia: boxInertia(massKg, sx, sy, sz) });
+  }
+
+  // ── Additional servos (compile ALL servos in electrical.servos) ────────────
+  for (let i = 1; i < servos.length; i++) {
+    const s = servos[i];
+    const cid = s.componentId;
+    const part = partOf(cid);
+    if (!part) continue;
+    const [sx, sy, sz] = partBboxM(cid);
+    const compDoc = doc.components[cid];
+    const authored = !mobile && useAuthoredLayout && compDoc ? authoredTransformToPhys(compDoc.transform, sz) : null;
+    const servoPos: Vec3 = authored
+      ? authored.pos
+      : [r4(deckCenterX - deckHalfLen + 0.02 + (i % 4) * 0.035), r4(i < 4 ? 0.045 : -0.045), r4(plateCenterZ + PLATE_HALF_T + sz / 2)];
+    const servoQuat: Quat = authored ? authored.quat : Q_ID;
+    const bodyId = `servo_${cid}`;
+    const jointId = `servo_${cid}_joint`;
+    const actuatorId = `servo_${cid}`;
+    const halfRange = ((s.electrical.angleRangeDeg / 2) * Math.PI) / 180;
+    const massKg = partMass(cid) || 0.009;
+    bodies.push({
+      id: bodyId,
+      parent: rootBodyId,
+      pos: servoPos,
+      quat: servoQuat,
+      massKg,
+      geoms: [
+        {
+          name: `servo_${cid}_geom`,
+          type: 'box',
+          pos: [0, 0, 0],
+          quat: Q_ID,
+          size: [r4(sx / 2), r4(sy / 2), r4(sz / 2)],
+          massKg,
+          role: 'servo',
+          componentId: cid,
+          contype: 0,
+          conaffinity: 0,
+          group: 3,
+        },
+      ],
+      sites: [],
+    });
+    joints.push({ id: jointId, bodyId, type: 'hinge', axis: [0, 1, 0], range: [-halfRange, halfRange], damping: 0.01, frictionloss: 0.002, armature: 0.002 });
+    actuators.push({
+      id: actuatorId,
+      kind: 'position',
+      jointId,
+      componentId: cid,
+      ctrlRange: [-halfRange, halfRange],
+      forceRange: [-s.electrical.stallTorqueNm, s.electrical.stallTorqueNm],
+      kp: 20.0,
+      kv: 0.6,
+      gear: 1,
+    });
+    const sDef: ServoDef = {
+      id: cid,
+      componentId: cid,
+      actuatorId,
+      jointId,
+      signalPin: s.signalPin,
+      supplyNetId: s.supplyNetId,
+      electrical: s.electrical,
+    };
+    servoDefs.push(sDef);
+    servoJoints.push(buildServoJointMeta(sDef, jointId, actuatorId));
+    placements[cid] = {
+      componentId: cid,
+      partId: part.id,
+      bodyId,
+      pos: servoPos,
+      quat: servoQuat,
+      ...(part.mechanical.model ? { model: part.mechanical.model } : {}),
+      bboxMm: [part.mechanical.bbox[0], part.mechanical.bbox[1], part.mechanical.bbox[2]],
+      role: 'servo',
+    };
+    mounts[cid] = { bodyId, pos: servoPos, quat: servoQuat, rootPos: servoPos, jointId };
     childMassPoints.push({ mass: massKg, pos: servoPos, inertia: boxInertia(massKg, sx, sy, sz) });
   }
 
@@ -797,6 +1539,7 @@ export function buildMechanical(
     actuators,
     motors: motorDefs,
     servos: servoDefs,
+    servoJoints,
     wheels,
     placements,
     totalMassKg: r4(totalMass),

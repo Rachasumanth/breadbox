@@ -37,12 +37,8 @@ async function addPart(page: Page, name: string) {
 async function completeEmailAuth(page: Page, email: string) {
   await page.locator('input[aria-label="Email address"]').waitFor({ timeout: 10_000 });
   await page.locator('input[aria-label="Email address"]').fill(email);
-  await page.locator('.auth-card button', { hasText: /Send 6-digit code/i }).click();
-  await page.locator('[data-testid="dev-otp"]').waitFor({ timeout: 10_000 });
-  const code = await page.locator('[data-testid="dev-otp"]').innerText();
-  expect(code).toMatch(/^\d{6}$/);
-  await page.locator('input[aria-label="6-digit verification code"]').fill(code);
-  await page.locator('.auth-card button', { hasText: /Verify & continue/i }).click();
+  await page.locator('[data-testid="dev-login-btn"]').click();
+  await expect(page.locator('[data-testid="google-auth-card"]')).toHaveCount(0, { timeout: 15_000 });
 }
 
 async function waitOnline(page: Page, count = 2) {
@@ -55,8 +51,9 @@ async function setupOwner(browser: Browser, errors: string[], opts: { parts?: st
   await openBlank(page);
   for (const p of opts.parts ?? ['Arduino Uno']) await addPart(page, p);
   const email = uniq('owner');
-  await page.locator('.topbar button[title*="Share"]').click();
+  await page.locator('.profile-btn').click();
   await completeEmailAuth(page, email);
+  await page.locator('.topbar button[title*="Share"]').click();
   await page.locator('.share-modal').waitFor({ timeout: 20_000 });
   await page.locator('.share-modal button', { hasText: /Create invite link/i }).click();
   await page.locator('input[aria-label="Invite link"]').waitFor({ timeout: 10_000 });
@@ -72,7 +69,13 @@ async function joinViaInvite(browser: Browser, errors: string[], inviteUrl: stri
   const email = uniq(prefix);
   await page.goto(inviteUrl);
   await page.locator('.join-invite-head h1').waitFor({ timeout: 20_000 });
-  await completeEmailAuth(page, email);
+  if (!(await page.getByTestId('google-auth-card').count())) {
+    const googleInstead = page.locator('button', { hasText: /Sign in with Google instead/i }).first();
+    if (await googleInstead.count()) await googleInstead.click();
+  }
+  if (await page.getByTestId('google-auth-card').count()) {
+    await completeEmailAuth(page, email);
+  }
   await page.locator('.join-btn').waitFor({ timeout: 15_000 });
   await page.locator('.join-btn').click();
   await expect.poll(async () => page.locator('.topbar').count(), { timeout: 20_000 }).toBeGreaterThan(0);
@@ -81,17 +84,18 @@ async function joinViaInvite(browser: Browser, errors: string[], inviteUrl: stri
 }
 
 test.describe('Multiplayer, email-only auth, team chat & commits', () => {
-  test('01 guest local mode and email upgrade gate', async ({ browser }) => {
+  test('01 guest local mode and Google sign-in gate', async ({ browser }) => {
     const errors: string[] = [];
     const { page } = await newUserPage(browser, errors);
     await openBlank(page);
     await addPart(page, 'Arduino Uno');
     await expect(page.locator('.profile-label')).toHaveText('Guest');
     await expect(page.locator('[data-testid="collaborator-pill"]')).toContainText('Local Guest Mode');
-    // Share opens the Email-Only sign-in gate (zero OAuth buttons)
-    await page.locator('.topbar button[title*="Share"]').click();
-    await expect(page.getByTestId('email-auth-card')).toBeVisible();
-    expect(await page.locator('.auth-modal button', { hasText: /Google|GitHub|Apple|Discord|Facebook/i }).count()).toBe(0);
+    // Profile opens the Google sign-in gate (no email OTP form)
+    await page.locator('.profile-btn').click();
+    await expect(page.getByTestId('google-auth-card')).toBeVisible();
+    await expect(page.locator('.auth-modal button', { hasText: /Continue with Google/i })).toBeVisible();
+    await expect(page.locator('.auth-modal input[aria-label="6-digit verification code"]')).toHaveCount(0);
     await page.locator('.auth-close').click();
     // Guest's local component survives the gated attempt
     await page.locator('.card-tab', { hasText: /Outliner/i }).first().click();
@@ -100,9 +104,9 @@ test.describe('Multiplayer, email-only auth, team chat & commits', () => {
     await page.getByRole('tab', { name: /SIMULATE/i }).click();
     await page.getByRole('tab', { name: 'RL Studio' }).click();
     await expect(page.getByTestId('rl-auth-gate')).toBeVisible();
-    await page.getByTestId('rl-auth-gate').locator('button', { hasText: /Verify Email/i }).click();
-    await expect(page.getByTestId('email-auth-card')).toBeVisible();
-    expect(await page.locator('.auth-modal button', { hasText: /Google|GitHub|Apple|Discord/i }).count()).toBe(0);
+    await page.getByTestId('rl-auth-gate').locator('button', { hasText: /Sign in with Google/i }).click();
+    await expect(page.getByTestId('google-auth-card')).toBeVisible();
+    await expect(page.locator('.auth-modal button', { hasText: /Continue with Google/i })).toBeVisible();
     await page.screenshot({ path: resolve(OUT, '01-guest-local-and-gate.png') });
     await page.locator('.auth-close').click();
     await page.getByRole('tab', { name: /DESIGN/i }).click();
@@ -111,7 +115,7 @@ test.describe('Multiplayer, email-only auth, team chat & commits', () => {
     expect(errors).toEqual([]);
   });
 
-  test('02 email OTP upgrade migrates guest project', async ({ browser }) => {
+  test('02 Google sign-in upgrade migrates guest project', async ({ browser }) => {
     const errors: string[] = [];
     const { page } = await newUserPage(browser, errors);
     await openBlank(page);
@@ -123,15 +127,8 @@ test.describe('Multiplayer, email-only auth, team chat & commits', () => {
     await xIn.press('Tab');
     await page.waitForTimeout(300);
     const email = uniq('migrate');
-    await page.locator('.topbar button[title*="Share"]').click();
-    await page.locator('input[aria-label="Email address"]').fill(email);
-    await page.locator('.auth-card button', { hasText: /Send 6-digit code/i }).click();
-    await expect(page.locator('[data-testid="dev-otp"]')).toBeVisible();
-    await expect(page.locator('.auth-dev-banner')).toContainText('DEV ONLY');
-    await page.locator('.auth-card button', { hasText: /Use code/i }).click();
-    await page.locator('.auth-card button', { hasText: /Verify & continue/i }).click();
-    await page.locator('.share-modal').waitFor({ timeout: 20_000 });
-    await page.locator('.share-modal .modal-head .mini-icon').click();
+    await page.locator('.profile-btn').click();
+    await completeEmailAuth(page, email);
     await expect(page.locator('.profile-label')).not.toHaveText('Guest');
     await expect(page.locator('.outliner')).toContainText('Arduino Uno');
     expect(await xIn.inputValue()).toBe('25');

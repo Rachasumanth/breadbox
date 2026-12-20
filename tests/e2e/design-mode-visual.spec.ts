@@ -110,7 +110,7 @@ test.describe('DESIGN mode — 3D Hardware & Printable CAD Studio', () => {
     await page.mouse.move(cx + 80, cy + 35, { steps: 8 });
     await page.waitForTimeout(200);
     const hud = await page.locator('.scene-hud').first().innerText();
-    expect(hud).toMatch(/X: .* mm \| Y: .* mm \| Z: .* mm/);
+    expect(hud).toMatch(/X: .* mm · Y: .* mm · Z: .* mm/);
     await page.mouse.up();
     await page.waitForTimeout(400);
     const afterX = Number(await xIn.inputValue());

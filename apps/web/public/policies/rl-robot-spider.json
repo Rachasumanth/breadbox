@@ -1,0 +1,365 @@
+{
+  "schemaVersion": 1,
+  "id": "rl-robot-spider",
+  "name": "RL Robot Spider (PPO)",
+  "task": "spider_locomotion",
+  "obsDim": 26,
+  "actionDim": 8,
+  "gaitHz": 1.5,
+  "controlHz": 20,
+  "inputName": "obs",
+  "outputName": "act",
+  "hidden": [
+    64,
+    64
+  ],
+  "trainedSteps": 120000,
+  "obsLayout": [
+    {
+      "index": 0,
+      "name": "joint_pos_servo_fl_hip",
+      "scale": 1.909859,
+      "clip": 2.0
+    },
+    {
+      "index": 1,
+      "name": "joint_pos_servo_fl_knee",
+      "scale": 1.637022,
+      "clip": 2.0
+    },
+    {
+      "index": 2,
+      "name": "joint_pos_servo_fr_hip",
+      "scale": 1.909859,
+      "clip": 2.0
+    },
+    {
+      "index": 3,
+      "name": "joint_pos_servo_fr_knee",
+      "scale": 1.637022,
+      "clip": 2.0
+    },
+    {
+      "index": 4,
+      "name": "joint_pos_servo_rl_hip",
+      "scale": 1.909859,
+      "clip": 2.0
+    },
+    {
+      "index": 5,
+      "name": "joint_pos_servo_rl_knee",
+      "scale": 1.637022,
+      "clip": 2.0
+    },
+    {
+      "index": 6,
+      "name": "joint_pos_servo_rr_hip",
+      "scale": 1.909859,
+      "clip": 2.0
+    },
+    {
+      "index": 7,
+      "name": "joint_pos_servo_rr_knee",
+      "scale": 1.637022,
+      "clip": 2.0
+    },
+    {
+      "index": 8,
+      "name": "joint_vel_servo_fl_hip",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "index": 9,
+      "name": "joint_vel_servo_fl_knee",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "index": 10,
+      "name": "joint_vel_servo_fr_hip",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "index": 11,
+      "name": "joint_vel_servo_fr_knee",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "index": 12,
+      "name": "joint_vel_servo_rl_hip",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "index": 13,
+      "name": "joint_vel_servo_rl_knee",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "index": 14,
+      "name": "joint_vel_servo_rr_hip",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "index": 15,
+      "name": "joint_vel_servo_rr_knee",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "index": 16,
+      "name": "base_roll",
+      "scale": 1.0,
+      "clip": 3.14
+    },
+    {
+      "index": 17,
+      "name": "base_pitch",
+      "scale": 1.0,
+      "clip": 3.14
+    },
+    {
+      "index": 18,
+      "name": "base_height",
+      "scale": 10.0,
+      "clip": 3.0
+    },
+    {
+      "index": 19,
+      "name": "base_vx_local",
+      "scale": 2.0,
+      "clip": 5.0
+    },
+    {
+      "index": 20,
+      "name": "base_vy_local",
+      "scale": 2.0,
+      "clip": 5.0
+    },
+    {
+      "index": 21,
+      "name": "base_wx",
+      "scale": 0.5,
+      "clip": 5.0
+    },
+    {
+      "index": 22,
+      "name": "base_wy",
+      "scale": 0.5,
+      "clip": 5.0
+    },
+    {
+      "index": 23,
+      "name": "base_wz",
+      "scale": 0.5,
+      "clip": 5.0
+    },
+    {
+      "index": 24,
+      "name": "phase_sin",
+      "scale": 1.0,
+      "clip": 1.0
+    },
+    {
+      "index": 25,
+      "name": "phase_cos",
+      "scale": 1.0,
+      "clip": 1.0
+    }
+  ],
+  "obs": [
+    {
+      "name": "joint_pos_servo_fl_hip",
+      "scale": 1.909859,
+      "clip": 2.0
+    },
+    {
+      "name": "joint_pos_servo_fl_knee",
+      "scale": 1.637022,
+      "clip": 2.0
+    },
+    {
+      "name": "joint_pos_servo_fr_hip",
+      "scale": 1.909859,
+      "clip": 2.0
+    },
+    {
+      "name": "joint_pos_servo_fr_knee",
+      "scale": 1.637022,
+      "clip": 2.0
+    },
+    {
+      "name": "joint_pos_servo_rl_hip",
+      "scale": 1.909859,
+      "clip": 2.0
+    },
+    {
+      "name": "joint_pos_servo_rl_knee",
+      "scale": 1.637022,
+      "clip": 2.0
+    },
+    {
+      "name": "joint_pos_servo_rr_hip",
+      "scale": 1.909859,
+      "clip": 2.0
+    },
+    {
+      "name": "joint_pos_servo_rr_knee",
+      "scale": 1.637022,
+      "clip": 2.0
+    },
+    {
+      "name": "joint_vel_servo_fl_hip",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "name": "joint_vel_servo_fl_knee",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "name": "joint_vel_servo_fr_hip",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "name": "joint_vel_servo_fr_knee",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "name": "joint_vel_servo_rl_hip",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "name": "joint_vel_servo_rl_knee",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "name": "joint_vel_servo_rr_hip",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "name": "joint_vel_servo_rr_knee",
+      "scale": 0.2,
+      "clip": 5.0
+    },
+    {
+      "name": "base_roll",
+      "scale": 1.0,
+      "clip": 3.14
+    },
+    {
+      "name": "base_pitch",
+      "scale": 1.0,
+      "clip": 3.14
+    },
+    {
+      "name": "base_height",
+      "scale": 10.0,
+      "clip": 3.0
+    },
+    {
+      "name": "base_vx_local",
+      "scale": 2.0,
+      "clip": 5.0
+    },
+    {
+      "name": "base_vy_local",
+      "scale": 2.0,
+      "clip": 5.0
+    },
+    {
+      "name": "base_wx",
+      "scale": 0.5,
+      "clip": 5.0
+    },
+    {
+      "name": "base_wy",
+      "scale": 0.5,
+      "clip": 5.0
+    },
+    {
+      "name": "base_wz",
+      "scale": 0.5,
+      "clip": 5.0
+    },
+    {
+      "name": "phase_sin",
+      "scale": 1.0,
+      "clip": 1.0
+    },
+    {
+      "name": "phase_cos",
+      "scale": 1.0,
+      "clip": 1.0
+    }
+  ],
+  "action": {
+    "type": "servo_joints",
+    "jointNames": [
+      "servo_fl_hip",
+      "servo_fl_knee",
+      "servo_fr_hip",
+      "servo_fr_knee",
+      "servo_rl_hip",
+      "servo_rl_knee",
+      "servo_rr_hip",
+      "servo_rr_knee"
+    ],
+    "neutralDeg": 90.0,
+    "rangeDeg": [
+      30.0,
+      35.0,
+      30.0,
+      35.0,
+      30.0,
+      35.0,
+      30.0,
+      35.0
+    ],
+    "scale": 1.0,
+    "controlHz": 20
+  },
+  "metrics": {
+    "episodes": 1,
+    "distanceM": 6.1985,
+    "minDistanceM": 6.1985,
+    "maxDistanceM": 6.1985,
+    "lateralDriftM": 0.023,
+    "speedMps": 0.4132,
+    "survivalRate": 1.0,
+    "meanHeightM": 0.0881,
+    "maxAbsTiltRad": 0.2084,
+    "steps": 300,
+    "durationS": 15.0,
+    "meanReward": 1143.52,
+    "anyNan": false,
+    "onnxSizeBytes": 26118,
+    "onnxTorchMaxDiff": 1.7881393432617188e-07,
+    "domainRandomized": {
+      "episodes": 5,
+      "distanceM": 6.0753,
+      "minDistanceM": 5.7972,
+      "maxDistanceM": 6.239,
+      "lateralDriftM": 0.449,
+      "speedMps": 0.405,
+      "survivalRate": 1.0,
+      "meanHeightM": 0.0884,
+      "maxAbsTiltRad": 0.2485,
+      "steps": 300,
+      "durationS": 15.0,
+      "meanReward": 1121.03,
+      "anyNan": false
+    }
+  }
+}

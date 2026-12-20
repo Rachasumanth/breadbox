@@ -411,10 +411,14 @@ export function runErc(doc: ProjectDoc, catalog: PartLookup, opts: ErcOptions = 
     }
 
     // 2e. PWM capability (servo signal / motor driver enable)
+    // On AVR boards (Arduino Uno/Nano/Mega), Servo.h drives up to 12 servos on
+    // any digital pin via Timer1 interrupts without requiring hardware PWM.
+    const isAvrBoard = board?.part.id.startsWith('arduino-') ?? false;
     for (const p of otherPins) {
       const kind = p.part.behavioral?.kind;
       const isServoSignal = kind === 'servo' && p.pin.id === 'SIG';
       const isDriverEnable = kind === 'motor_driver' && ['ENA', 'ENB', 'PWMA', 'PWMB'].includes(p.pin.id);
+      if (isServoSignal && isAvrBoard && boardDataPins.length > 0) continue;
       if ((isServoSignal || isDriverEnable) && boardDataPins.length > 0) {
         const pwmPin = boardDataPins.find((bp) => bp.pin.capabilities?.includes('pwm'));
         if (!pwmPin) {

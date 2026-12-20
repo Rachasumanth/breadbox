@@ -108,7 +108,7 @@ export const en = {
   // Auth & sharing
   'auth.signIn': 'Sign in',
   'auth.signOut': 'Sign out',
-  'auth.verifyEmail': 'Verify your email to enable cloud sync',
+  'auth.verifyEmail': 'Sign in with Google to enable cloud sync',
   'auth.welcomeUser': 'Signed in as {name}',
   'share.title': 'Share project',
   'share.copyLink': 'Copy link',

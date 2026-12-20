@@ -72,6 +72,7 @@ export function footprintSize(part: Part | undefined): FootprintSize {
     'fingerprint-r503': { w: 160, h: 110 },
     'ds18b20-temperature': { w: 200, h: 76 },
     'hx711-load-cell': { w: 220, h: 96 },
+    'soil-moisture-sensor': { w: 220, h: 90 },
     // Wave-3 MCU boards: give multi-header boards enough room for readable pin anchors.
     'stm32-blue-pill': { w: 204, h: 140 },
     'stm32-black-pill': { w: 204, h: 140 },

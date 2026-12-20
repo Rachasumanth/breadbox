@@ -164,7 +164,7 @@ export async function attachRlProxy(app: FastifyInstance, opts: { target?: strin
     if (requiresVerifiedUser(pathname)) {
       user = authUserFromRequest(req);
       if (!user) return reply.code(401).send({ error: 'Sign in with a verified email to use RL Studio', code: 'AUTH_REQUIRED' });
-      if (!isVerified(user)) return reply.code(403).send({ error: 'Verify your email to use backend VM RL training and reward generation', code: 'EMAIL_VERIFIED_REQUIRED' });
+      if (!isVerified(user)) return reply.code(403).send({ error: 'Sign in with Google to use backend VM RL training and reward generation', code: 'EMAIL_VERIFIED_REQUIRED' });
       if (req.method === 'POST' && (pathname === '/api/rl/jobs' || pathname === '/api/rl/reward-prompt')) {
         if (!rlLimiter.allow(`${pathname}:${user.id}`)) {
           return reply.code(429).send({ error: 'Too many RL requests — try again shortly.', code: 'RATE_LIMITED' });

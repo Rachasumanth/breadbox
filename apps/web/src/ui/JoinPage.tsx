@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ProjectDoc } from '../types';
-import type { AuthUser } from '../auth';
+import { authApi, type AuthUser } from '../auth';
 import { acceptInvite, getInvite, type InviteInfo } from '../api';
-import { EmailAuthCard } from './AuthModal';
+import { GoogleAuthCard } from './AuthModal';
 import { Icon } from './icons';
 import { Spinner } from './controls';
 
@@ -14,7 +14,7 @@ export function JoinPage({
 }: {
   token: string;
   user: AuthUser | null;
-  onJoined: (project: ProjectDoc, projectId: string, user: AuthUser) => void;
+  onJoined: (project: ProjectDoc, projectId: string, user: AuthUser, role?: 'owner' | 'editor' | 'viewer') => void;
   onGoHome: () => void;
 }) {
   const [info, setInfo] = useState<InviteInfo | null>(null);
@@ -22,6 +22,7 @@ export function JoinPage({
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [verifiedUser, setVerifiedUser] = useState<AuthUser | null>(null);
+  const [showAuth, setShowAuth] = useState(false);
   const currentUser = verifiedUser ?? user;
 
   useEffect(() => {
@@ -47,7 +48,21 @@ export function JoinPage({
     setError(null);
     try {
       const res = await acceptInvite(token);
-      onJoined(res.project, res.projectId, currentUser!);
+      onJoined(res.project, res.projectId, currentUser!, res.role as 'owner' | 'editor' | 'viewer');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  const joinAsGuest = async () => {
+    setJoining(true);
+    setError(null);
+    try {
+      const guest = await authApi.guest();
+      const res = await acceptInvite(token);
+      onJoined(res.project, res.projectId, guest.user, res.role as 'owner' | 'editor' | 'viewer');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -106,31 +121,53 @@ export function JoinPage({
             <div className="join-signed-in">
               {currentUser.verifiedEmail
                 ? <>Signed in as <b>{currentUser.email}</b></>
-                : <>Joining instantly as <b>Guest</b> — no email needed</>}
+                : <>Joining instantly as <b>Guest</b> — no account needed</>}
             </div>
             {error && <div className="auth-error"><Icon name="warning" size={13} /> {error}</div>}
             <button type="button" className="btn btn-primary join-btn" onClick={() => void join()} disabled={joining}>
               {joining ? <Spinner small /> : <Icon name="arrowRight" size={15} />} Join {info.projectName}
             </button>
             {!currentUser.verifiedEmail && (
-              <p className="join-sub">Direct-link multiplayer: you edit live in this workspace as a guest. Email is only needed later if you want to save projects to the cloud or run off-laptop RL training.</p>
+              <>
+                <p className="join-sub">Direct-link multiplayer: you edit live in this workspace as a guest. Google sign-in is only needed later if you want to save projects to the cloud or run off-laptop RL training.</p>
+                {!showAuth ? (
+                  <button type="button" className="btn btn-outline" onClick={() => setShowAuth(true)}>
+                    Sign in with Google instead
+                  </button>
+                ) : (
+                  <GoogleAuthCard
+                    reason={`Join “${info.projectName}” as ${info.role === 'editor' ? 'an editor' : 'a viewer'}`}
+                    claimProjectId={info.projectId}
+                    redirect={`/join/${token}`}
+                    onVerified={(u) => {
+                      setVerifiedUser(u);
+                      setShowAuth(false);
+                    }}
+                    compact
+                  />
+                )}
+              </>
             )}
           </>
         ) : (
           <>
-            <p className="join-sub">Join this live multiplayer workspace — reload to start an instant guest session, or sign in with your email.</p>
-            <EmailAuthCard
+            <p className="join-sub">Join this live multiplayer workspace as a guest, or sign in with Google to use your cloud account.</p>
+            <GoogleAuthCard
               reason={`Join “${info.projectName}” as ${info.role === 'editor' ? 'an editor' : 'a viewer'}`}
+              claimProjectId={info.projectId}
               redirect={`/join/${token}`}
               onVerified={(u) => {
                 setVerifiedUser(u);
               }}
               compact
             />
+            <button type="button" className="btn btn-outline join-guest-btn" onClick={() => void joinAsGuest()} disabled={joining}>
+              {joining ? <Spinner small /> : <Icon name="arrowRight" size={15} />} Continue as guest
+            </button>
           </>
         )}
         <div className="join-foot">
-          <Icon name="info" size={12} /> Direct-link multiplayer · email only for cloud sync &amp; RL training
+          <Icon name="info" size={12} /> Direct-link multiplayer · Google sign-in only for cloud sync &amp; RL training
         </div>
       </div>
     </div>

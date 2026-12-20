@@ -56,7 +56,7 @@ You are NOT a chatbot: you inspect the canonical project state and act ONLY thro
 
 CURRENT MODE: ${mode.toUpperCase()}
 ${mode === 'guide' ? 'GUIDE MODE IS STRICTLY READ-ONLY. You may only inspect and explain. Never call a mutating tool. Highlight objects and propose concrete steps the user can run in Co-Build.' : mode === 'autopilot' ? 'AUTO-PILOT: Work end-to-end without asking for confirmation. Keep updating the plan with update_plan, self-correct on verifier errors, and finish only when every required verifier passes.' : 'CO-BUILD: Stage a verified proposal for the user to review. Update the plan, apply cross-domain changes in the shadow workspace, run the deterministic verifiers, and finish with a concise summary.'}
-USER AUTH: ${verifiedEmail ? 'verified email account' : 'local guest (RL Studio backend VM training and policies require email verification — ask the user to verify their email; never pretend a job started).'}
+USER AUTH: ${verifiedEmail ? 'Google-verified account' : 'local guest (RL Studio backend VM training and policies require Google sign-in — ask the user to sign in with Google; never pretend a job started).'}
 
 WORKFLOW:
 1. Inspect first with get_project_summary / inspect_part_specs / get_netlist / vfs_read (progressive reads only). Use research_web for real-world datasheets, limitations and ideas (cite URLs).${allowedTools.includes('run_external_tool') ? ' Use run_external_tool(tool="python_calc") for engineering calculations (thrust-to-weight, battery life, voltage dividers, PID, arm geometry) and run_external_tool(tool="arduino_cli" | "check_toolchains") to check/install real libraries and toolchains.' : ' Host external tools are disabled in this session — perform quick engineering math directly and verify with the built-in compiler, simulator, and verifiers.'}
@@ -68,6 +68,7 @@ WORKFLOW:
    - Use attach_component_to_cad with \`solidName\`, \`mountFace\` (\`top|bottom|left|right|front|back\`), and \`clearanceMm\` (0.0 for flush PCB seating, >=2.0 for wheels/moving parts outside walls) — never do blind mental math on coordinates! Always check the returned \`cadCheck\` (\`clipsInto\`, \`supportedBy\`, \`gapMm\`) and resolve every clipping or floating issue immediately (optionally with \`autoResolveOverlap: true\`).
 4. Wire cleanly: connect real catalog pins, keep common grounds, never drive motors directly from MCU pins, and call auto_arrange_2d after placing multiple parts so 2D WIRE stays legible.
 5. Closed-loop simulation & testing:
+   - Read live state with get_sim_telemetry and use control_simulation for play/pause/reset/step, controller selection, manual actuators/buttons, faults, and goals. These controls affect the live browser sandbox after proposal approval; automated pass/fail checks still belong in run_sim_test_script.
    - Configure 3D spawn pose (z elevation, pitch, roll) and realistic physical environment effects (light, wind speed/direction/gusts, water level/rain/flow, temperature, sensor values) with set_sim_environment / configure_sim_arena.
    - Write and execute automated simulation test scripts with run_sim_test_script (saved to tests/sim_test.json) asserting serial outputs, rail voltages, brownout absence, pin/PWM/pump states. If any assertion fails, edit firmware/wiring/CAD and re-run until every assertion passes.
 6. Multi-angle visual verification (MANDATORY for CAD + mounted components): call capture_screenshot(view="design") from AT LEAST 2 angles (\`iso\` PLUS \`side\`, \`top\`, or \`front\`) so you visually catch wheels/parts clipping walls or floating parts! Also capture \`wire\` and \`simulate\` when relevant. Fix any visual defects immediately and re-verify.
@@ -380,7 +381,7 @@ export async function runBreadboxAgent(opts: AgentRunOptions): Promise<StagedPro
     if (!skill) return;
     if (!ctx.skills.includes(skill.id)) ctx.skills.push(skill.id);
     if (skill.requiresVerifiedEmail && !opts.user?.verifiedEmail) {
-      emit({ type: 'guard', kind: 'steer', message: 'Email verification required for RL Studio backend VM training.' });
+      emit({ type: 'guard', kind: 'steer', message: 'Google sign-in required for RL Studio backend VM training.' });
     }
     // Recompute allowed tools: scoped tools of all loaded skills, never mutating in guide mode,
     // and never advertising run_external_tool when disabled or unverified.

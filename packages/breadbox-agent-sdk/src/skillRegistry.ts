@@ -35,6 +35,7 @@ export const KNOWN_AGENT_TOOL_NAMES: readonly string[] = [
   'vfs_read',
   'vfs_grep',
   'get_sim_telemetry',
+  'control_simulation',
   'get_rl_job_status',
   'get_usb_status',
   'capture_screenshot',

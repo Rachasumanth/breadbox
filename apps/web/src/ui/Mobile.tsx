@@ -14,6 +14,7 @@ import type { SimEngineClient } from '../sim/SimEngineClient';
 import { SimArena } from '../sim/render/SimArena';
 import { useSimState, useSimTick } from '../sim/useSimEngine';
 import { TelemetryPanel } from './sim/TelemetryPanel';
+import { ControllerPanel, detectControllableDevices } from './sim/ControllerPanel';
 import type { AssemblyState, AssemblyStep } from '../design/explodedView';
 import { activeBoardInstance, mainFilePath } from '../ide/vfs';
 import type { FileMenuActions } from './TopBar';
@@ -158,8 +159,18 @@ export function MobileApp(p: MobileAppProps) {
   const [sheetTab, setSheetTab] = useState<'parts' | 'outliner'>('parts');
   const [wireSheetTab, setWireSheetTab] = useState<'netlist' | 'inspector'>('netlist');
   const [agentSheetTab, setAgentSheetTab] = useState<'ai' | 'inspector'>('ai');
-  const [simSheetTab, setSimSheetTab] = useState<'live' | 'fmea' | 'survival'>('live');
+  const [simSheetTab, setSimSheetTab] = useState<'live' | 'controller' | 'fmea' | 'survival'>('live');
   const [mobilePin, setMobilePin] = useState<MobilePinInfo | null>(null);
+  const simState = useSimState(p.simEngine);
+  const controllable = useMemo(
+    () => detectControllableDevices(simState.manifest, p.doc, p.catalog),
+    [simState.manifest, p.doc, p.catalog],
+  );
+  useEffect(() => {
+    if (!controllable.hasAny && simSheetTab === 'controller') {
+      setSimSheetTab('live');
+    }
+  }, [controllable.hasAny, simSheetTab]);
   const isSim = p.mode === 'simulate';
   const isCode = p.mode === 'code';
   const showStage = p.mobileTab === 'workspace' || p.mobileTab === 'agent';
@@ -548,6 +559,18 @@ export function MobileApp(p: MobileAppProps) {
                 >
                   Live
                 </button>
+                {controllable.hasAny && (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={simSheetTab === 'controller'}
+                    className={simSheetTab === 'controller' ? 'is-active' : ''}
+                    onClick={() => setSimSheetTab('controller')}
+                    data-testid="mobile-sim-tab-controller"
+                  >
+                    Controller
+                  </button>
+                )}
                 <button
                   type="button"
                   role="tab"
@@ -577,6 +600,19 @@ export function MobileApp(p: MobileAppProps) {
                   onHilConnect={p.onHilConnect}
                 />
               </div>
+              {controllable.hasAny && (
+                <div style={{ display: simSheetTab === 'controller' ? 'block' : 'none', padding: '4px 0' }}>
+                  <ControllerPanel
+                    engine={p.simEngine}
+                    manifest={simState.manifest}
+                    doc={p.doc}
+                    catalog={p.catalog}
+                    embedded={true}
+                    active={p.mobileTab === 'workspace' && p.mode === 'simulate' && simSheetTab === 'controller'}
+                    onToast={p.onToast}
+                  />
+                </div>
+              )}
               <div style={{ display: simSheetTab === 'fmea' ? 'block' : 'none', padding: '4px 0' }}>
                 <Suspense fallback={<div className="empty-note">Loading FMEA Matrix…</div>}>
                   <FmeaPanel

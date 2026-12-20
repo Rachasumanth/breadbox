@@ -24,12 +24,21 @@ function geomInertia(g: GeomDef): { mass: number; com: Vec3; diag: Vec3 } {
     const i = (2 / 5) * m * r * r;
     return { mass: m, com: g.pos, diag: [i, i, i] };
   }
-  if (g.type === 'cylinder') {
+  if (g.type === 'cylinder' || g.type === 'capsule') {
     const r = g.size[0];
-    const h = g.size[1] * 2;
+    let h = g.size[1] * 2;
+    if (g.fromto) {
+      const dx = g.fromto[3] - g.fromto[0];
+      const dy = g.fromto[4] - g.fromto[1];
+      const dz = g.fromto[5] - g.fromto[2];
+      h = Math.hypot(dx, dy, dz);
+    }
     const ixx = (m / 12) * (3 * r * r + h * h);
     const izz = 0.5 * m * r * r;
-    return { mass: m, com: g.pos, diag: [ixx, ixx, izz] };
+    const com: Vec3 = g.fromto
+      ? [(g.fromto[0] + g.fromto[3]) / 2, (g.fromto[1] + g.fromto[4]) / 2, (g.fromto[2] + g.fromto[5]) / 2]
+      : g.pos;
+    return { mass: m, com, diag: [ixx, ixx, izz] };
   }
   const [hx, hy, hz] = g.size;
   return {
@@ -41,13 +50,34 @@ function geomInertia(g: GeomDef): { mass: number; com: Vec3; diag: Vec3 } {
 
 function geomXml(g: GeomDef, tag: 'collision' | 'visual', indent: string): string {
   let shape: string;
-  if (g.type === 'box') shape = `<box size="${fmt(g.size[0] * 2)} ${fmt(g.size[1] * 2)} ${fmt(g.size[2] * 2)}"/>`;
-  else if (g.type === 'cylinder') shape = `<cylinder radius="${fmt(g.size[0])}" length="${fmt(g.size[1] * 2)}"/>`;
-  else shape = `<sphere radius="${fmt(g.size[0])}"/>`;
-  const rpy = quatToRpy(g.quat);
+  let pos: Vec3 = g.pos;
+  let rpy: Vec3 = quatToRpy(g.quat);
+  if (g.type === 'box') {
+    shape = `<box size="${fmt(g.size[0] * 2)} ${fmt(g.size[1] * 2)} ${fmt(g.size[2] * 2)}"/>`;
+  } else if (g.type === 'cylinder' || g.type === 'capsule') {
+    if (g.fromto) {
+      const dx = g.fromto[3] - g.fromto[0];
+      const dy = g.fromto[4] - g.fromto[1];
+      const dz = g.fromto[5] - g.fromto[2];
+      const len = Math.max(Math.hypot(dx, dy, dz), 1e-4);
+      pos = [(g.fromto[0] + g.fromto[3]) / 2, (g.fromto[1] + g.fromto[4]) / 2, (g.fromto[2] + g.fromto[5]) / 2];
+      // Orient local +Z along (dx, dy, dz)
+      const ux = dx / len;
+      const uy = dy / len;
+      const uz = dz / len;
+      const pitch = Math.acos(Math.max(-1, Math.min(1, uz)));
+      const yaw = Math.atan2(uy, ux);
+      rpy = [0, pitch, yaw];
+      shape = `<cylinder radius="${fmt(g.size[0])}" length="${fmt(len)}"/>`;
+    } else {
+      shape = `<cylinder radius="${fmt(g.size[0])}" length="${fmt(g.size[1] * 2)}"/>`;
+    }
+  } else {
+    shape = `<sphere radius="${fmt(g.size[0])}"/>`;
+  }
   return [
     `${indent}<${tag} name="${xmlEscape(g.name)}">`,
-    `${indent}  <origin xyz="${vec(g.pos)}" rpy="${vec(rpy)}"/>`,
+    `${indent}  <origin xyz="${vec(pos)}" rpy="${vec(rpy)}"/>`,
     `${indent}  <geometry>${shape}</geometry>`,
     `${indent}</${tag}>`,
   ].join('\n');

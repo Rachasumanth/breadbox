@@ -37,7 +37,7 @@ function guardExternalExecution(ctx: ToolContext) {
     return fail('External host tools are disabled unless AGENT_ALLOW_EXTERNAL_TOOLS=true is explicitly set.', 'ERR_EXTERNAL_DISABLED');
   }
   if (!ctx.user?.verifiedEmail) {
-    return fail('Email verification is required to execute tools on the host.', 'EMAIL_VERIFIED_REQUIRED');
+    return fail('Google sign-in is required to execute tools on the host.', 'EMAIL_VERIFIED_REQUIRED');
   }
   return null;
 }
@@ -1231,7 +1231,7 @@ export const AGENT_TOOLS: AgentTool[] = [
   },
   {
     name: 'get_sim_telemetry',
-    description: 'Return the latest simulation telemetry snapshot if the UI provided one (downsampled).',
+    description: 'Return the latest live simulation telemetry and control state if the UI provided one: playback, controller, manual overrides, injected faults, sensors, power, motors, and serial output.',
     parameters: { type: 'object', properties: {}, additionalProperties: false },
     schema: z.object({}).passthrough(),
     kind: 'inspect',
@@ -1248,7 +1248,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     mutates: false,
     parallelSafe: true,
     handler: (ctx) => {
-      if (!ctx.user?.verifiedEmail) return fail('Email verification is required to inspect backend VM RL jobs.', 'EMAIL_VERIFIED_REQUIRED');
+      if (!ctx.user?.verifiedEmail) return fail('Google sign-in is required to inspect backend VM RL jobs.', 'EMAIL_VERIFIED_REQUIRED');
       return ok({ jobs: ctx.shadow.rlJobs ?? [] }, `${(ctx.shadow.rlJobs ?? []).length} RL job(s)`);
     },
   },
@@ -2247,6 +2247,109 @@ export const AGENT_TOOLS: AgentTool[] = [
     },
   },
   {
+    name: 'control_simulation',
+    description:
+      'Control the live SIMULATE sandbox after the proposal is applied. Supports play/pause/reset/single-step, time scale, initial SoC, randomization, low-power mode, firmware/policy/manual/idle controller selection, differential drive, per-motor/servo/pump/relay overrides, buttons, fault injection/clearing, and navigation goals. Use get_sim_telemetry first when current state or component IDs matter. Null motor/servo/pump/relay/fault values clear that override; drive=null stops differential drive. This changes the browser simulation, not the canonical hardware design.',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['play', 'pause', 'reset', 'step'], description: 'Transport action. step pauses first and advances steps frames.' },
+        steps: { type: 'number', minimum: 1, maximum: 1000, description: 'Steps for action=step (default 4).' },
+        timeScale: { type: 'number', minimum: 0.25, maximum: 4 },
+        initialSoc: { type: 'number', minimum: 0, maximum: 1 },
+        randomization: { type: 'boolean' },
+        lowPower: { type: 'boolean' },
+        controllerMode: { type: 'string', enum: ['firmware', 'policy', 'manual', 'idle'] },
+        clearManual: { type: 'boolean', description: 'Clear all manual actuator and button overrides before applying new values.' },
+        drive: {
+          anyOf: [
+            {
+              type: 'object',
+              properties: { left: { type: 'number', minimum: -1, maximum: 1 }, right: { type: 'number', minimum: -1, maximum: 1 } },
+              required: ['left', 'right'],
+              additionalProperties: false,
+            },
+            { type: 'null' },
+          ],
+          description: 'Normalized differential drive. Automatically selects manual mode unless controllerMode is explicit.',
+        },
+        motors: { type: 'object', additionalProperties: { anyOf: [{ type: 'number', minimum: -1, maximum: 1 }, { type: 'null' }] }, description: 'Motor ID → duty override; null clears.' },
+        servos: { type: 'object', additionalProperties: { anyOf: [{ type: 'number', minimum: 0, maximum: 180 }, { type: 'null' }] }, description: 'Servo ID → angle in degrees; null clears.' },
+        pumps: { type: 'object', additionalProperties: { anyOf: [{ type: 'boolean' }, { type: 'null' }] }, description: 'Pump ID → on/off override; null clears.' },
+        relays: { type: 'object', additionalProperties: { anyOf: [{ type: 'boolean' }, { type: 'null' }] }, description: 'Relay ID → on/off override; null clears.' },
+        buttons: { type: 'object', additionalProperties: { type: 'boolean' }, description: 'Button component ID → pressed state.' },
+        clearFaults: { type: 'boolean', description: 'Clear every injected fault before applying faults.' },
+        faults: {
+          type: 'object',
+          additionalProperties: {
+            anyOf: [
+              {
+                type: 'object',
+                properties: { type: { type: 'string', enum: ['open', 'short_gnd', 'stuck', 'rail_sag', 'stall'] }, value: { type: 'number' } },
+                required: ['type'],
+                additionalProperties: false,
+              },
+              { type: 'null' },
+            ],
+          },
+          description: 'Component ID → injected fault; null clears. value optionally sets rail_sag volts or short_gnd amps.',
+        },
+        goal: {
+          type: 'object',
+          properties: { x: { type: 'number', minimum: -100, maximum: 100 }, y: { type: 'number', minimum: -100, maximum: 100 } },
+          required: ['x', 'y'],
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
+    schema: z.object({
+      action: z.enum(['play', 'pause', 'reset', 'step']).optional(),
+      steps: z.number().int().min(1).max(1000).optional(),
+      timeScale: z.number().min(0.25).max(4).optional(),
+      initialSoc: z.number().min(0).max(1).optional(),
+      randomization: z.boolean().optional(),
+      lowPower: z.boolean().optional(),
+      controllerMode: z.enum(['firmware', 'policy', 'manual', 'idle']).optional(),
+      clearManual: z.boolean().optional(),
+      drive: z.object({ left: z.number().min(-1).max(1), right: z.number().min(-1).max(1) }).nullable().optional(),
+      motors: z.record(z.string(), z.number().min(-1).max(1).nullable()).optional(),
+      servos: z.record(z.string(), z.number().min(0).max(180).nullable()).optional(),
+      pumps: z.record(z.string(), z.boolean().nullable()).optional(),
+      relays: z.record(z.string(), z.boolean().nullable()).optional(),
+      buttons: z.record(z.string(), z.boolean()).optional(),
+      clearFaults: z.boolean().optional(),
+      faults: z.record(z.string(), z.object({ type: z.enum(['open', 'short_gnd', 'stuck', 'rail_sag', 'stall']), value: z.number().optional() }).nullable()).optional(),
+      goal: z.object({ x: z.number().min(-100).max(100), y: z.number().min(-100).max(100) }).optional(),
+    }),
+    kind: 'sim',
+    mutates: true,
+    handler: (ctx, args) => {
+      const blocked = guardMode(ctx, true);
+      if (blocked) return blocked;
+      if (Object.keys(args).length === 0) return fail('Provide at least one simulation control to change.', 'ERR_INVALID_ARGS');
+      if (args.steps !== undefined && args.action !== 'step') return fail('steps is only valid with action="step".', 'ERR_INVALID_ARGS');
+      if (args.action === 'reset' && args.clearManual) return fail('reset already clears manual controls; omit clearManual.', 'ERR_INVALID_ARGS');
+      const command = structuredClone(args);
+      const previous = (ctx.shadow.simConfig?.controls as Record<string, unknown> | undefined) ?? {};
+      ctx.shadow.simConfig = { ...(ctx.shadow.simConfig ?? {}), controls: { ...previous, ...command } };
+      const details: string[] = [];
+      if (args.action) details.push(args.action === 'step' ? `step ${args.steps ?? 4}` : args.action);
+      if (args.controllerMode) details.push(`controller=${args.controllerMode}`);
+      if (args.drive) details.push(`drive=${args.drive.left}/${args.drive.right}`);
+      if (args.drive === null) details.push('drive stopped');
+      const deviceCount = ['motors', 'servos', 'pumps', 'relays', 'buttons'].reduce((n, key) => n + Object.keys(args[key] ?? {}).length, 0);
+      if (deviceCount) details.push(`${deviceCount} device override(s)`);
+      if (args.clearFaults) details.push('faults cleared');
+      if (Object.keys(args.faults ?? {}).length) details.push(`${Object.keys(args.faults).length} fault change(s)`);
+      if (args.goal) details.push(`goal=(${args.goal.x},${args.goal.y})`);
+      return ok(
+        { command, clientAction: { type: 'control_simulation', params: command } },
+        `live simulation control staged: ${details.join(', ') || 'settings updated'}`,
+      );
+    },
+  },
+  {
     name: 'run_sim_test_script',
     description:
       'CLOSED-LOOP SIMULATION TEST SCRIPT: Run a structured automated test against the compiled firmware with timed environment/input/button/stall/fault events (light, temperatureC, humidity, rain, waterLevel, pressureHpa, distanceM, or specific componentId) applied at exact simulated timestamps, and real PASS/FAIL assertions (whole-run or phase-windowed with afterMs/beforeMs/atMs: serial_contains, serial_not_contains, no_brownout, min_rail_v, max_current_a, pin_high, pin_low, pwm_range, pump_on, pump_off). Returns eventsApplied, timeline snapshots, timestamped serialLines, min/max railV, and final pin/LED/RGB states. Optionally saves the test script to the VFS (e.g. "tests/sim_test.json") so you can re-run it after editing firmware/wiring/CAD.',
@@ -2833,7 +2936,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     kind: 'sim',
     mutates: false,
     handler: (ctx, args) => {
-      if (!ctx.user?.verifiedEmail) return fail('Email verification is required to use RL Studio policies.', 'EMAIL_VERIFIED_REQUIRED');
+      if (!ctx.user?.verifiedEmail) return fail('Google sign-in is required to use RL Studio policies.', 'EMAIL_VERIFIED_REQUIRED');
       return ok({ clientAction: { type: 'load_onnx_policy', jobId: args.jobId } }, `policy ${args.jobId} queued for sandbox load`);
     },
   },
@@ -2845,7 +2948,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     kind: 'sim',
     mutates: false,
     handler: (ctx, args) => {
-      if (!ctx.user?.verifiedEmail) return fail('Verify your email to launch uninterrupted RL training on the backend VM.', 'EMAIL_VERIFIED_REQUIRED');
+      if (!ctx.user?.verifiedEmail) return fail('Sign in with Google to launch uninterrupted RL training on the backend VM.', 'EMAIL_VERIFIED_REQUIRED');
       return ok({ clientAction: { type: 'submit_rl_job', params: { taskPreset: args.taskPreset ?? 'obstacle_avoidance', totalTimesteps: args.totalTimesteps ?? 2048, name: args.name ?? 'Agent RL run', prompt: args.prompt } } }, 'RL training job staged');
     },
   },
@@ -2857,7 +2960,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     kind: 'sim',
     mutates: false,
     handler: (ctx, args) => {
-      if (!ctx.user?.verifiedEmail) return fail('Verify your email to manage backend VM RL jobs.', 'EMAIL_VERIFIED_REQUIRED');
+      if (!ctx.user?.verifiedEmail) return fail('Sign in with Google to manage backend VM RL jobs.', 'EMAIL_VERIFIED_REQUIRED');
       return ok({ clientAction: { type: 'stop_rl_job', jobId: args.jobId } }, 'RL job stop staged');
     },
   },
@@ -2871,7 +2974,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     handler: async (ctx, args) => {
       const blocked = guardMode(ctx, true);
       if (blocked) return blocked;
-      if (!ctx.user?.verifiedEmail) return fail('Verify your email to export RL policy weights.', 'EMAIL_VERIFIED_REQUIRED');
+      if (!ctx.user?.verifiedEmail) return fail('Sign in with Google to export RL policy weights.', 'EMAIL_VERIFIED_REQUIRED');
       const base = (ctx.rlApiBaseUrl ?? '').replace(/\/$/, '');
       if (!base) {
         return fail('RL API base URL is not configured; cannot fetch policy_weights.h artifact.', 'ERR_RL_ARTIFACT_UNAVAILABLE');

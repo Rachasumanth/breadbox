@@ -19,8 +19,12 @@ export interface RecentProject {
 interface StarterCard {
   id: string;
   name: string;
-  parts: string;
+  mobileName?: string;
+  summary: string;
   art: TemplateArtKind;
+  badge?: string;
+  badgeTone?: 'amber' | 'teal' | 'orange' | 'blue';
+  testTime?: string;
   meta?: string;
   kind: 'template' | 'ai' | 'blank';
   templateId?: string;
@@ -29,13 +33,68 @@ interface StarterCard {
   brokenDemo?: boolean;
 }
 
-const STARTERS: StarterCard[] = [
+const QUICK_STARTERS: StarterCard[] = [
+  {
+    id: 'light-traffic-system',
+    name: 'Light-Detected Traffic System',
+    mobileName: 'Traffic Light System',
+    summary: 'Drag Day/Night light slider to switch traffic cycles & caution blink',
+    art: 'traffic',
+    badge: 'Light Sensor',
+    badgeTone: 'amber',
+    testTime: '~30s test',
+    kind: 'template',
+    templateId: 'tpl-light-traffic-system',
+    projectName: 'traffic_light_v1',
+  },
+  {
+    id: 'robot-dog',
+    name: 'Robot Dog (Quadruped)',
+    mobileName: 'Robot Dog',
+    summary: 'Watch 8-servo diagonal trot & ultrasonic obstacle reaction live',
+    art: 'dog',
+    badge: '8 Servos',
+    badgeTone: 'teal',
+    testTime: '~45s test',
+    kind: 'template',
+    templateId: 'tpl-robot-dog',
+    projectName: 'robot_dog_v1',
+  },
+  {
+    id: 'rl-robot-spider',
+    name: 'RL-Trained Robot Spider',
+    mobileName: 'RL Robot Spider',
+    summary: 'Run bundled PPO ONNX policy live or switch to firmware mode',
+    art: 'spider',
+    badge: 'RL Policy',
+    badgeTone: 'orange',
+    testTime: '~30s test',
+    kind: 'template',
+    templateId: 'tpl-rl-robot-spider',
+    projectName: 'rl_spider_v1',
+  },
+  {
+    id: 'smart-dustbin',
+    name: 'Smart Dustbin',
+    mobileName: 'Smart Dustbin',
+    summary: 'Lower distance below 25 cm to swing the hinged lid open',
+    art: 'dustbin',
+    badge: 'Ultrasonic',
+    badgeTone: 'blue',
+    testTime: '~20s test',
+    kind: 'template',
+    templateId: 'tpl-smart-dustbin',
+    projectName: 'smart_dustbin_v1',
+  },
+];
+
+const MORE_STARTERS: StarterCard[] = [
   {
     id: 'rover',
-    name: 'Obstacle-Avoiding Rover',
-    parts: 'Arduino Uno · L298N · Ultrasonic Sensor · 2S 18650 Battery',
+    name: 'Obstacle Rover',
+    summary: 'Brownout demo',
     art: 'rover',
-    meta: 'Beginner · 45 mins',
+    meta: 'Demo',
     kind: 'template',
     templateId: 'tpl-obstacle-rover',
     projectName: 'rover_v1',
@@ -43,20 +102,20 @@ const STARTERS: StarterCard[] = [
   },
   {
     id: 'plant',
-    name: 'IoT Smart Plant Waterer',
-    parts: 'Arduino Uno · Soil Sensor · Servo · Pump · LCD Display',
+    name: 'Plant Waterer',
+    summary: 'Soil & pump',
     art: 'plant',
-    meta: 'Beginner · 30 mins',
+    meta: 'Beginner',
     kind: 'template',
     templateId: 'tpl-plant-waterer',
     projectName: 'plant_waterer_v1',
   },
   {
     id: 'biped',
-    name: 'Bipedal Walking Robot',
-    parts: '4× SG90 Servos · Arduino Uno · 2S Battery · AI build',
+    name: 'Biped (AI)',
+    summary: '4× servo prompt',
     art: 'biped',
-    meta: 'Intermediate · 1.5h',
+    meta: 'AI build',
     kind: 'ai',
     projectName: 'biped_v1',
     aiPrompt:
@@ -65,9 +124,9 @@ const STARTERS: StarterCard[] = [
   {
     id: 'blank',
     name: 'Blank Canvas',
-    parts: 'Custom drag-and-drop workspace',
+    summary: 'From scratch',
     art: 'blank',
-    meta: 'Start from scratch',
+    meta: 'Empty',
     kind: 'blank',
   },
 ];
@@ -185,24 +244,43 @@ export function Welcome({
             </div>
           </div>
 
-          <h2 className="mw-h2">Starter Templates</h2>
+          <h2 className="mw-h2">Quick-Start Projects</h2>
           <div className="mw-templates">
-            {STARTERS.map((c) => (
-              <button key={c.id} type="button" className="mw-template" onClick={() => openCard(c)} disabled={!!busy}>
+            {QUICK_STARTERS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className="mw-template is-quick"
+                data-testid={`starter-card-${c.id}`}
+                onClick={() => openCard(c)}
+                disabled={!!busy}
+              >
                 <div className="mw-template-text">
-                  <b>
-                    {c.id === 'rover' ? 'Obstacle Rover' : c.id === 'plant' ? 'Smart Plant Care' : c.id === 'biped' ? 'Biped Robot' : 'Blank Canvas'}
-                  </b>
-                  <span>{c.id === 'rover' ? 'Arduino Uno + L298N + Ultrasonic' : c.id === 'plant' ? 'Uno + Soil Sensor + Pump' : c.id === 'biped' ? 'Uno + 4× Servos + Gyro' : 'Custom drag-and-drop workspace'}</span>
-                  <em>{c.meta}</em>
+                  <div className="mw-template-badges">
+                    {c.badge && <span className={`starter-badge is-${c.badgeTone ?? 'teal'}`}>{c.badge}</span>}
+                    {c.testTime && <em className="mono">{c.testTime}</em>}
+                  </div>
+                  <b>{c.mobileName ?? c.name}</b>
+                  <span>{c.summary}</span>
                 </div>
-                {c.id === 'blank' ? (
-                  <span className="mw-blank-plus">
-                    <Icon name="plus" size={20} />
-                  </span>
-                ) : (
-                  <TemplateArt kind={c.art} size={70} />
-                )}
+                <TemplateArt kind={c.art} size={66} />
+              </button>
+            ))}
+          </div>
+
+          <h2 className="mw-h2 mw-h2-secondary">More Starters</h2>
+          <div className="mw-more-strip">
+            {MORE_STARTERS.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`mw-more-chip ${c.id === 'blank' ? 'is-blank' : ''}`}
+                data-testid={`starter-card-${c.id}`}
+                onClick={() => openCard(c)}
+                disabled={!!busy}
+              >
+                {c.id === 'blank' ? <Icon name="plus" size={14} /> : <TemplateArt kind={c.art} size={28} />}
+                <span>{c.name}</span>
               </button>
             ))}
           </div>
@@ -402,23 +480,57 @@ export function Welcome({
               </div>
             </div>
 
-            <div className="starter-head">Starter Templates</div>
+            <div className="starter-head-row">
+              <div className="starter-head">Quick-Start Projects</div>
+              <span className="starter-head-hint mono">Pre-wired · simulate in &lt;1 min</span>
+            </div>
             <div className="starter-grid">
-              {STARTERS.map((c) => (
-                <button key={c.id} type="button" className={`starter-card ${c.id === 'blank' ? 'is-blank' : ''}`} onClick={() => openCard(c)} disabled={!!busy}>
+              {QUICK_STARTERS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className="starter-card is-quick"
+                  data-testid={`starter-card-${c.id}`}
+                  onClick={() => openCard(c)}
+                  disabled={!!busy}
+                >
                   <div className="starter-text">
+                    <div className="starter-badges">
+                      {c.badge && <span className={`starter-badge is-${c.badgeTone ?? 'teal'}`}>{c.badge}</span>}
+                      {c.testTime && <em className="starter-time mono">{c.testTime}</em>}
+                    </div>
                     <b>{c.name}</b>
-                    <span>{c.parts}</span>
-                    {c.meta && <em className="mono">{c.meta}</em>}
+                    <span>{c.summary}</span>
                   </div>
+                  <div className="starter-art-wrap">
+                    <TemplateArt kind={c.art} size={94} />
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="starter-secondary-head">More Starters</div>
+            <div className="starter-secondary-strip">
+              {MORE_STARTERS.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  className={`starter-chip ${c.id === 'blank' ? 'is-blank' : ''}`}
+                  data-testid={`starter-card-${c.id}`}
+                  onClick={() => openCard(c)}
+                  disabled={!!busy}
+                >
                   {c.id === 'blank' ? (
-                    <span className="starter-blank-art">
-                      <Icon name="plus" size={26} />
-                      <small>Drag parts from library</small>
+                    <span className="starter-chip-plus">
+                      <Icon name="plus" size={14} />
                     </span>
                   ) : (
-                    <TemplateArt kind={c.art} size={112} />
+                    <TemplateArt kind={c.art} size={34} />
                   )}
+                  <span className="starter-chip-text">
+                    <b>{c.name}</b>
+                    <small>{c.summary}</small>
+                  </span>
                 </button>
               ))}
             </div>

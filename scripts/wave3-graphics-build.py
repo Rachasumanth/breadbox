@@ -62,7 +62,7 @@ def build_thumb(panel, dst, max_side=320, pad_frac=0.07):
     if scale < 1:
         canvas = canvas.resize((max(1, round(canvas.width * scale)), max(1, round(canvas.height * scale))), Image.LANCZOS)
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    canvas.save(dst, 'WEBP', quality=86, method=6)
+    canvas.save(dst, 'WEBP', quality=86, method=4)
     return {'width': canvas.width, 'height': canvas.height, 'bytes': os.path.getsize(dst)}
 
 
@@ -85,7 +85,7 @@ def build_footprint(panel, dst, fp, max_edge=512, margin_frac=0.06):
     canvas = Image.new('RGBA', (cw, ch), (0, 0, 0, 0))
     canvas.alpha_composite(im, ((cw - nw) // 2, (ch - nh) // 2))
     os.makedirs(os.path.dirname(dst), exist_ok=True)
-    canvas.save(dst, 'WEBP', quality=90, method=6)
+    canvas.save(dst, 'WEBP', quality=90, method=4)
     return {
         'width': cw, 'height': ch, 'bytes': os.path.getsize(dst),
         'sourceWidth': w, 'sourceHeight': h,

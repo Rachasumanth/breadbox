@@ -1,0 +1,16 @@
+name = "breadbox-edge"
+main = "src/index.js"
+compatibility_date = "2026-12-20"
+workers_dev = true
+preview_urls = false
+
+[triggers]
+crons = ["* * * * *"]
+
+[[kv_namespaces]]
+binding = "ROUTING"
+id = "2cdba7d6b68f45e4a1ac320a5f48ac22"
+
+[vars]
+PRIMARY_ORIGIN = "http://ec2-15-206-73-65.ap-south-1.compute.amazonaws.com"
+FAILBACK_AFTER_MS = "300000"

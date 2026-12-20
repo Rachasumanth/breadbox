@@ -2,10 +2,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 """Verify the 300 wave-3 2D graphics: raw 3-panel sheets, display thumbnails,
 top/bottom transparent WebPs, manifest entries and port layouts."""
+import argparse
 import json
 import os
 import sys
 
+import numpy as np
 from PIL import Image
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -21,6 +23,9 @@ LAYOUTS = os.path.join(ROOT, 'apps/web/src/wire2d/partPortLayouts.json')
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--renders', default='', help='verify code renders dir (iso/top/bottom) instead of raw sheets')
+    args = ap.parse_args()
     prompts = json.load(open(PROMPTS))
     catalog = json.load(open(CATALOG))
     manifest = json.load(open(MANIFEST))
@@ -30,24 +35,39 @@ def main():
     raw_ok = 0
     aspect_outliers = []
 
+    renders_dir = args.renders
     for part in catalog:
         pid = part['id']
-        # 1. raw sheet
-        raw = os.path.join(RAW_DIR, f'{pid}.png')
-        if not os.path.exists(raw):
-            errors.append(f'{pid}: raw sheet missing')
+        # 1. source graphics: either code renders (iso/top/bottom) or raw 3-panel sheet
+        if renders_dir:
+            rp = [os.path.join(renders_dir, v, f'{pid}.png') for v in ('iso', 'top', 'bottom')]
+            if not all(os.path.exists(p) and os.path.getsize(p) > 2000 for p in rp):
+                errors.append(f'{pid}: code render missing (iso/top/bottom)')
+            else:
+                try:
+                    for p in rp:
+                        a = np.asarray(Image.open(p).convert('RGBA'))
+                        if (a[..., 3] < 10).mean() < 0.05:
+                            raise ValueError(f'{os.path.basename(p)} has no transparent background')
+                    raw_ok += 1
+                except Exception as e:
+                    errors.append(f'{pid}: code render invalid: {e}')
         else:
-            try:
-                panels, meta = split_sheet(raw)
-                raw_ok += 1
-                top, bot = panels[1], panels[2]
-                # bottom/top panels should describe the same footprint
-                rt = top.shape[1] / top.shape[0]
-                rb = bot.shape[1] / bot.shape[0]
-                if abs(rt - rb) / max(rt, rb) > 0.25:
-                    aspect_outliers.append((pid, round(rt, 2), round(rb, 2)))
-            except Exception as e:
-                errors.append(f'{pid}: raw sheet invalid: {e}')
+            raw = os.path.join(RAW_DIR, f'{pid}.png')
+            if not os.path.exists(raw):
+                errors.append(f'{pid}: raw sheet missing')
+            else:
+                try:
+                    panels, meta = split_sheet(raw)
+                    raw_ok += 1
+                    top, bot = panels[1], panels[2]
+                    # bottom/top panels should describe the same footprint
+                    rt = top.shape[1] / top.shape[0]
+                    rb = bot.shape[1] / bot.shape[0]
+                    if abs(rt - rb) / max(rt, rb) > 0.25:
+                        aspect_outliers.append((pid, round(rt, 2), round(rb, 2)))
+                except Exception as e:
+                    errors.append(f'{pid}: raw sheet invalid: {e}')
 
         # 2. manifest entry
         entry = manifest['parts'].get(pid)
@@ -105,7 +125,7 @@ def main():
     if len(layouts) != 400:
         errors.append(f'port layouts has {len(layouts)} entries, expected 400')
 
-    print(f'raw sheets valid: {raw_ok}/{len(catalog)}')
+    print(f'source graphics valid: {raw_ok}/{len(catalog)}')
     print(f'manifest parts: {len(manifest["parts"])}  port layouts: {len(layouts)}')
     if warnings:
         print('WARNINGS:')

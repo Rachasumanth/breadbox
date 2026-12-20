@@ -271,7 +271,7 @@ export function TopBar({
                     ))}
                     {!verified && !synced && (
                       <div className="presence-guest-note">
-                        <Icon name="info" size={12} /> Sign in with email to save projects to the cloud and run off-laptop RL training.
+                        <Icon name="info" size={12} /> Sign in with Google to save projects to the cloud and run off-laptop RL training.
                       </div>
                     )}
                   </div>
@@ -283,7 +283,7 @@ export function TopBar({
               <Icon name="message" size={16} />
               {(unreadCount ?? 0) > 0 && <span className="unread-badge">{(unreadCount ?? 0) > 9 ? '9+' : unreadCount}</span>}
             </button>
-            <button type="button" className="profile-btn" onClick={onProfile} title={user?.email ?? 'Sign in with email'} aria-label="Account / Sign in">
+            <button type="button" className="profile-btn" onClick={onProfile} title={user?.email ?? 'Sign in with Google'} aria-label="Account / Sign in">
               <span className={`profile-avatar ${verified ? 'is-verified' : ''}`}>{verified ? selfInitial : <Icon name="user" size={14} />}</span>
               <span className="profile-label">{verified ? user?.email?.split('@')[0] : 'Guest'}</span>
             </button>

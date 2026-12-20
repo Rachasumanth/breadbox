@@ -55,22 +55,27 @@ Each top/bottom WebP canvas is generated with the **same aspect ratio as the par
 1. **Primary — local `agy` CLI (Nano Banana / `gemini-nano-banana-3`)**, 10 parallel workers across eligible local profiles, using the existing `/parts/<id>.webp` thumbnails as references and explicit edge/order port instructions (42 images before the 5-hour image quota hit).
 2. **Quota fallback — Blender 5.2 headless orthographic renders** of the catalog GLB models for the remaining 79 components (158 images), trimmed/fitted to the footprint canvas.
 
-### Wave-3 (300 new IoT components) — all Nano Banana, no Blender fallback
-1. `scripts/wave3-graphics-plan.py` generates port layouts, footprint sizes and one **3-panel transparent sheet prompt** per part. Each prompt references the part's actual 3D model QA render (`assets/models3d/<id>/shots/iso.png`) and asks for:
-   - **LEFT panel** — 3/4 perspective studio product view (display thumbnail),
-   - **MIDDLE panel** — flat orthographic top-down view,
-   - **RIGHT panel** — flat orthographic underside view, same orientation/edge ports as top,
-   with connectors drawn on the exact port-layout edges and a fully transparent background.
-2. `scripts/wave3-graphics-run.py` runs **10 parallel `agy` workers** (`--model gemini-helium-low --dangerously-skip-permissions`), each with an isolated HOME profile using file-based token storage (`AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1`) and rotating across the saved local agy accounts on quota/503 errors. One sheet = 3 views, so 300 sheets cover all 900 graphics.
-3. `scripts/wave3-graphics-build.py` validates/splits each sheet (alpha-gap panel detection), trims panels, composites the display panel onto white (320 px WebP q86), fits top/bottom panels to the footprint-aspect transparent canvas (512 px WebP q90), and updates the manifests + QA sheets.
+### Wave-3 (300 new IoT components) — all deterministic code renders
+All 300 wave-3 parts ship **code-rendered** 2D graphics (Blender 5.2 headless renders of `assets/models3d/<id>/model.glb`), so every wave-3 part has the same rendering style with zero AI-image dependency:
 
-To regenerate wave-3 assets after re-running the runner:
+1. `scripts/wave3-graphics-plan.py` generates the canonical port layouts + footprint sizes (mirroring `footprintSize()` in `footprints.tsx`). Wave-3 board footprints are sized in the custom map for readable multi-header pin anchors.
+2. `scripts/wave3-render-code.py` (run with `blender -b --python ... -- --out /tmp/opencode/wave3-code --shard i/n`) imports each GLB and renders three transparent-film RGBA PNGs:
+   - `top/<id>.png` — straight-down orthographic top view,
+   - `bottom/<id>.png` — straight-up orthographic underside, horizontally mirrored so left/right ports align with the top view,
+   - `iso/<id>.png` — 3/4 orthographic studio view for the display thumbnail.
+3. `scripts/wave3-graphics-build-code.py` trims/fits the top/bottom renders onto the footprint-aspect transparent canvas (512 px WebP q90, 6% margin), composites the iso render on white (320 px WebP q86 display thumbnail), updates `manifest.json`, `assets/parts-images/manifest.json`, `prompts.json` and regenerates the wave-3 QA sheets (`wave3-qa-1..5.png`, `wave3-contact-sheet-1..2.png`).
+4. `scripts/wave3-graphics-verify.py --renders /tmp/opencode/wave3-code` checks all 300 parts (renders, thumbnails, top/bottom WebPs, aspect ratio, alpha, manifest bytes, port-layout pin coverage).
+
+To regenerate wave-3 assets:
 
 ```bash
 python3 scripts/wave3-graphics-plan.py
-python3 scripts/wave3-graphics-run.py --workers 10
-python3 scripts/wave3-graphics-build.py
+python3 scripts/wave3-render-code.py   # via: blender -b --python scripts/wave3-render-code.py -- --out /tmp/opencode/wave3-code
+python3 scripts/wave3-graphics-build-code.py
+python3 scripts/wave3-graphics-verify.py --renders /tmp/opencode/wave3-code
 ```
+
+Optional AI-sheet tooling is kept for future use (`scripts/wave3-graphics-plan-groups.py`, `wave3-graphics-run.py`, `wave3-graphics-build.py`, `wave3-graphics-import-groups.py`, and `GEMINI-WEB-PROMPTS.md` for Gemini Web), but the shipped wave-3 assets are all code renders.
 
 ## Verification
 

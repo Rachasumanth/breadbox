@@ -22,9 +22,10 @@ import { registerAuthRoutes, authUserFromRequest, parseCookies, SESSION_COOKIE, 
 import { registerSocialRoutes } from './social.js';
 import { registerVoiceRoutes } from './voice.js';
 import { registerAgentRuntime } from '../../../backend/agent-runtime/src/index.js';
-import { addProjectMember, deleteProjectRow, ensureProjectRow, flushDb, getMemberRole, getProjectMeta, getUserBySession, listProjectsForUser } from './db.js';
+import { addProjectMember, deleteProjectRow, ensureProjectRow, flushDb, getMemberRole, getProjectMeta, getUserBySession, listProjectsForUser, removeProjectMember } from './db.js';
 import { compileVfsProject } from '../../../backend/compiler/compiler_service.js';
 import { atomicWriteFileSync } from './persistence.js';
+import { flushCloudWrites, getCloudPersistenceStatus, restoreCloudFile, scheduleCloudFileWrite } from './cloudPersistence.js';
 import { applySecurityHeaders, createRateLimiter, isOriginAllowed, resolveCorsOrigins } from './security.js';
 import {
   CORRELATION_HEADER,
@@ -81,9 +82,12 @@ const ASSIGNMENTS = [
   { id: 'asg-weather', title: 'Weather Station', templateId: 'tpl-weather-station', dueDate: '2027-01-22', description: 'DHT22 + I2C OLED + buzzer. Add a status LED with a series resistor and verify with the simulator.' },
   { id: 'asg-esp32', title: 'ESP32 Wi-Fi Weather Station', templateId: 'tpl-esp32-weather-station', dueDate: '2027-01-29', description: '3.3 V logic: DHT22, OLED and buzzer on an ESP32 DevKit V1. Respect strapping and ADC2 rules.' },
 ];
+const STORE_CLOUD_KEY = 'breadbox/store.json';
+await restoreCloudFile(DATA_FILE, STORE_CLOUD_KEY);
 const store = loadStore();
 function saveStore() {
   atomicWriteFileSync(DATA_FILE, JSON.stringify(store, null, 2), { mode: 0o600 });
+  scheduleCloudFileWrite(DATA_FILE, STORE_CLOUD_KEY);
 }
 
 const SNAPSHOT_FILE = resolve(DATA_DIR, 'offers-snapshot.json');
@@ -496,6 +500,8 @@ registerAuthRoutes(app, {
   },
   ensureProjectMeta: (id, name, ownerId) => ensureProjectRow(id, name, ownerId),
   addProjectMember: (projectId, userId, role) => addProjectMember(projectId, userId, role),
+  getMemberRole: (projectId, userId) => getMemberRole(projectId, userId),
+  removeProjectMember: (projectId, userId) => removeProjectMember(projectId, userId),
 });
 registerSocialRoutes(app, {
   getProject: (id) => store.projects[id],
@@ -507,7 +513,7 @@ registerSocialRoutes(app, {
   },
   hub,
 });
-registerAgentRuntime(app, { getUser: (req) => authUserFromRequest(req) ?? null });
+const agentRuntime = registerAgentRuntime(app, { getUser: (req) => authUserFromRequest(req) ?? null });
 registerVoiceRoutes(app);
 
 
@@ -558,6 +564,7 @@ app.get('/health', async () => {
     runtimes: { avr: true, rp2040: true, esp32Qemu: detectQemu().available },
     fireworks,
     rlBackend: await checkRlBackend(),
+    cloudPersistence: getCloudPersistenceStatus(),
   };
 });
 
@@ -1061,7 +1068,10 @@ if (existsSync(webDist)) {
     const fastifyStatic = (await import('@fastify/static')).default;
     await app.register(fastifyStatic, { root: webDist, prefix: '/' });
     app.setNotFoundHandler((req, reply) => {
-      if (req.method === 'GET' && !req.url.startsWith('/api')) return reply.sendFile('index.html');
+      const acceptsHtml = req.headers.accept?.includes('text/html') ?? false;
+      if (req.method === 'GET' && acceptsHtml && !req.url.startsWith('/api')) {
+        return reply.header('Cache-Control', 'no-store').sendFile('index.html');
+      }
       return reply.code(404).send({ error: 'Not found' });
     });
   } catch (e) {
@@ -1072,6 +1082,7 @@ if (existsSync(webDist)) {
 app.addHook('onClose', async () => {
   hub.close();
   flushDb();
+  await flushCloudWrites();
 });
 
 let shuttingDown = false;
@@ -1079,6 +1090,7 @@ async function shutdown(signal: NodeJS.Signals) {
   if (shuttingDown) return;
   shuttingDown = true;
   app.log.info(`Received ${signal}, shutting down gracefully...`);
+  agentRuntime.closeActiveRuns('Server restarting — please retry.');
   const forceExitTimer = setTimeout(() => {
     app.log.error('Graceful shutdown timed out; forcing exit.');
     process.exit(1);
@@ -1087,6 +1099,7 @@ async function shutdown(signal: NodeJS.Signals) {
   try {
     await app.close();
     flushDb();
+    await flushCloudWrites();
     clearTimeout(forceExitTimer);
     process.exit(0);
   } catch (e) {

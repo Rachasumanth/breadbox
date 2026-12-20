@@ -47,6 +47,8 @@ export interface CommandPaletteProps {
   /** Optional external recent IDs; when omitted, reads/writes safe localStorage. */
   recentIds?: readonly string[];
   onRecentChange?: (ids: string[]) => void;
+  /** Optional command IDs pinned to the very top when the search query is empty. */
+  pinnedIds?: readonly string[];
   /** Keyboard hint shown in the footer. */
   shortcutHint?: string;
 }
@@ -345,6 +347,7 @@ export function CommandPalette({
   emptyMessage = 'No matching commands found.',
   recentIds: externalRecentIds,
   onRecentChange,
+  pinnedIds,
   shortcutHint = 'Cmd/Ctrl+K',
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
@@ -374,7 +377,29 @@ export function CommandPalette({
     [commands, query, recentIds],
   );
 
-  const groups = useMemo(() => groupCommands(filtered, query), [filtered, query]);
+  const groups = useMemo(() => {
+    const raw = groupCommands(filtered, query);
+    if (query.trim() || !pinnedIds || pinnedIds.length === 0) return raw;
+    const pinnedSet = new Set(pinnedIds);
+    const pinnedItems: ScoredCommand[] = [];
+    for (const id of pinnedIds) {
+      const hit = filtered.find((entry) => entry.command.id === id);
+      if (hit) pinnedItems.push(hit);
+    }
+    if (pinnedItems.length === 0) return raw;
+    const primaryCat = pinnedItems[0].command.category || 'Pinned';
+    const remaining: CommandGroup[] = [];
+    for (const g of raw) {
+      const kept = g.items.filter((entry) => !pinnedSet.has(entry.command.id));
+      if (kept.length > 0) remaining.push({ category: g.category, items: kept });
+    }
+    const existingPrimary = remaining.find((g) => g.category === primaryCat);
+    if (existingPrimary) {
+      existingPrimary.items = [...pinnedItems, ...existingPrimary.items];
+      return [existingPrimary, ...remaining.filter((g) => g !== existingPrimary)];
+    }
+    return [{ category: primaryCat, items: pinnedItems }, ...remaining];
+  }, [filtered, query, pinnedIds]);
 
   // Flat list aligned with rendered group order so ArrowUp/ArrowDown matches visuals.
   const orderedItems = useMemo(() => groups.flatMap((g) => g.items), [groups]);

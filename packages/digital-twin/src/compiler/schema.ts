@@ -105,15 +105,21 @@ export type ArenaSpec = z.infer<typeof arenaSpecSchema>;
 
 export const geomDefSchema = z.object({
   name: z.string().min(1),
-  type: z.enum(['box', 'cylinder', 'sphere']),
+  type: z.enum(['box', 'cylinder', 'sphere', 'capsule']),
   pos: vec3Schema,
   quat: quatSchema,
-  /** box: half extents [hx,hy,hz]; cylinder: [radius, halfHeight, 0]; sphere: [radius, 0, 0]. */
+  /** box: half extents [hx,hy,hz]; cylinder: [radius, halfHeight, 0]; sphere: [radius, 0, 0]; capsule: [radius, halfHeight, 0] (or [radius, 0, 0] with fromto). */
   size: vec3Schema,
+  /** Optional capsule endpoints [x1, y1, z1, x2, y2, z2] in body frame (MuJoCo fromto). */
+  fromto: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()]).optional(),
   massKg: z.number().nonnegative().optional(),
   friction: z.number().positive().optional(),
+  /** Optional full MuJoCo friction triplet [sliding, torsional, rolling]. */
+  frictionVec: z.tuple([z.number().positive(), z.number().nonnegative(), z.number().nonnegative()]).optional(),
+  /** Optional RGBA string emitted directly in MJCF. */
+  rgba: z.string().optional(),
   priority: z.number().int().optional(),
-  role: z.enum(['chassis', 'chassis_placeholder', 'component', 'wheel', 'caster', 'servo', 'sensor']),
+  role: z.enum(['chassis', 'chassis_placeholder', 'component', 'wheel', 'caster', 'servo', 'sensor', 'leg', 'foot']),
   componentId: z.string().optional(),
   contype: z.number().int().optional(),
   conaffinity: z.number().int().optional(),
@@ -420,6 +426,20 @@ export const robotCapabilitiesSchema = z.object({
 });
 export type RobotCapabilities = z.infer<typeof robotCapabilitiesSchema>;
 
+export const rigTypeSchema = z.enum(['traffic-light', 'robot-dog', 'rl-robot-spider', 'smart-dustbin']);
+export type RigType = z.infer<typeof rigTypeSchema>;
+
+export const servoJointMetaSchema = z.object({
+  componentId: z.string().min(1),
+  jointName: z.string().min(1),
+  actuatorName: z.string().min(1),
+  pin: z.string().nullable(),
+  neutralDeg: z.number(),
+  minDeg: z.number(),
+  maxDeg: z.number(),
+});
+export type ServoJointMeta = z.infer<typeof servoJointMetaSchema>;
+
 export const digitalTwinManifestSchema = z.object({
   schemaVersion: z.literal('breadbox.digital-twin/0.1'),
   meta: z.object({
@@ -430,6 +450,8 @@ export const digitalTwinManifestSchema = z.object({
     compilerVersion: z.string(),
     generatedAt: z.string(),
   }),
+  rigType: rigTypeSchema.optional(),
+  servoJoints: z.array(servoJointMetaSchema).optional(),
   robot: z.object({
     kind: z.enum(['mobile_rover', 'static_bench']),
     mobile: z.boolean(),

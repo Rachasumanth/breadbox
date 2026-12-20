@@ -12,12 +12,14 @@ import { SimRenderer, type CadPreviewItem, type CameraMode } from './SimRenderer
 export function SimArena({
   engine,
   cameraMode = 'orbit',
+  onCameraModeChange,
   cadPreviews,
   selectedComponentId = null,
   onSelectComponent,
 }: {
   engine: SimEngineClient;
   cameraMode?: CameraMode;
+  onCameraModeChange?: (mode: CameraMode) => void;
   cadPreviews?: CadPreviewItem[];
   selectedComponentId?: string | null;
   onSelectComponent?: (componentId: string | null) => void;
@@ -37,6 +39,8 @@ export function SimArena({
   selectedCompRef.current = selectedComponentId ?? null;
   const onSelectCompRef = useRef(onSelectComponent);
   onSelectCompRef.current = onSelectComponent;
+  const onCamChangeRef = useRef(onCameraModeChange);
+  onCamChangeRef.current = onCameraModeChange;
   const readyRef = useRef(false);
   const cameraModeRef = useRef<CameraMode>(cameraMode);
   cameraModeRef.current = cameraMode;
@@ -76,7 +80,16 @@ export function SimArena({
     void renderer.init().then(() => {
       if (cancelled) return;
       readyRef.current = true;
-      renderer.setCameraMode(cameraModeRef.current);
+      // Preserve SimRenderer's automatic 'follow' default for walking spider/dog rigs
+      // until the user explicitly switches cameraMode in the toolbar.
+      const rType = (manifest as { rigType?: string }).rigType;
+      const shouldKeepFollow =
+        (rType === 'rl-robot-spider' || rType === 'robot-dog') && cameraModeRef.current === 'orbit';
+      if (shouldKeepFollow) {
+        onCamChangeRef.current?.('follow');
+      } else {
+        renderer.setCameraMode(cameraModeRef.current);
+      }
       renderer.syncToolState();
       // catch up if arena/manifest/cad/selection changed while initializing
       const curArena = arenaRef.current;

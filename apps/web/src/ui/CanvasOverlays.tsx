@@ -140,7 +140,7 @@ export function WireToolBar({
     <div className="wire-bar">
       <div className="wire-bar-title">
         <b>Wire Tool Active</b>
-        <span className="wire-bar-hint">Click a pin, then click its destination</span>
+        <span className="wire-bar-hint">Click or drag between pins · green glow = best match · Esc cancels</span>
       </div>
       <div className="wire-swatches">
         {WIRE_COLORS.map((c) => (

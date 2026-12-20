@@ -4,19 +4,29 @@ import {
   OBSTACLE_ROVER_SKETCH,
   WEATHER_STATION_SKETCH,
   PLANT_WATERER_SKETCH,
-  SMART_DUSTBIN_SKETCH,
   ESP32_WEATHER_STATION_SKETCH,
   PICO_BLINK_BUTTON_SKETCH,
   ESP32_BLINK_BUTTON_SKETCH,
 } from './firmware.js';
+import {
+  LIGHT_TRAFFIC_SYSTEM_SPEC,
+  ROBOT_DOG_SPEC,
+  RL_ROBOT_SPIDER_SPEC,
+  SMART_DUSTBIN_SPEC,
+} from './premade/index.js';
 
 export * from './build.js';
 export * from './firmware.js';
+export * from './premade/index.js';
 export * from './tradeoffs.js';
 export * from './blueprints.js';
 export * from './proposalRebase.js';
 
 export const TEMPLATE_SPECS: TemplateSpec[] = [
+  LIGHT_TRAFFIC_SYSTEM_SPEC,
+  ROBOT_DOG_SPEC,
+  RL_ROBOT_SPIDER_SPEC,
+  SMART_DUSTBIN_SPEC,
   {
     id: 'line-follower',
     name: 'Line-Following Robot',
@@ -158,34 +168,6 @@ export const TEMPLATE_SPECS: TemplateSpec[] = [
       entry: 'plant_waterer.ino',
       files: { 'plant_waterer.ino': PLANT_WATERER_SKETCH },
       libraries: ['LiquidCrystal I2C'],
-    },
-  },
-  {
-    id: 'smart-dustbin',
-    name: 'Smart Dustbin',
-    description: 'Ultrasonic hand detection opens a servo lid and beeps, with an I2C OLED status screen.',
-    boardPartId: 'arduino-uno-r3',
-    components: [
-      { id: 'uno', partId: 'arduino-uno-r3', label: 'Arduino Uno', position: [0, 0, 0] },
-      { id: 'ultrasonic', partId: 'hc-sr04', label: 'HC-SR04', position: [0, -70, 0] },
-      { id: 'servo', partId: 'sg90-servo', label: 'Lid Servo', position: [55, -40, 0] },
-      { id: 'buzzer', partId: 'piezo-buzzer', label: 'Buzzer', position: [-50, -40, 0] },
-      { id: 'oled', partId: 'ssd1306-oled-i2c', label: 'OLED', position: [55, 15, 0] },
-    ],
-    nets: [
-      { id: 'rail-5v', kind: 'power', pins: ['uno.5V', 'ultrasonic.VCC', 'servo.VCC', 'oled.VCC'] },
-      { id: 'gnd', kind: 'ground', pins: ['uno.GND1', 'uno.GND2', 'ultrasonic.GND', 'servo.GND', 'oled.GND', 'buzzer.MINUS'] },
-      { id: 'trig', kind: 'signal', pins: ['uno.D9', 'ultrasonic.TRIG'] },
-      { id: 'echo', kind: 'signal', pins: ['uno.D10', 'ultrasonic.ECHO'] },
-      { id: 'servo-sig', kind: 'signal', pins: ['uno.D3', 'servo.SIG'] },
-      { id: 'buzzer-sig', kind: 'signal', pins: ['buzzer.PLUS', 'uno.D8'] },
-      { id: 'i2c-sda', kind: 'signal', pins: ['oled.SDA', 'uno.A4'] },
-      { id: 'i2c-scl', kind: 'signal', pins: ['oled.SCL', 'uno.A5'] },
-    ],
-    firmware: {
-      entry: 'smart_dustbin.ino',
-      files: { 'smart_dustbin.ino': SMART_DUSTBIN_SKETCH },
-      libraries: ['Servo', 'Adafruit GFX Library', 'Adafruit SSD1306'],
     },
   },
   {

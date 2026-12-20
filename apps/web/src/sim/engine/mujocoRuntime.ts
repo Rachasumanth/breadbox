@@ -221,6 +221,12 @@ export class MujocoRuntime {
     return v.length >= 6 ? v[5] : 0;
   }
 
+  rootAngularVelocity(): Vec3 {
+    const v = this.data.qvel;
+    if (v.length < 6) return [0, 0, 0];
+    return [v[3], v[4], v[5]];
+  }
+
   sitePose(siteName: string): Pose | null {
     const sid = this.siteIdx.get(siteName);
     if (sid === undefined) return null;

@@ -1174,16 +1174,16 @@ export function AgentPanel({
 
         {proposal && authGateCall && (
           <div className="agent-auth-gate" data-testid="agent-rl-auth-gate">
-            <div className="agent-auth-gate-head"><Icon name="lock" size={13} /> Email verification required</div>
-            <p>{authGateCall.error ?? 'Verify your email to launch RL training on the backend VM.'}</p>
+            <div className="agent-auth-gate-head"><Icon name="lock" size={13} /> Google sign-in required</div>
+            <p>{authGateCall.error ?? 'Sign in with Google to launch RL training on the backend VM.'}</p>
             <button
               type="button"
               className="btn btn-primary full-btn"
               onClick={() =>
-                onRequestAuth('Verify your email to run uninterrupted RL training on the backend VM', () => onSend(proposal.prompt))
+                onRequestAuth('Sign in with Google to run uninterrupted RL training on the backend VM', () => onSend(proposal.prompt))
               }
             >
-              <Icon name="user" size={13} /> Verify Email &amp; Resume RL Task
+              <Icon name="user" size={13} /> Sign in with Google &amp; Resume RL Task
             </button>
           </div>
         )}

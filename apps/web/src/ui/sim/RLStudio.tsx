@@ -195,7 +195,7 @@ export function RLStudio({
   };
 
   const launch = async () => {
-    if (onRequireAuth && !onRequireAuth('Verify your email to run uninterrupted RL training on the backend VM')) return;
+    if (onRequireAuth && !onRequireAuth('Sign in with Google to run uninterrupted RL training on the backend VM')) return;
     if (!manifest) {
       onToast('Open a robot project first.');
       return;
@@ -259,11 +259,11 @@ export function RLStudio({
         <div className="rl-auth-gate" data-testid="rl-auth-gate">
           <Icon name="shieldCheck" size={15} />
           <div>
-            <b>Email verification required for RL Studio</b>
-            <span>Backend VM training jobs are persisted per verified account. Sign in with email to launch, monitor and keep checkpoints.</span>
+            <b>Google sign-in required for RL Studio</b>
+            <span>Backend VM training jobs are persisted per signed-in account. Sign in with Google to launch, monitor and keep checkpoints.</span>
           </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => onRequireAuth?.('Verify your email to run uninterrupted RL training on the backend VM')}>
-            Verify Email &amp; Continue
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => onRequireAuth?.('Sign in with Google to run uninterrupted RL training on the backend VM')}>
+            Sign in with Google &amp; Continue
           </button>
         </div>
       )}
@@ -337,12 +337,12 @@ export function RLStudio({
           </div>
           <div className="rl-job-actions">
             {active && (
-              <button type="button" className="btn btn-outline rl-btn-sm" onClick={() => { if (onRequireAuth && !onRequireAuth('Verify your email to monitor and stop backend VM RL jobs')) return; void rl.stop(); }} title="Gracefully stop and save the latest checkpoint">
+              <button type="button" className="btn btn-outline rl-btn-sm" onClick={() => { if (onRequireAuth && !onRequireAuth('Sign in with Google to monitor and stop backend VM RL jobs')) return; void rl.stop(); }} title="Gracefully stop and save the latest checkpoint">
                 <Icon name="stop" size={12} /> Stop &amp; Save
               </button>
             )}
             {(job.status === 'paused' || job.status === 'failed') && (
-              <button type="button" className="btn btn-outline rl-btn-sm" onClick={() => { if (onRequireAuth && !onRequireAuth('Verify your email to resume backend VM RL jobs')) return; void rl.resume(); }}>
+              <button type="button" className="btn btn-outline rl-btn-sm" onClick={() => { if (onRequireAuth && !onRequireAuth('Sign in with Google to resume backend VM RL jobs')) return; void rl.resume(); }}>
                 <Icon name="play" size={12} /> Resume
               </button>
             )}
@@ -528,7 +528,7 @@ export function RLStudio({
         <div className="rl-history">
           <div className="rl-section-title">Recent jobs (persisted on the VM — click to reconnect)</div>
           {rl.jobs.slice(0, 8).map((j) => (
-            <button key={j.id} type="button" className={`rl-history-row ${j.id === rl.activeJobId ? 'is-active' : ''}`} onClick={() => { if (onRequireAuth && !onRequireAuth('Verify your email to monitor backend VM RL jobs')) return; selectJob(j); }}>
+            <button key={j.id} type="button" className={`rl-history-row ${j.id === rl.activeJobId ? 'is-active' : ''}`} onClick={() => { if (onRequireAuth && !onRequireAuth('Sign in with Google to monitor backend VM RL jobs')) return; selectJob(j); }}>
               <span className={`rl-history-dot is-${j.status}`} />
               <span className="rl-history-name">{j.name}</span>
               <span className="mono">

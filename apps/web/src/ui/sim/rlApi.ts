@@ -147,7 +147,7 @@ export function isRlAuthError(err: unknown): err is RlApiError {
 function formatHttpError(status: number, path: string, serverMsg?: string): string {
   if (serverMsg && serverMsg.trim()) return serverMsg.trim();
   if (status === 401) return 'Sign in required to access RL Studio (401).';
-  if (status === 403) return 'Email verification required to access RL Studio (403).';
+  if (status === 403) return 'Google sign-in required to access RL Studio (403).';
   if (status === 503) return 'RL backend is temporarily unavailable (503).';
   if (status === 504) return 'RL backend timed out (504).';
   return `RL API ${path} failed (${status})`;

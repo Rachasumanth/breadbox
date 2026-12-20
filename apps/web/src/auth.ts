@@ -184,13 +184,21 @@ async function rawApi<T>(path: string, opts: FetchJsonOptions = {}): Promise<T> 
   return fetchJsonWithTimeout<T>(path, { timeoutMs: DEFAULT_AUTH_TIMEOUT_MS, ...opts });
 }
 
+export interface FirebaseWebConfig {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  appId: string;
+}
+
 export const authApi = {
   me: () => rawApi<{ user: AuthUser | null }>('/api/auth/me'),
+  config: () => rawApi<{ provider: string; firebase: FirebaseWebConfig | null; devLogin?: boolean }>('/api/auth/config'),
   guest: () => rawApi<{ user: AuthUser }>('/api/auth/guest', { body: {} }),
-  requestOtp: (email: string) => rawApi<{ ok: boolean; expiresAt: string; delivered: boolean; devCode?: string; devBanner?: string; warning?: string }>('/api/auth/request-otp', { body: { email } }),
-  verifyOtp: (email: string, code: string, migrateProject?: ProjectDoc) =>
-    rawApi<{ user: AuthUser; migratedProjectId?: string; expiresAt: string }>('/api/auth/verify-otp', { body: { email, code, migrateProject } }),
-  magicLink: (email: string, redirect?: string) => rawApi<{ ok: boolean; expiresAt: string; delivered: boolean; devLink?: string; devBanner?: string }>('/api/auth/magic-link', { body: { email, redirect } }),
+  google: (idToken: string, migrateProject?: ProjectDoc, claimProjectId?: string) =>
+    rawApi<{ user: AuthUser; migratedProjectId?: string; claimedProjectId?: string; claimedRole?: string; expiresAt: string }>('/api/auth/google', { body: { idToken, migrateProject, claimProjectId } }),
+  devLogin: (email: string, migrateProject?: ProjectDoc, claimProjectId?: string) =>
+    rawApi<{ user: AuthUser; migratedProjectId?: string; claimedProjectId?: string; claimedRole?: string; expiresAt: string }>('/api/auth/dev-login', { body: { email, migrateProject, claimProjectId } }),
   logout: () => rawApi<{ ok: boolean }>('/api/auth/logout', { body: {} }),
 };
 

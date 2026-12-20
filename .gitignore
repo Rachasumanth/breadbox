@@ -22,3 +22,5 @@ apps/web/public/wasm/
 apps/web/public/ort/
 
 test-results/
+__pycache__/
+*.pyc

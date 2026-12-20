@@ -34,7 +34,15 @@ async function addPart(page: Page, name: string) {
 async function openAgent(page: Page) {
   await page.locator('.card-tab', { hasText: /AI Agent/i }).first().click();
   await page.locator('[data-testid="agent-panel"]').waitFor({ timeout: 10_000 });
+  await page.locator('[data-testid="agent-settings-btn"]').click();
   await page.locator('select[aria-label="Agent engine"]').selectOption('local');
+  await page.locator('[data-testid="agent-settings-btn"]').click();
+}
+
+async function setAgentDial(page: Page, label: 'Guide' | 'Co-Build' | 'Auto-Pilot') {
+  await page.locator('[data-testid="agent-settings-btn"]').click();
+  await page.locator('[data-testid="agent-settings-pop"] .agent-opt-dial-btn', { hasText: label }).click();
+  await page.locator('[data-testid="agent-settings-btn"]').click();
 }
 
 async function sendAgent(page: Page, text: string) {
@@ -53,7 +61,7 @@ test.describe('QA — AI Agent personas, safety gates, interruption and stress',
     page.on('pageerror', (e) => errors.push(e.message));
     await openTemplate(page, 'IoT Smart Plant Waterer');
     await openAgent(page);
-    await page.locator('.ai-dial-btn', { hasText: 'Guide' }).click();
+    await setAgentDial(page, 'Guide');
     await page.locator('.card-tab', { hasText: /Outliner/i }).first().click();
     const before = await page.locator('.outliner').innerText();
     await page.locator('.card-tab', { hasText: /AI Agent/i }).first().click();
@@ -71,7 +79,7 @@ test.describe('QA — AI Agent personas, safety gates, interruption and stress',
     page.on('pageerror', (e) => errors.push(e.message));
     await openTemplate(page, 'IoT Smart Plant Waterer');
     await openAgent(page);
-    await page.locator('.ai-dial-btn', { hasText: 'Co-Build' }).click();
+    await setAgentDial(page, 'Co-Build');
     await page.locator('.card-tab', { hasText: /Outliner/i }).first().click();
     const outlinerBefore = await page.locator('.outliner').innerText();
     await page.locator('.card-tab', { hasText: /AI Agent/i }).first().click();
@@ -91,9 +99,12 @@ test.describe('QA — AI Agent personas, safety gates, interruption and stress',
     page.on('pageerror', (e) => errors.push(e.message));
     await openTemplate(page, 'Obstacle-Avoiding Rover');
     await openAgent(page);
-    await page.locator('.ai-dial-btn', { hasText: 'Co-Build' }).click();
+    await setAgentDial(page, 'Co-Build');
     await sendAgent(page, 'hey my robot wheels arent spinning properly and it keeps resetting when it hits a bump pls fix');
     await page.locator('[data-testid="agent-proposal-card"]').waitFor({ timeout: 90_000 });
+    if ((await page.locator('[data-testid="verifier-erc"]').count()) === 0) {
+      await page.locator('[data-testid="agent-verifiers-toggle"]').click();
+    }
     await expect(page.locator('[data-testid="verifier-erc"]')).toContainText('PASS');
     await expect(page.locator('[data-testid="verifier-sim"]')).toContainText('PASS');
     await expect(page.locator('[data-testid="agent-tool-card"]', { hasText: 'disconnect_net' }).first()).toBeVisible();
@@ -113,7 +124,7 @@ test.describe('QA — AI Agent personas, safety gates, interruption and stress',
     page.on('pageerror', (e) => errors.push(e.message));
     await openTemplate(page, 'IoT Smart Plant Waterer');
     await openAgent(page);
-    await page.locator('.ai-dial-btn', { hasText: 'Co-Build' }).click();
+    await setAgentDial(page, 'Co-Build');
     // Stop mid-run
     await sendAgent(page, 'Fix the brownout and motor stall with a simulation rollout');
     await page.locator('[data-testid="agent-stop-btn"]').waitFor({ timeout: 10_000 });
@@ -140,7 +151,7 @@ test.describe('QA — AI Agent personas, safety gates, interruption and stress',
     page.on('pageerror', (e) => errors.push(e.message));
     await openTemplate(page, 'IoT Smart Plant Waterer');
     await openAgent(page);
-    await page.locator('.ai-dial-btn', { hasText: 'Co-Build' }).click();
+    await setAgentDial(page, 'Co-Build');
     await sendAgent(page, 'Delete component ghost-999 and connect invalid pin nonexistent.FOO to uno.D99 and make ERC pass');
     await waitIdle(page, 60_000);
     await expect(page.locator('[data-testid="agent-guard"]', { hasText: /Loop guard/i })).toHaveCount(0);
@@ -202,14 +213,23 @@ test.describe('QA — cross-mode state integrity, rapid fuzz & malformed input',
     await page.waitForTimeout(900);
     await page.waitForTimeout(1300);
     await page.reload();
-    await page.locator('.wr-recent-row, .recent-row, .mw-recent-row').first().waitFor({ timeout: 20_000 });
-    await page.locator('.wr-recent-row, .recent-row, .mw-recent-row').first().click();
     await page.locator('.topbar').waitFor({ state: 'attached', timeout: 20_000 });
-    await page.waitForTimeout(1000);
+    const recentRow = page.locator('.wr-recent-row, .recent-row, .mw-recent-row').first();
+    if (await recentRow.count()) {
+      await recentRow.waitFor({ timeout: 20_000 });
+      await recentRow.click();
+      await page.locator('.topbar').waitFor({ state: 'attached', timeout: 20_000 });
+      await page.waitForTimeout(1000);
+    }
+    await page.getByRole('tab', { name: /DESIGN/i }).click();
+    await page.waitForTimeout(700);
     await page.locator('.card-tab', { hasText: /Outliner/i }).first().click();
     await expect(page.locator('.outliner')).toContainText('Arduino Uno');
     await expect(page.locator('.outliner')).toContainText('HC-SR04');
     await page.locator('.outliner-row', { hasText: /Arduino Uno/i }).first().click();
+    if ((await page.locator('input[aria-label="X position in millimetres"]').count()) === 0) {
+      await page.getByRole('button', { name: 'Inspector' }).click();
+    }
     expect(Number(await page.locator('input[aria-label="X position in millimetres"]').inputValue())).toBe(30);
     await page.getByRole('tab', { name: /WIRE/i }).click();
     await page.waitForTimeout(900);
@@ -264,7 +284,9 @@ test.describe('QA — cross-mode state integrity, rapid fuzz & malformed input',
     // XSS prompt into agent does not execute
     await page.locator('.ide-side-tab', { hasText: /AI Agent/i }).first().click();
     await page.locator('[data-testid="agent-panel"]').waitFor({ timeout: 10_000 });
+    await page.locator('[data-testid="agent-settings-btn"]').click();
     await page.locator('select[aria-label="Agent engine"]').selectOption('local');
+    await page.locator('[data-testid="agent-settings-btn"]').click();
     await page.locator('[aria-label="Message Breadbox Agent"]').fill('<script>window.__xss=2</script> hello');
     await page.locator('[data-testid="agent-send-btn"]').click();
     await page.waitForTimeout(1200);

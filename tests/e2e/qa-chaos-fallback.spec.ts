@@ -43,11 +43,8 @@ async function openOutliner(page: Page) {
 async function completeEmailAuth(page: Page, email: string) {
   await page.locator('input[aria-label="Email address"]').waitFor({ timeout: 10_000 });
   await page.locator('input[aria-label="Email address"]').fill(email);
-  await page.locator('.auth-card button', { hasText: /Send 6-digit code/i }).click();
-  await page.locator('[data-testid="dev-otp"]').waitFor({ timeout: 10_000 });
-  const code = await page.locator('[data-testid="dev-otp"]').innerText();
-  await page.locator('input[aria-label="6-digit verification code"]').fill(code);
-  await page.locator('.auth-card button', { hasText: /Verify & continue/i }).click();
+  await page.locator('[data-testid="dev-login-btn"]').click();
+  await expect(page.locator('[data-testid="google-auth-card"]')).toHaveCount(0, { timeout: 15_000 });
 }
 
 async function waitOnline(page: Page, count = 2) {
@@ -61,8 +58,9 @@ async function setupOwner(browser: Browser, errors: string[]) {
   page.on('pageerror', (e) => errors.push(e.message));
   await openBlank(page);
   await addPart(page, 'Arduino Uno');
-  await page.locator('.topbar button[title*="Share"]').click();
+  await page.locator('.profile-btn').click();
   await completeEmailAuth(page, uniq('chaosowner'));
+  await page.locator('.topbar button[title*="Share"]').click();
   await page.locator('.share-modal').waitFor({ timeout: 20_000 });
   await page.locator('.share-modal button', { hasText: /Create invite link/i }).click();
   await page.locator('input[aria-label="Invite link"]').waitFor({ timeout: 10_000 });
@@ -74,8 +72,8 @@ async function setupOwner(browser: Browser, errors: string[]) {
 
 async function acceptInviteJoin(page: Page) {
   await page.locator('.join-invite-head h1').waitFor({ timeout: 20_000 });
-  await page.locator('.join-btn, [data-testid="email-auth-card"]').first().waitFor({ timeout: 15_000 });
-  if (await page.getByTestId('email-auth-card').isVisible()) {
+  await page.locator('.join-btn, [data-testid="google-auth-card"]').first().waitFor({ timeout: 15_000 });
+  if (await page.getByTestId('google-auth-card').isVisible()) {
     await completeEmailAuth(page, uniq('chaoseditor'));
   }
   await page.locator('.join-btn').waitFor({ timeout: 15_000 });

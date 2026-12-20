@@ -24,7 +24,8 @@ import {
   verify,
 } from './api';
 import type { CadKind, CadResponse } from './api';
-import { Scene3D } from './Scene3D';
+import { Scene3D, type RigViewMode } from './Scene3D';
+import { readRigTypeFromDoc } from './render3d/proceduralRigs';
 import { downloadBase64, downloadText, flashHexViaWebSerial } from './serial';
 import { CollabClient, type CollabStatus } from './collab';
 import { connectHil, type HilConnection } from './hil';
@@ -32,7 +33,17 @@ import { instrumentFirmware } from '@breadbox/telemetry';
 import { compileDigitalTwin, defaultArena, arenaSpecSchema, type ArenaSpec, type DigitalTwinManifest } from '@breadbox/digital-twin';
 import type { PeerInfo } from '@breadbox/collab';
 import type { BomItem, Diagnostic, Part, ProjectDoc, Proposal, TemplateSummary, Vec3, VerifyResponse } from './types';
-import { connectPins, disconnectPin, findNetOfPin, nextComponentId, nextFreePosition, removeComponent, type PinRef } from './wiring';
+import {
+  autoWireComponent,
+  connectPins,
+  disconnectPin,
+  findNetOfPin,
+  nextComponentId,
+  nextFreePosition,
+  pickSmartWireColor,
+  removeComponent,
+  type PinRef,
+} from './wiring';
 import { TopBar, type FileMenuActions, type Mode } from './ui/TopBar';
 import { PartsPanel, OutlinerContent } from './ui/PartsPanel';
 import { InspectorPanel, NetInspector, NetlistPanel } from './ui/Inspector';
@@ -61,6 +72,7 @@ import {
 import './agent-panel.css';
 import { TelemetryDrawer } from './ui/Telemetry';
 import { useSimEngine, useSimState } from './sim/useSimEngine';
+import type { AgentSimulationCommand } from './sim/protocol';
 import { SimArena } from './sim/render/SimArena';
 import { TelemetryPanel } from './ui/sim/TelemetryPanel';
 import type { CameraMode } from './sim/render/SimRenderer';
@@ -88,6 +100,7 @@ import type { CadItemState, ExportTab } from './ui/ExportKit';
 import { Welcome, type RecentProject } from './ui/Welcome';
 import { ApiError, authApi, isAbortError, localProjectDelete, resolveProjectRole, setClientGuestMode, type AuthUser } from './auth';
 import { AuthModal } from './ui/AuthModal';
+import { completeGoogleRedirect } from './googleAuth';
 import { ShareModal } from './ui/ShareModal';
 import { TeamChatDrawer, type CollabEventItem } from './ui/TeamChatDrawer';
 import { JoinPage } from './ui/JoinPage';
@@ -341,6 +354,7 @@ export default function App() {
   const [units, setUnits] = useState<'metric' | 'imperial'>(() => (safeLocalStorageGet('breadbox-units') === 'imperial' ? 'imperial' : 'metric'));
   const [toastMsg, setToastMsg] = useState<{ id: number; text: string } | null>(null);
   const [layers, setLayers] = useState({ xray: false, pinLabels: true, sensorCones: false });
+  const [rigViewMode, setRigViewMode] = useState<RigViewMode>('assembled');
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(new Set());
   const [activeTool, setActiveTool] = useState<Tool>('select');
   const [snapOn, setSnapOn] = useState(true);
@@ -348,10 +362,10 @@ export default function App() {
   const [catCategory, setCatCategory] = useState('all');
   const [selectedNetId, setSelectedNetId] = useState<string | null>(null);
   const [netFilter, setNetFilter] = useState('');
-  const [wireColorId, setWireColorId] = useState('blue');
+  const [wireColorId, setWireColorId] = useState('auto');
   const [wireSnap, setWireSnap] = useState(true);
   const [wireOrthogonal, setWireOrthogonal] = useState(true);
-  const [wireAutoRoute, setWireAutoRoute] = useState(false);
+  const [wireAutoRoute, setWireAutoRoute] = useState(true);
   const [focusPin, setFocusPin] = useState<{ componentId: string; pinId: string; nonce: number } | null>(null);
   const [pendingOpenFile, setPendingOpenFile] = useState<string | null>(null);
   const [wireFitRequest, setWireFitRequest] = useState(0);
@@ -375,7 +389,7 @@ export default function App() {
   const [assemblyState, setAssemblyState] = useState<AssemblyState>(() => createDefaultAssemblyState());
   const [user, setUser] = useState<AuthUser | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
-  const [authReason, setAuthReason] = useState('Sign in with your email to save projects to the cloud and run off-laptop RL training.');
+  const [authReason, setAuthReason] = useState('Sign in with Google to save projects to the cloud and run off-laptop RL training.');
   const [shareOpen, setShareOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -449,6 +463,7 @@ export default function App() {
   const catalogRef = useRef<Part[]>([]);
   catalogRef.current = catalog;
   const appliedSimBuildRef = useRef<string>('');
+  const appliedPolicyRef = useRef<string>('');
 
   // ── Export kit state ───────────────────────────────────────────────────────
   const [exportOpen, setExportOpen] = useState(false);
@@ -1017,6 +1032,25 @@ export default function App() {
       }
     }
   }, [simDoc, simState.status, simEngine]);
+
+  // Auto-load a template's bundled RL policy (e.g. rl-robot-spider) once per project
+  // when Simulate reaches ready status, without overriding later manual mode switches.
+  useEffect(() => {
+    if (!simDoc || simState.status !== 'ready') return;
+    const build = (simDoc as any).build ?? {};
+    const policyUrl = typeof build.policyUrl === 'string' && build.policyUrl.trim() ? build.policyUrl.trim() : '';
+    const policySpecUrl = typeof build.policySpecUrl === 'string' && build.policySpecUrl.trim() ? build.policySpecUrl.trim() : '';
+    if (!policyUrl || !policySpecUrl) return;
+    const policyKey = `${simDoc.id}:${policyUrl}:${policySpecUrl}`;
+    if (appliedPolicyRef.current === policyKey) return;
+    appliedPolicyRef.current = policyKey;
+    try {
+      simEngine.loadPolicyFromUrl(policyUrl, policySpecUrl, { autoActivate: true });
+    } catch (e) {
+      appliedPolicyRef.current = '';
+      toast(`Could not load bundled RL policy: ${(e as Error).message}`);
+    }
+  }, [simDoc, simState.status, simEngine]);
   const canUndo = historyRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
 
@@ -1173,6 +1207,8 @@ export default function App() {
     setCompletedSteps(new Set());
     setGuide(null);
     cadSigRef.current = '';
+    appliedPolicyRef.current = '';
+    setRigViewMode('assembled');
     const cadPlan = (((d as any).build?.cad ?? []) as Array<{ kind: string; options?: Record<string, unknown> }>);
     if (cadPlan.length > 0) {
       setCadItems(
@@ -1222,10 +1258,13 @@ export default function App() {
       }
       openLoadedDoc(d);
       refreshRecent();
+      const quickTestHint = typeof (d as any).build?.quickTestHint === 'string' ? (d as any).build.quickTestHint : '';
       toast(
         opts?.brokenDemo
           ? `${d.meta.name} loaded with the Broken Robot demo wiring — open Simulate to see the brownout.`
-          : `${d.meta.name} created from template.`,
+          : quickTestHint
+            ? `${d.meta.name} ready — ${quickTestHint}`
+            : `${d.meta.name} created from template.`,
       );
     } catch (e) {
       setError((e as Error).message);
@@ -1391,28 +1430,33 @@ export default function App() {
     setRightTab('inspector');
   };
 
+  const connectPinPair = (a: PinRef, b: PinRef, waypoints?: Vec3[]) => {
+    if (!doc || readOnly || viewerReadOnly) return;
+    if (a.componentId === b.componentId && a.pinId === b.pinId) {
+      setPendingPin(null);
+      return;
+    }
+    const explicitHex = wireColorId === 'auto' ? undefined : WIRE_COLORS.find((c) => c.id === wireColorId)?.hex;
+    updateDoc((d) => {
+      const before = new Set(Object.keys(d.wires));
+      const next = connectPins(d, catalog, a, b);
+      const addedId = Object.keys(next.wires).find((wid) => !before.has(wid));
+      if (addedId && next.wires[addedId]) {
+        next.wires[addedId].color = explicitHex ?? pickSmartWireColor(next, catalog, a, b);
+        if (waypoints && waypoints.length > 0 && !wireAutoRoute) next.wires[addedId].waypoints = waypoints;
+      }
+      return next;
+    });
+    setPendingPin(null);
+  };
+
   const handlePinAction = (ref: PinRef, waypoints?: Vec3[]) => {
     if (!doc || readOnly || viewerReadOnly) return;
     if (!pendingPin) {
       setPendingPin(ref);
       return;
     }
-    if (pendingPin.componentId === ref.componentId && pendingPin.pinId === ref.pinId) {
-      setPendingPin(null);
-      return;
-    }
-    const hex = WIRE_COLORS.find((c) => c.id === wireColorId)?.hex;
-    updateDoc((d) => {
-      const before = new Set(Object.keys(d.wires));
-      const next = connectPins(d, catalog, pendingPin, ref);
-      const addedId = Object.keys(next.wires).find((wid) => !before.has(wid));
-      if (addedId && next.wires[addedId]) {
-        if (hex) next.wires[addedId].color = hex;
-        if (waypoints && waypoints.length > 0 && !wireAutoRoute) next.wires[addedId].waypoints = waypoints;
-      }
-      return next;
-    });
-    setPendingPin(null);
+    connectPinPair(pendingPin, ref, waypoints);
   };
 
   const deleteSelected = () => {
@@ -1603,37 +1647,15 @@ export default function App() {
       return;
     }
     const boardPart = catalog.find((p) => p.id === boardEntry.partId)!;
-    const freeBoardPin = (role: 'power' | 'ground' | 'pwm' | 'gpio') =>
-      boardPart.electrical.pins.find((pin) => {
-        if (findNetOfPin(doc, { componentId: boardEntry.id, pinId: pin.id })) return false;
-        if (role === 'power') return pin.role === 'power' && pin.id !== 'VIN' && pin.id !== '3V3';
-        if (role === 'ground') return pin.role === 'ground';
-        if (role === 'pwm') return pin.capabilities?.includes('pwm') ?? false;
-        return pin.role === 'gpio' && !['RX0', 'TX0', 'D0', 'D1'].includes(pin.id);
-      });
-    let d = structuredClone(doc);
-    let count = 0;
-    for (const pin of selectedPart.electrical.pins) {
-      const ref = { componentId: selectedComp.id, pinId: pin.id };
-      if (findNetOfPin(d, ref)) continue;
-      if (pin.role === 'motor_out') continue;
-      if (selectedPart.category === 'driver' && ['12V', '5V'].includes(pin.id)) continue;
-      const role: 'power' | 'ground' | 'pwm' | 'gpio' = pin.role === 'power' ? 'power' : pin.role === 'ground' ? 'ground' : pin.role === 'pwm' ? 'pwm' : 'gpio';
-      let target = freeBoardPin(role);
-      if (!target && role === 'pwm') target = freeBoardPin('gpio');
-      if (!target) continue;
-      if (findNetOfPin(d, { componentId: boardEntry.id, pinId: target.id })) continue;
-      d = connectPins(d, catalog, ref, { componentId: boardEntry.id, pinId: target.id });
-      count++;
-    }
-    if (count === 0) {
-      toast('No free controller pins left to auto-wire.');
+    const res = autoWireComponent(doc, catalog, selectedComp.id);
+    if (res.count === 0) {
+      toast('All compatible pins are already wired or no free board pins remain.');
       return;
     }
     pushHistory();
-    setDoc(d);
-    collabRef.current?.pushDoc(d);
-    toast(`Auto-wired ${count} pin${count === 1 ? '' : 's'} to ${shortPartName(boardPart)}.`);
+    setDoc(res.doc);
+    collabRef.current?.pushDoc(res.doc);
+    toast(`Auto-wired ${res.count} pin${res.count === 1 ? '' : 's'} to ${shortPartName(boardPart)}${res.skipped > 0 ? ` (${res.skipped} manual/power left)` : ''}.`);
   };
 
   // ── Verification / fixes ───────────────────────────────────────────────────
@@ -2076,6 +2098,13 @@ export default function App() {
           simEngine.loadPolicy(onnx, spec);
           simEngine.reset();
           toast(`Trained policy from job ${jobId.slice(0, 8)}… loaded into the simulation sandbox.`);
+        } else if (action.type === 'control_simulation') {
+          const command = (action.params ?? {}) as AgentSimulationCommand;
+          simEngine.applyAgentControl(command);
+          const summary = command.action === 'step'
+            ? `stepped ${command.steps ?? 4} frame${(command.steps ?? 4) === 1 ? '' : 's'}`
+            : command.action ?? 'live controls updated';
+          toast(`Simulation ${summary}.`);
         } else if (action.type === 'set_sim_environment') {
           const params = (action.params ?? {}) as {
             values?: Record<string, number>;
@@ -2165,8 +2194,8 @@ export default function App() {
       void executeClientActionsNow(rlActions, docOverride);
       return;
     }
-    toast('Verify your email to run RL actions on the backend VM.');
-    requireVerified('Verify your email to run uninterrupted RL training on the backend VM', () => {
+    toast('Sign in with Google to run RL actions on the backend VM.');
+    requireVerified('Sign in with Google to run uninterrupted RL training on the backend VM', () => {
       void executeClientActionsNow(rlActions, docOverride);
     });
   };
@@ -2226,7 +2255,21 @@ export default function App() {
     const build = (docArg as any).build ?? {};
     const rawArena = build.arena && typeof build.arena === 'object' && Object.keys(build.arena).length > 0 ? build.arena : undefined;
     const arena = rawArena ? sanitizeAgentArena(rawArena) ?? rawArena : undefined;
-    const simConfig: Record<string, unknown> = { arena: arena ?? {}, telemetry: buildSimTelemetrySnapshot() };
+    const simConfig: Record<string, unknown> = {
+      arena: arena ?? {},
+      telemetry: buildSimTelemetrySnapshot(),
+      controls: {
+        paused: simEngine.state.paused,
+        timeScale: simEngine.state.timeScale,
+        initialSoc: simEngine.state.initialSoc,
+        randomization: simEngine.state.randomization,
+        lowPower: simEngine.state.lowPower,
+        controllerMode: simEngine.state.controllerMode,
+        manualControl: simEngine.getManualControl(),
+        injectedFaults: structuredClone(simEngine.state.injectedFaults),
+        goal: { ...simEngine.goal },
+      },
+    };
     if (typeof build.initialSoc === 'number') simConfig.initialSoc = build.initialSoc;
     if (build.environment && typeof build.environment === 'object') simConfig.environment = build.environment;
     const rlJobs = rl.jobs.slice(0, 8).map((j) => ({
@@ -3145,6 +3188,20 @@ export default function App() {
     if (action) setTimeout(action, 120);
   };
 
+  // Finish a redirect-based Google sign-in when the page reloads.
+  const googleRedirectHandledRef = useRef(false);
+  useEffect(() => {
+    if (googleRedirectHandledRef.current) return;
+    googleRedirectHandledRef.current = true;
+    void completeGoogleRedirect()
+      .then((res) => {
+        if (res) void handleVerified(res.user, res.migratedProjectId);
+      })
+      .catch((e) => {
+        toast(`Google sign-in failed: ${(e as Error).message}`);
+      });
+  }, []);
+
   const shareProjectAction = () => {
     if (!doc) return;
     setShareOpen(true);
@@ -3158,7 +3215,7 @@ export default function App() {
   const openProfile = () => {
     if (user?.verifiedEmail) setAccountOpen(true);
     else {
-      setAuthReason('Sign in with your email to save projects to the cloud and run off-laptop RL training.');
+      setAuthReason('Sign in with Google to save projects to the cloud and run off-laptop RL training.');
       pendingActionRef.current = null;
       setAuthOpen(true);
     }
@@ -3802,9 +3859,10 @@ export default function App() {
         <JoinPage
           token={joinToken}
           user={user}
-          onJoined={(project, _projectId, joinedUser) => {
+          onJoined={(project, _projectId, joinedUser, role) => {
             setUser(joinedUser);
             setClientGuestMode(!joinedUser.verifiedEmail);
+            if (role === 'owner' || role === 'editor' || role === 'viewer') setMyRole(role);
             window.history.replaceState({}, '', '/');
             setJoinToken(null);
             openLoadedDoc(project);
@@ -3920,6 +3978,7 @@ export default function App() {
   }
 
   const sceneDoc: ProjectDoc = sceneDocMaybe ?? doc;
+  const activeRigType = readRigTypeFromDoc(sceneDoc);
 
   const compilePolicyFirmware = async () => {
     if (!doc) return;
@@ -4432,6 +4491,10 @@ export default function App() {
                   onPinClick={(ref, waypoints) => {
                     if (!viewPreviewing && !isReadOnly) handlePinAction(ref, waypoints);
                   }}
+                  onQuickConnect={(a, b) => {
+                    if (!viewPreviewing && !isReadOnly) connectPinPair(a, b);
+                  }}
+                  onAutoWire={autoWireSelected}
                   onCommitDoc={(fn) => updateDoc(fn)}
                   onCancelPending={() => setPendingPin(null)}
                   onToast={toast}
@@ -4462,6 +4525,7 @@ export default function App() {
                   onTransform={handleSceneTransform}
                   onRequestFrame={() => setFrameRequest((n) => n + 1)}
                   assemblyState={mode === 'design' && assemblyOpen ? assemblyState : null}
+                  rigViewMode={rigViewMode}
                   remoteEditors={peers.filter((p) => p.selection && p.userId !== user?.id).map((p) => ({ id: p.id, name: p.name, color: p.color, selection: p.selection }))}
                 />
               </ErrorBoundary>
@@ -4543,6 +4607,35 @@ export default function App() {
                 >
                   Assembly
                 </button>
+                {activeRigType && (
+                  <>
+                    <span className="tb-sep" />
+                    <div className="rig-view-toggle" role="tablist" aria-label="3D Design View" data-testid="rig-view-toggle">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={rigViewMode === 'assembled'}
+                        className={rigViewMode === 'assembled' ? 'is-active' : ''}
+                        data-testid="rig-view-assembled"
+                        onClick={() => setRigViewMode('assembled')}
+                        title="Assembled 3D model matching Simulate Mode"
+                      >
+                        Assembled
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={rigViewMode === 'electronics'}
+                        className={rigViewMode === 'electronics' ? 'is-active' : ''}
+                        data-testid="rig-view-electronics"
+                        onClick={() => setRigViewMode('electronics')}
+                        title="Inspect and edit individual flat electronics & wires"
+                      >
+                        Electronics
+                      </button>
+                    </div>
+                  </>
+                )}
               </div>
               {assemblyOpen && (
                 <div className="assembly-overlay">
@@ -4847,6 +4940,7 @@ export default function App() {
               open={commandPaletteOpen}
               onClose={() => setCommandPaletteOpen(false)}
               commands={paletteCommands}
+              pinnedIds={['ask-ai']}
               placeholder="Ask AI, switch mode, export, or jump to a command…"
               shortcutHint="Ctrl/⌘+K"
             />
@@ -5002,12 +5096,24 @@ export default function App() {
         <AuthModal
           open={authOpen}
           reason={authReason}
-          migrateProject={doc && !readOnly && !shareToken ? doc : undefined}
+          migrateProject={doc && doc.meta.ownerId === 'local' && !readOnly && !shareToken ? doc : undefined}
+          claimProjectId={doc && doc.meta.ownerId !== 'local' ? doc.id : undefined}
           onClose={() => { setAuthOpen(false); pendingActionRef.current = null; }}
           onVerified={(u, migratedId) => void handleVerified(u, migratedId)}
         />
         {shareOpen && doc && user && (
-          <ShareModal doc={doc} user={user} onClose={() => setShareOpen(false)} onToast={toast} />
+          <ShareModal
+            doc={doc}
+            user={user}
+            onClose={() => setShareOpen(false)}
+            onToast={toast}
+            onSignIn={() => {
+              setShareOpen(false);
+              setAuthReason('Sign in with Google to save this project to the cloud and create invite links.');
+              pendingActionRef.current = () => setShareOpen(true);
+              setAuthOpen(true);
+            }}
+          />
         )}
         {accountOpen && user?.verifiedEmail && (
           <div className="modal-backdrop" onClick={() => setAccountOpen(false)}>
@@ -5020,7 +5126,7 @@ export default function App() {
                 <span className="profile-avatar is-verified">{user.name?.slice(0, 1).toUpperCase() ?? 'U'}</span>
                 <div>
                   <b>{user.email}</b>
-                  <span className="pill is-ok">Email verified</span>
+                  <span className="pill is-ok">Google account</span>
                   <div className="muted small">Cloud sync + multiplayer + team chat/commits + RL Studio enabled.</div>
                 </div>
               </div>

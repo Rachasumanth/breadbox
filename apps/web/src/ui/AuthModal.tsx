@@ -1,230 +1,181 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ProjectDoc } from '../types';
 import { authApi, type AuthUser } from '../auth';
+import { signInWithGoogle } from '../googleAuth';
 import { Icon } from './icons';
 import { Spinner } from './controls';
 
-export interface EmailAuthCardProps {
+export interface GoogleAuthCardProps {
   reason: string;
   migrateProject?: ProjectDoc;
+  claimProjectId?: string;
   redirect?: string;
   onVerified: (user: AuthUser, migratedProjectId?: string) => void;
   onCancel?: () => void;
   compact?: boolean;
 }
 
-/** Zero-OAuth email-only sign-in: 6-digit OTP + optional magic link. */
-export function EmailAuthCard({ reason, migrateProject, redirect, onVerified, onCancel, compact }: EmailAuthCardProps) {
-  const [email, setEmail] = useState('');
-  const [step, setStep] = useState<'email' | 'code'>('email');
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
-  const [devCode, setDevCode] = useState<string | null>(null);
-  const [devBanner, setDevBanner] = useState<string | null>(null);
-  const [devLink, setDevLink] = useState<string | null>(null);
-  const [expiresAt, setExpiresAt] = useState<string | null>(null);
+function GoogleGlyph() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.3-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 18.9 12 24 12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.1 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.1 5.6l6.2 5.2C36.9 39.2 44 34 44 24c0-1.3-.1-2.3-.4-3.5z" />
+    </svg>
+  );
+}
 
-  const sendCode = async () => {
-    const clean = email.trim().toLowerCase();
+/** Google-only sign-in. Breadbox never stores a password or sends login email. */
+export function GoogleAuthCard({ reason, migrateProject, claimProjectId, onVerified, onCancel, compact }: GoogleAuthCardProps) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [devLogin, setDevLogin] = useState(false);
+  const [devEmail, setDevEmail] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    authApi
+      .config()
+      .then((cfg) => {
+        if (alive) setDevLogin(!!cfg.devLogin);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const signInDev = async () => {
+    const clean = devEmail.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
       setError('Enter a valid email address.');
       return;
     }
-    setBusy('Sending code…');
-    setError(null);
-    setInfo(null);
-    setDevLink(null);
-    try {
-      const res = await authApi.requestOtp(clean);
-      setEmail(clean);
-      setStep('code');
-      setExpiresAt(res.expiresAt);
-      setDevCode(res.devCode ?? null);
-      setDevBanner(res.devBanner ?? null);
-      setInfo(res.delivered ? `We sent a 6-digit code to ${clean}. It expires in 10 minutes.` : res.warning ?? `Code requested for ${clean}.`);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const verify = async () => {
-    if (!/^\d{6}$/.test(code.trim())) {
-      setError('Enter the 6-digit code from your email.');
-      return;
-    }
-    setBusy('Verifying…');
+    setBusy(true);
     setError(null);
     try {
-      const res = await authApi.verifyOtp(email, code.trim(), migrateProject);
+      const res = await authApi.devLogin(clean, migrateProject, claimProjectId);
       onVerified(res.user, res.migratedProjectId);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  const sendMagic = async () => {
-    const clean = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
-      setError('Enter a valid email address.');
-      return;
-    }
-    setBusy('Creating magic link…');
+  const signIn = async () => {
+    setBusy(true);
     setError(null);
     try {
-      const res = await authApi.magicLink(clean, redirect ?? (typeof window !== 'undefined' ? window.location.pathname + window.location.search : '/'));
-      setDevLink(res.devLink ?? null);
-      setDevBanner(res.devBanner ?? null);
-      setInfo(res.delivered ? `Magic link sent to ${clean}. Open it on this device to sign in.` : 'Magic link created.');
+      const res = await signInWithGoogle(migrateProject, claimProjectId);
+      onVerified(res.user, res.migratedProjectId);
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
   return (
-    <div className={`auth-card ${compact ? 'is-compact' : ''}`} data-testid="email-auth-card">
+    <div className={`auth-card ${compact ? 'is-compact' : ''}`} data-testid="google-auth-card">
       <div className="auth-head">
         <div className="auth-logo">
           <Icon name="logo" size={22} />
         </div>
         <div>
-          <div className="auth-title">Sign in with email</div>
+          <div className="auth-title">Sign in with Google</div>
           <div className="auth-sub">{reason}</div>
         </div>
       </div>
 
       <div className="auth-security-note">
-        <Icon name="shieldCheck" size={13} /> Email-only passwordless sign-in · no passwords, no third-party OAuth
+        <Icon name="shieldCheck" size={13} /> Google sign-in · Breadbox never sees or stores your Google password
       </div>
 
-      {step === 'email' ? (
-        <>
-          <label className="auth-field">
-            <span>Email address</span>
-            <input
-              type="email"
-              autoFocus
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              onKeyDown={(e) => e.key === 'Enter' && void sendCode()}
-              placeholder="you@example.com"
-              aria-label="Email address"
-              autoComplete="email"
-            />
-          </label>
-          <div className="auth-actions">
-            <button type="button" className="btn btn-primary" onClick={() => void sendCode()} disabled={!!busy}>
-              {busy ? <Spinner small /> : <Icon name="send" size={14} />} Send 6-digit code
-            </button>
-            <button type="button" className="btn btn-outline" onClick={() => void sendMagic()} disabled={!!busy}>
-              <Icon name="external" size={13} /> Email me a magic link
-            </button>
-            {onCancel && (
-              <button type="button" className="btn btn-ghost" onClick={onCancel}>
-                Cancel
-              </button>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="auth-email-pill">
-            <Icon name="user" size={13} /> {email}
-            <button type="button" className="mini-btn" onClick={() => { setStep('email'); setCode(''); setError(null); }}>
-              Change
-            </button>
-          </div>
-          {info && <div className="auth-info">{info}</div>}
-          {devBanner && (
-            <div className="auth-dev-banner">
-              <b>DEV ONLY</b> · {devBanner}
-            </div>
-          )}
-          {devCode && (
-            <div className="auth-dev-code">
-              <span>Local dev code:</span>
-              <b className="mono" data-testid="dev-otp">{devCode}</b>
-              <button type="button" className="mini-btn" onClick={() => setCode(devCode)}>
-                Use code
-              </button>
-            </div>
-          )}
-          <label className="auth-field">
-            <span>6-digit verification code</span>
-            <input
-              autoFocus
-              inputMode="numeric"
-              maxLength={6}
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-              onKeyDown={(e) => e.key === 'Enter' && void verify()}
-              placeholder="••••••"
-              className="mono auth-code-input"
-              aria-label="6-digit verification code"
-            />
-          </label>
-          {expiresAt && <div className="auth-meta mono">Code expires at {new Date(expiresAt).toLocaleTimeString()}</div>}
-          <div className="auth-actions">
-            <button type="button" className="btn btn-primary" onClick={() => void verify()} disabled={!!busy}>
-              {busy ? <Spinner small /> : <Icon name="check" size={14} />} Verify &amp; continue
-            </button>
-            <button type="button" className="btn btn-outline" onClick={() => void sendCode()} disabled={!!busy}>
-              Resend code
-            </button>
-            {onCancel && (
-              <button type="button" className="btn btn-ghost" onClick={onCancel}>
-                Cancel
-              </button>
-            )}
-          </div>
-        </>
-      )}
+      <div className="auth-actions">
+        <button
+          type="button"
+          className="btn btn-primary google-signin-btn"
+          onClick={() => void signIn()}
+          disabled={busy}
+          data-testid="google-signin-btn"
+        >
+          {busy ? <Spinner small /> : <GoogleGlyph />}
+          {busy ? 'Opening Google…' : 'Continue with Google'}
+        </button>
+        {onCancel && (
+          <button type="button" className="btn btn-ghost" onClick={onCancel} disabled={busy}>
+            Cancel
+          </button>
+        )}
+      </div>
 
-      {devLink && (
-        <div className="auth-dev-banner">
-          <b>DEV ONLY</b> · <a href={devLink}>Open magic link</a>
-        </div>
-      )}
       {error && (
         <div className="auth-error" role="alert">
           <Icon name="warning" size={13} /> {error}
         </div>
       )}
+
+      {devLogin && (
+        <div className="auth-dev-login">
+          <div className="auth-dev-banner">
+            <b>DEV ONLY</b> · Google sign-in is bypassed on this local server.
+          </div>
+          <label className="auth-field">
+            <span>Dev account email</span>
+            <input
+              type="email"
+              value={devEmail}
+              onChange={(e) => setDevEmail(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void signInDev()}
+              placeholder="you@example.com"
+              aria-label="Email address"
+              autoComplete="off"
+            />
+          </label>
+          <button type="button" className="btn btn-outline" onClick={() => void signInDev()} disabled={busy} data-testid="dev-login-btn">
+            Sign in (dev)
+          </button>
+        </div>
+      )}
+
       <div className="auth-foot">
-        {migrateProject ? 'Your local guest project will migrate to your verified account automatically.' : 'Your local guest project stays safely stored on this device.'}
+        {migrateProjectFoot(migrateProject)}
       </div>
     </div>
   );
+}
+
+function migrateProjectFoot(migrateProject?: ProjectDoc): string {
+  return migrateProject
+    ? 'Your local guest project will migrate to your Google account automatically.'
+    : 'Your local guest project stays safely stored on this device.';
 }
 
 export function AuthModal({
   open,
   reason,
   migrateProject,
+  claimProjectId,
   onClose,
   onVerified,
 }: {
   open: boolean;
   reason: string;
   migrateProject?: ProjectDoc;
+  claimProjectId?: string;
   onClose: () => void;
   onVerified: (user: AuthUser, migratedProjectId?: string) => void;
 }) {
   if (!open) return null;
   return (
     <div className="modal-backdrop auth-backdrop" onClick={onClose}>
-      <div className="modal auth-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Email sign-in">
+      <div className="modal auth-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Google sign-in">
         <button type="button" className="mini-icon auth-close" onClick={onClose} aria-label="Close sign-in">
           <Icon name="x" size={16} />
         </button>
-        <EmailAuthCard reason={reason} migrateProject={migrateProject} onVerified={onVerified} onCancel={onClose} />
+        <GoogleAuthCard reason={reason} migrateProject={migrateProject} claimProjectId={claimProjectId} onVerified={onVerified} onCancel={onClose} />
       </div>
     </div>
   );

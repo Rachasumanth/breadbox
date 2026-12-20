@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import type { DigitalTwinManifest } from '@breadbox/digital-twin';
 import type { SimFrame } from '../protocol';
+import { createProceduralRigFromManifest, type RigController } from '../../render3d/proceduralRigs';
 
 /** Custom CAD STL preview passed from the Design workspace / live agent preview. */
 export interface CadPreviewItem {
@@ -219,6 +220,7 @@ export class RobotAssembly {
   private partHolders = new Map<string, THREE.Group>();
   private visuals: ComponentVisual[] = [];
   private lightPool: THREE.PointLight[] = [];
+  private rig: RigController | null = null;
   private disposed = false;
   private manifest: DigitalTwinManifest;
   private cadPreviews: CadPreviewItem[] = [];
@@ -255,7 +257,7 @@ export class RobotAssembly {
   }
 
   private shouldSuppressChassisPlate(): boolean {
-    return this.hasVisibleCad() || !!(this.manifest.robot as any)?.hasCustomCad;
+    return this.hasVisibleCad() || !!(this.manifest.robot as any)?.hasCustomCad || !!this.rig;
   }
 
   private updateChassisPlateVisibility(): void {
@@ -323,6 +325,22 @@ export class RobotAssembly {
     const servoIds = new Set(robot.servos.map((s) => s.id));
     const panServo = robot.servos[0] ?? null;
     const suppressPlate = this.shouldSuppressChassisPlate();
+
+    // Mount dedicated articulated 3D rig shared identically with Design Mode.
+    this.rig = createProceduralRigFromManifest(this.manifest);
+    if (this.rig) {
+      this.chassis.add(this.rig.root as unknown as THREE.Object3D);
+      this.updateChassisPlateVisibility();
+      // Keep componentId holders for compatibility with getComponentIds()
+      for (const cid of Object.keys(placements)) {
+        const holder = new THREE.Group();
+        holder.name = `part-${cid}`;
+        holder.userData.componentId = cid;
+        this.partHolders.set(cid, holder);
+        this.chassis.add(holder);
+      }
+      return;
+    }
 
     // Visual chassis plate (MuJoCo collision geoms are invisible): thin acrylic deck.
     // Suppressed when custom CAD previews exist or manifest marks hasCustomCad.
@@ -758,6 +776,27 @@ export class RobotAssembly {
     this.chassis.position.copy(toThree(pose.rootPos));
     this.chassis.quaternion.copy(physToThreeQuat(pose.rootQuat));
 
+    if (this.rig) {
+      this.rig.update(frame, dt, wallSec);
+      const rigLights = this.rig.getLightCandidates?.() ?? [];
+      rigLights.sort((a, b) => b.intensity - a.intensity);
+      for (let i = 0; i < this.lightPool.length; i++) {
+        const light = this.lightPool[i];
+        const cand = rigLights[i];
+        if (cand) {
+          light.visible = true;
+          light.position.copy(cand.posChassis);
+          light.color.copy(cand.color);
+          light.intensity = cand.intensity;
+          light.distance = cand.distance;
+        } else {
+          light.visible = false;
+          light.intensity = 0;
+        }
+      }
+      return;
+    }
+
     for (const w of this.wheels) {
       const angle = pose.wheelAngles[w.motorId] ?? 0;
       // physics +Y axle maps to Three -Z; positive joint rotation about +Y_phys = negative about +Z_three
@@ -954,13 +993,24 @@ export class RobotAssembly {
     list.push({ posChassis: this.tmpV.clone(), color: color.clone(), intensity, distance });
   }
 
-  /** Component holder groups (excludes translucent CAD shroud so interior lamps are clickable). */
+  /** Component holder groups (or tagged rig sub-parts when a unified procedural rig is mounted). */
   getPickableObjects(): THREE.Object3D[] {
+    if (this.rig) {
+      const tagged: THREE.Object3D[] = [];
+      for (const list of this.rig.subPartObjects.values()) {
+        for (const obj of list) tagged.push(obj as unknown as THREE.Object3D);
+      }
+      return tagged;
+    }
     return Array.from(this.partHolders.values());
   }
 
   /** Root holder group for a placed component id (used for selection highlight). */
-  getComponentObject(componentId: string): THREE.Group | null {
+  getComponentObject(componentId: string): THREE.Object3D | null {
+    if (this.rig) {
+      const list = this.rig.subPartObjects.get(componentId);
+      if (list && list.length > 0) return list[0] as unknown as THREE.Object3D;
+    }
     return this.partHolders.get(componentId) ?? null;
   }
 
@@ -976,6 +1026,10 @@ export class RobotAssembly {
 
   dispose(): void {
     this.disposed = true;
+    if (this.rig) {
+      this.rig.dispose();
+      this.rig = null;
+    }
     for (const v of this.visuals) {
       if (v.screen) {
         v.screen.texture.dispose();

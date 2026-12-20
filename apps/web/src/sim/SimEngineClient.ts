@@ -2,8 +2,12 @@ import type { ArenaSpec, DigitalTwinManifest } from '@breadbox/digital-twin';
 import type { InstrumentChannelInput, InstrumentLogicInput } from '../ui/sim/InstrumentsPanel';
 import {
   STEP_HZ,
+  clampManualDrive,
+  createEmptyManualControl,
+  type AgentSimulationCommand,
   type ControllerMode,
   type FromWorker,
+  type ManualControlState,
   type PinEdge,
   type PolicySpec,
   type SimEnvKey,
@@ -26,6 +30,10 @@ export interface PolicyUiState {
   name?: string;
   provider?: string;
   warning?: string;
+  source?: 'bundled' | 'uploaded';
+  actionType?: 'differential_drive' | 'duty' | 'servo_joints';
+  policyUrl?: string;
+  policySpecUrl?: string;
 }
 
 export interface SimUiState {
@@ -37,6 +45,7 @@ export interface SimUiState {
   randomization: boolean;
   lowPower: boolean;
   controllerMode: ControllerMode;
+  manualControl: ManualControlState;
   arena: ArenaSpec | null;
   /** Simulated environment overrides for generic IoT sensors (componentId/sensorId → 0..1). */
   sensorValues: Record<string, number>;
@@ -312,6 +321,7 @@ export class SimEngineClient {
   latestFrame: SimFrame | null = null;
   telemetry: TelemetrySample[] = [];
   logicEdges: Record<string, PinEdge[]> = {};
+  manualControl: ManualControlState = createEmptyManualControl();
   serial: SerialEntry[] = [];
   brownoutEvents: BrownoutEvent[] = [];
   goal = { x: 1.5, y: 0 };
@@ -326,6 +336,7 @@ export class SimEngineClient {
     randomization: false,
     lowPower: false,
     controllerMode: 'firmware',
+    manualControl: createEmptyManualControl(),
     arena: null,
     sensorValues: {},
     envValues: {},
@@ -357,6 +368,24 @@ export class SimEngineClient {
 
   getTick = (): number => this.tick;
   getStateVersion = (): number => this.stateVersion;
+
+  getManualControl(): ManualControlState {
+    return {
+      drive: this.manualControl.drive ? { ...this.manualControl.drive } : null,
+      motors: { ...this.manualControl.motors },
+      servos: { ...this.manualControl.servos },
+      pumps: { ...this.manualControl.pumps },
+      relays: { ...this.manualControl.relays },
+      buttons: { ...this.manualControl.buttons },
+    };
+  }
+
+  private commitManualControl(next: ManualControlState): void {
+    this.manualControl = next;
+    const snapshot = this.getManualControl();
+    this.setState({ manualControl: snapshot });
+    this.post({ type: 'setManualControl', state: snapshot });
+  }
 
   getInstrumentChannels(): InstrumentChannelInput[] {
     return deriveInstrumentChannels(this.telemetry);
@@ -409,6 +438,7 @@ export class SimEngineClient {
     this.latestFrame = null;
     this.telemetry = [];
     this.logicEdges = {};
+    this.manualControl = createEmptyManualControl();
     this.serial = [];
     this.brownoutEvents = [];
     this.prevBrownout = false;
@@ -430,6 +460,7 @@ export class SimEngineClient {
       firmware: { loaded: false, running: false },
       policy: { loaded: false },
       controllerMode: 'firmware',
+      manualControl: createEmptyManualControl(),
     });
     this.post({
       type: 'init',
@@ -443,7 +474,9 @@ export class SimEngineClient {
 
   loadTwin(manifest: DigitalTwinManifest, doc: any, catalogParts: any[], keepArena: boolean): void {
     this.logicEdges = {};
-    this.setState({ status: 'loading', manifest, baseManifest: manifest, ...(keepArena ? {} : { arena: manifest.arena }) });
+    const emptyManual = createEmptyManualControl();
+    this.manualControl = emptyManual;
+    this.setState({ status: 'loading', manifest, baseManifest: manifest, manualControl: emptyManual, ...(keepArena ? {} : { arena: manifest.arena }) });
     this.post({ type: 'loadTwin', manifest, doc, catalogParts, keepArena });
   }
 
@@ -536,9 +569,12 @@ export class SimEngineClient {
   reset(opts: { initialSoc?: number; seed?: number } = {}): void {
     this.telemetry = [];
     this.logicEdges = {};
+    const emptyManual = createEmptyManualControl();
+    this.manualControl = emptyManual;
     this.brownoutEvents = [];
     this.prevBrownout = false;
     this.prevResetCount = 0;
+    this.setState({ manualControl: emptyManual });
     this.post({ type: 'reset', ...opts });
   }
 
@@ -589,7 +625,10 @@ export class SimEngineClient {
   }
 
   setRandomization(enabled: boolean, seed?: number): void {
-    this.setState({ randomization: enabled });
+    // The worker rebuilds the runtime and clears manual controls for this setting.
+    const manualControl = createEmptyManualControl();
+    this.manualControl = manualControl;
+    this.setState({ randomization: enabled, manualControl });
     this.post({ type: 'setRandomization', enabled, ...(seed !== undefined ? { seed } : {}) });
   }
 
@@ -603,8 +642,26 @@ export class SimEngineClient {
     this.post({ type: 'setFirmware', ...payload });
   }
 
-  loadPolicy(onnx: ArrayBuffer, spec: PolicySpec): void {
-    this.post({ type: 'loadPolicy', onnx, spec }, [onnx]);
+  loadPolicy(onnx: ArrayBuffer, spec: PolicySpec, opts?: { source?: 'bundled' | 'uploaded'; autoActivate?: boolean }): void {
+    this.post({ type: 'loadPolicy', onnx, spec, ...(opts?.source ? { source: opts.source } : {}), ...(opts?.autoActivate !== undefined ? { autoActivate: opts.autoActivate } : {}) }, [onnx]);
+  }
+
+  loadPolicyFromUrl(policyUrl: string, policySpecUrl: string, opts?: { autoActivate?: boolean }): void {
+    this.setState({
+      policy: {
+        ...this.state.policy,
+        source: 'bundled',
+        policyUrl,
+        policySpecUrl,
+        warning: undefined,
+      },
+    });
+    this.post({
+      type: 'loadPolicyFromUrl',
+      policyUrl,
+      policySpecUrl,
+      autoActivate: opts?.autoActivate !== false,
+    });
   }
 
   clearPolicy(): void {
@@ -612,8 +669,67 @@ export class SimEngineClient {
   }
 
   setController(mode: ControllerMode): void {
+    const leavingManual = this.state.controllerMode === 'manual' && mode !== 'manual';
+    if (leavingManual && this.manualControl.drive) {
+      // Stop differential drive cleanly when leaving manual mode while keeping buttons independent.
+      this.commitManualControl({ ...this.manualControl, drive: null });
+    }
     this.setState({ controllerMode: mode });
     this.post({ type: 'setController', mode });
+  }
+
+  setManualDrive(left: number, right: number): void {
+    const drive = clampManualDrive(left, right);
+    this.commitManualControl({ ...this.manualControl, drive });
+  }
+
+  setManualMotorDuty(motorId: string, duty: number | null): void {
+    const motors = { ...this.manualControl.motors };
+    if (duty === null) {
+      delete motors[motorId];
+    } else {
+      motors[motorId] = Number.isFinite(duty) ? Math.max(-1, Math.min(1, duty)) : 0;
+    }
+    this.commitManualControl({ ...this.manualControl, motors });
+  }
+
+  setManualServo(servoId: string, deg: number | null): void {
+    const servos = { ...this.manualControl.servos };
+    if (deg === null) {
+      delete servos[servoId];
+    } else {
+      servos[servoId] = Number.isFinite(deg) ? Math.max(0, Math.min(180, deg)) : 90;
+    }
+    this.commitManualControl({ ...this.manualControl, servos });
+  }
+
+  setManualPump(pumpId: string, on: boolean | null): void {
+    const pumps = { ...this.manualControl.pumps };
+    if (on === null) {
+      delete pumps[pumpId];
+    } else {
+      pumps[pumpId] = !!on;
+    }
+    this.commitManualControl({ ...this.manualControl, pumps });
+  }
+
+  setManualRelay(relayId: string, on: boolean | null): void {
+    const relays = { ...this.manualControl.relays };
+    if (on === null) {
+      delete relays[relayId];
+    } else {
+      relays[relayId] = !!on;
+    }
+    this.commitManualControl({ ...this.manualControl, relays });
+  }
+
+  setManualButton(componentId: string, pressed: boolean): void {
+    const buttons = { ...this.manualControl.buttons, [componentId]: !!pressed };
+    this.commitManualControl({ ...this.manualControl, buttons });
+  }
+
+  clearManualControls(): void {
+    this.commitManualControl(createEmptyManualControl());
   }
 
   poke(point: [number, number, number], dir: [number, number, number], magnitude: number): void {
@@ -627,6 +743,51 @@ export class SimEngineClient {
   setGoal(x: number, y: number): void {
     this.goal = { x, y };
     this.post({ type: 'setGoal', x, y });
+  }
+
+  /** Apply a staged agent command using the same controls as the Simulate UI. */
+  applyAgentControl(command: AgentSimulationCommand): void {
+    if (command.action === 'reset') {
+      this.reset({ ...(command.initialSoc !== undefined ? { initialSoc: command.initialSoc } : {}) });
+    } else if (command.initialSoc !== undefined) {
+      this.setInitialSoc(command.initialSoc);
+    }
+    if (command.randomization !== undefined) this.setRandomization(command.randomization);
+    if (command.lowPower !== undefined) this.setLowPower(command.lowPower);
+    if (command.timeScale !== undefined) this.setTimeScale(command.timeScale);
+
+    if (command.clearManual) this.clearManualControls();
+    const hasManualOutput = command.drive !== undefined ||
+      Object.keys(command.motors ?? {}).length > 0 ||
+      Object.keys(command.servos ?? {}).length > 0 ||
+      Object.keys(command.pumps ?? {}).length > 0 ||
+      Object.keys(command.relays ?? {}).length > 0;
+    if (hasManualOutput && command.controllerMode === undefined && this.state.controllerMode !== 'manual') {
+      this.setController('manual');
+    }
+    if (command.controllerMode !== undefined) this.setController(command.controllerMode);
+    if (command.drive) this.setManualDrive(command.drive.left, command.drive.right);
+    if (command.drive === null && this.manualControl.drive) {
+      this.commitManualControl({ ...this.manualControl, drive: null });
+    }
+    for (const [id, duty] of Object.entries(command.motors ?? {})) this.setManualMotorDuty(id, duty);
+    for (const [id, deg] of Object.entries(command.servos ?? {})) this.setManualServo(id, deg);
+    for (const [id, on] of Object.entries(command.pumps ?? {})) this.setManualPump(id, on);
+    for (const [id, on] of Object.entries(command.relays ?? {})) this.setManualRelay(id, on);
+    for (const [id, pressed] of Object.entries(command.buttons ?? {})) this.setManualButton(id, pressed);
+
+    if (command.clearFaults) {
+      for (const id of Object.keys(this.state.injectedFaults)) this.setFault(id, null);
+    }
+    for (const [id, fault] of Object.entries(command.faults ?? {})) this.setFault(id, fault);
+    if (command.goal) this.setGoal(command.goal.x, command.goal.y);
+
+    if (command.action === 'play') this.setPaused(false);
+    if (command.action === 'pause') this.setPaused(true);
+    if (command.action === 'step') {
+      this.setPaused(true);
+      this.stepOnce(command.steps ?? 4);
+    }
   }
 
   /** Arrange the robot in 3D space (x/y/z in m, yaw/pitch/roll in rad) and optionally teleport it there. */
@@ -794,8 +955,16 @@ export class SimEngineClient {
       }
       case 'policyLoaded': {
         this.setState({
-          policy: { loaded: true, name: msg.name, provider: msg.provider, ...(msg.warning ? { warning: msg.warning } : {}) },
-          controllerMode: 'policy',
+          policy: {
+            ...this.state.policy,
+            loaded: true,
+            name: msg.name,
+            provider: msg.provider,
+            ...(msg.actionType ? { actionType: msg.actionType } : {}),
+            ...(msg.source ? { source: msg.source } : {}),
+            ...(msg.warning ? { warning: msg.warning } : { warning: undefined }),
+          },
+          ...(msg.autoActivate === false ? {} : { controllerMode: 'policy' as const }),
         });
         break;
       }

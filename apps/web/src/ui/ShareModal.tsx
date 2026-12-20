@@ -57,11 +57,13 @@ export function ShareModal({
   user,
   onClose,
   onToast,
+  onSignIn,
 }: {
   doc: ProjectDoc;
   user: AuthUser;
   onClose: () => void;
   onToast: (msg: string) => void;
+  onSignIn?: () => void;
 }) {
   const [role, setRole] = useState<'editor' | 'viewer'>('editor');
   const [expiry, setExpiry] = useState<'7' | '30' | 'never'>('7');
@@ -219,10 +221,15 @@ export function ShareModal({
             <Icon name="x" size={16} />
           </button>
         </div>
-        <p className="share-sub">One-link multiplayer invite — collaborators click the link and drop straight into this live workspace (no email needed to join).</p>
+        <p className="share-sub">One-link multiplayer invite — collaborators click the link and drop straight into this live workspace (no account needed to join).</p>
         {isLocalProject && (
           <div className="auth-error">
-            <Icon name="warning" size={13} /> This project is stored only on this device. Sign in with email to save it to the cloud, then invite links will work.
+            <Icon name="warning" size={13} /> This project is stored only on this device. Sign in with Google to save it to the cloud, then invite links will work.
+            {onSignIn && (
+              <button type="button" className="btn btn-primary btn-sm share-signin-btn" onClick={onSignIn}>
+                <Icon name="user" size={13} /> Sign in with Google to save &amp; share
+              </button>
+            )}
           </div>
         )}
         {!loading && !isLocalProject && me?.role === 'viewer' && (

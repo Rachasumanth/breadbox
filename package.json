@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Breadbox \u2014 verification-gated compiler and collaborative workspace for student IoT robots",
+  "description": "Breadbox — verification-gated compiler and collaborative workspace for student IoT robots",
   "license": "AGPL-3.0-only",
   "workspaces": [
     "packages/*",
@@ -47,11 +47,9 @@
     "vitest": "^3.2.0"
   },
   "dependencies": {
-    "@types/nodemailer": "^8.0.2",
     "esptool-js": "^0.7.1",
     "manifold-3d": "^4.0.0",
     "monaco-editor": "^0.58.0",
-    "nodemailer": "^10.6.7",
     "sql.js": "^1.17.0",
     "y-monaco": "^0.1.6",
     "y-protocols": "^1.0.7"

@@ -187,6 +187,8 @@ export function ExportKit({
   const [exportError, setExportError] = useState<string | null>(null);
   const [dxfBusy, setDxfBusy] = useState(false);
   const [harnessBusy, setHarnessBusy] = useState(false);
+  const dxfInFlightRef = useRef(false);
+  const harnessInFlightRef = useRef(false);
   const [harnessInfo, setHarnessInfo] = useState<HarnessResponse | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
@@ -220,7 +222,8 @@ export function ExportKit({
   const slugName = slug(doc.meta.name);
 
   const handleDownloadDxf = async () => {
-    if (dxfBusy) return;
+    if (dxfInFlightRef.current || dxfBusy) return;
+    dxfInFlightRef.current = true;
     setDxfBusy(true);
     setExportError(null);
     try {
@@ -231,12 +234,14 @@ export function ExportKit({
     } catch (e) {
       reportDownloadError(`DXF export failed: ${(e as Error).message}`);
     } finally {
+      dxfInFlightRef.current = false;
       setDxfBusy(false);
     }
   };
 
   const handleDownloadHarness = async () => {
-    if (harnessBusy) return;
+    if (harnessInFlightRef.current || harnessBusy) return;
+    harnessInFlightRef.current = true;
     setHarnessBusy(true);
     setExportError(null);
     try {
@@ -248,6 +253,7 @@ export function ExportKit({
     } catch (e) {
       reportDownloadError(`Wire harness export failed: ${(e as Error).message}`);
     } finally {
+      harnessInFlightRef.current = false;
       setHarnessBusy(false);
     }
   };

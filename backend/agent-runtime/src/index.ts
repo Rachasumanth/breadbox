@@ -443,11 +443,32 @@ export function resolveAgentProvider(env: NodeJS.ProcessEnv, requested?: string)
   return new FallbackModelProvider(primaries);
 }
 
-export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOptions = {}): { activeRuns: Map<string, ActiveRun> } {
+export function registerAgentRuntime(
+  app: FastifyInstance,
+  opts: AgentRuntimeOptions = {},
+): { activeRuns: Map<string, ActiveRun>; closeActiveRuns: (reason?: string) => void } {
   const env = opts.env ?? process.env;
   const catalog = opts.catalog ?? defaultCatalog;
   const activeRuns = new Map<string, ActiveRun>();
+  const activeStreams = new Set<(reason?: string) => void>();
   const completedRuns = new Map<string, CompletedRun>();
+  const closeActiveRuns = (reason = 'Server restarting — please retry.') => {
+    for (const closeStream of [...activeStreams]) {
+      try {
+        closeStream(reason);
+      } catch {
+        /* ignore stream teardown errors */
+      }
+    }
+    for (const run of [...activeRuns.values()]) {
+      try {
+        run.pending.length = 0;
+        run.abort.abort();
+      } catch {
+        /* ignore abort errors */
+      }
+    }
+  };
   const getUser = opts.getUser ?? (() => null);
   const providerFactory = opts.resolveProvider ?? resolveAgentProvider;
   const maxActiveRunsPerUser = activeRunLimit(env, 'AGENT_MAX_ACTIVE_RUNS', DEFAULT_MAX_ACTIVE_RUNS_PER_USER);
@@ -770,10 +791,14 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
     let proposalSent = false;
     let doneSent = false;
     const writeEvent = (ev: AgentEvent) => {
-      if (raw.writableEnded) return;
+      if (raw.writableEnded || raw.destroyed) return;
       if (ev.type === 'proposal') proposalSent = true;
       else if (ev.type === 'done') doneSent = true;
-      raw.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
+      try {
+        raw.write(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`);
+      } catch {
+        /* ignore writes to closed sockets */
+      }
     };
     const flushPending = () => {
       while (run.pending.length > 0) {
@@ -786,10 +811,36 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
     writeEvent({ type: 'session', sessionId });
     const pump = setInterval(flushPending, 35);
     const heartbeat = setInterval(() => {
-      if (!raw.writableEnded) raw.write(': keepalive\n\n');
+      if (!raw.writableEnded && !raw.destroyed) {
+        try {
+          raw.write(': keepalive\n\n');
+        } catch {
+          /* ignore writes to closed sockets */
+        }
+      }
     }, 15_000);
+    let streamClosedByShutdown = false;
+    const closeStream = (reason = 'Server restarting — please retry.') => {
+      streamClosedByShutdown = true;
+      clearInterval(pump);
+      clearInterval(heartbeat);
+      abort.abort();
+      run.pending.length = 0;
+      if (!raw.writableEnded && !raw.destroyed) {
+        writeEvent({ type: 'error', message: reason });
+        try {
+          raw.end();
+        } catch {
+          /* ignore */
+        }
+      }
+    };
+    activeStreams.add(closeStream);
     raw.on('close', () => {
-      if (!raw.writableEnded) {
+      activeStreams.delete(closeStream);
+      clearInterval(pump);
+      clearInterval(heartbeat);
+      if (!raw.writableEnded && !streamClosedByShutdown) {
         // Client disconnected — cancel the active run so we do not burn tokens.
         abort.abort();
         run.pending.length = 0;
@@ -797,15 +848,20 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
     });
     try {
       const proposal = await runPromise;
-      flushPending();
-      if (!proposalSent) writeEvent({ type: 'proposal', proposal });
-      if (!doneSent) writeEvent({ type: 'done', sessionId, stopReason: proposal.stopReason });
+      if (!streamClosedByShutdown) {
+        flushPending();
+        if (!proposalSent) writeEvent({ type: 'proposal', proposal });
+        if (!doneSent) writeEvent({ type: 'done', sessionId, stopReason: proposal.stopReason });
+      }
     } catch (e) {
-      writeEvent({ type: 'error', message: (e as Error).message });
+      if (!streamClosedByShutdown) {
+        writeEvent({ type: 'error', message: (e as Error).message });
+      }
     } finally {
+      activeStreams.delete(closeStream);
       clearInterval(pump);
       clearInterval(heartbeat);
-      if (!raw.writableEnded) raw.end();
+      if (!raw.writableEnded && !raw.destroyed) raw.end();
     }
   });
 
@@ -893,5 +949,5 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
     return { skills: await listAgentSkills(DATA_DIR) };
   });
 
-  return { activeRuns };
+  return { activeRuns, closeActiveRuns };
 }

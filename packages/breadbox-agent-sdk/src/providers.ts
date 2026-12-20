@@ -845,7 +845,7 @@ export class LocalFallbackProvider implements ModelProvider {
           return finish('');
         }
         return finish(
-          'Email verification is required before I can launch or monitor RL Studio training on the backend VM. Your project, plan and prompt are preserved — verify your email and I will resume the RL job submission immediately.',
+          'Google sign-in is required before I can launch or monitor RL Studio training on the backend VM. Your project, plan and prompt are preserved — sign in with Google and I will resume the RL job submission immediately.',
         );
       }
       // submit_rl_job is a staged client action: the job does not exist yet in this run, so do
