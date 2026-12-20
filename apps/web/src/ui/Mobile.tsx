@@ -14,6 +14,7 @@ import type { SimEngineClient } from '../sim/SimEngineClient';
 import { SimArena } from '../sim/render/SimArena';
 import { useSimState, useSimTick } from '../sim/useSimEngine';
 import { TelemetryPanel } from './sim/TelemetryPanel';
+import { activeBoardInstance, mainFilePath } from '../ide/vfs';
 import type { FileMenuActions } from './TopBar';
 import {
   basicFormat,
@@ -193,7 +194,7 @@ export function MobileApp(p: MobileAppProps) {
           <div className="m-menu-sheet" role="dialog" aria-modal="true" aria-label="Project menu">
             <div className="m-menu-head">
               <b>{p.doc.meta.name}</b>
-              <span className="mono">{p.saveState === 'saved' ? 'All changes saved' : 'Saving…'}</span>
+              <span className="mono">{p.saveState === 'saved' ? 'All changes saved' : p.saveState === 'saving' ? 'Saving…' : 'Unsaved changes'}</span>
             </div>
             {[
               { icon: 'plus' as IconName, label: 'New Project', fn: p.menu.onNewProject, disabled: false },
@@ -247,9 +248,9 @@ export function MobileApp(p: MobileAppProps) {
         >
           <StatusDot tone={p.errorCount > 0 ? 'bad' : p.warningCount > 0 ? 'warn' : 'ok'} />
           {p.errorCount > 0
-            ? `${p.errorCount + p.warningCount} Fault${p.errorCount + p.warningCount === 1 ? '' : 's'}!`
+            ? `${p.errorCount} Error${p.errorCount === 1 ? '' : 's'}${p.warningCount > 0 ? ` · ${p.warningCount} Warn` : ''}`
             : p.warningCount > 0
-              ? `${p.warningCount} Warning`
+              ? `${p.warningCount} Warning${p.warningCount === 1 ? '' : 's'}`
               : '0 Faults'}
         </button>
       </div>
@@ -640,12 +641,23 @@ function MobileCodeSheet({
   onToast: (msg: string) => void;
 }) {
   const files = Object.keys(doc.firmware.files);
-  const [activeFile, setActiveFile] = useState(doc.firmware.entry);
+  const defaultFile = useMemo(() => {
+    try {
+      const inst = activeBoardInstance(doc, catalog);
+      const main = mainFilePath(inst);
+      if (doc.firmware.files[main] !== undefined) return main;
+    } catch {
+      // fall through to legacy entry
+    }
+    if (doc.firmware.files[doc.firmware.entry] !== undefined) return doc.firmware.entry;
+    return Object.keys(doc.firmware.files)[0] ?? doc.firmware.entry;
+  }, [doc, catalog]);
+  const [activeFile, setActiveFile] = useState(defaultFile);
   const [assistantOpen, setAssistantOpen] = useState(true);
   const taRef = useRef<HTMLTextAreaElement>(null);
   const preRef = useRef<HTMLPreElement>(null);
   const gutterRef = useRef<HTMLDivElement>(null);
-  const file = files.includes(activeFile) ? activeFile : doc.firmware.entry;
+  const file = files.includes(activeFile) ? activeFile : defaultFile;
   const code = doc.firmware.files[file] ?? '';
   const lines = code.split('\n');
   const highlighted = useMemo(() => highlightCode(code), [code]);

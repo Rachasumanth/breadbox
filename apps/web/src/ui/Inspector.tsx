@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { quatToEulerDeg, eulerDegToQuat } from '../design/utils';
 import type { Part, ProjectDoc, VerifyResponse } from '../types';
 import type { PinRef } from '../wiring';
@@ -20,6 +20,42 @@ import {
   wireLengthMm,
 } from './helpers';
 
+// ── Units conversion (persisted doc data is strictly in mm) ──────────────────
+
+export type LengthUnits = 'metric' | 'imperial';
+
+const MM_PER_INCH = 25.4;
+const PRINTER_BED_MM = [220, 220, 250] as const;
+
+export function mmToInches(mm: number): number {
+  return mm / MM_PER_INCH;
+}
+
+export function inchesToMm(inches: number): number {
+  return inches * MM_PER_INCH;
+}
+
+function unitSuffix(units: LengthUnits): 'mm' | 'in' {
+  return units === 'imperial' ? 'in' : 'mm';
+}
+
+function formatLen(mm: number, units: LengthUnits, metricDecimals = 1, imperialDecimals = 2): string {
+  if (units === 'imperial') return mmToInches(mm).toFixed(imperialDecimals);
+  return metricDecimals === 0 ? String(Math.round(mm)) : Number(mm).toFixed(metricDecimals);
+}
+
+function formatDraftLen(mm: number, units: LengthUnits): string {
+  if (!Number.isFinite(mm)) return '';
+  return units === 'imperial'
+    ? String(Math.round(mmToInches(mm) * 1000) / 1000)
+    : String(Math.round(mm * 100) / 100);
+}
+
+function toMmRounded(value: number, units: LengthUnits): number {
+  const mm = units === 'imperial' ? inchesToMm(value) : value;
+  return Math.round(mm * 10000) / 10000;
+}
+
 // ── Inspector (Design / Simulate) ────────────────────────────────────────────
 
 const CAD_PARAM_LABELS: Record<string, string> = {
@@ -34,11 +70,18 @@ const CAD_PARAM_LABELS: Record<string, string> = {
   holeDiameterMm: 'Hole diameter',
 };
 
+const CAD_COUNT_KEYS = new Set(['slotCount', 'ventCount']);
+
+function isCadCountKey(key: string): boolean {
+  return CAD_COUNT_KEYS.has(key) || /count$/i.test(key);
+}
+
 export function InspectorPanel({
   doc,
   catalog,
   selectedId,
   readOnly,
+  units = 'metric',
   onMove,
   onDelete,
   onAutoWire,
@@ -64,6 +107,7 @@ export function InspectorPanel({
   catalog: Part[];
   selectedId: string | null;
   readOnly: boolean;
+  units?: LengthUnits;
   onMove: (axis: 0 | 1 | 2, value: number) => void;
   onDelete: () => void;
   onAutoWire: () => void;
@@ -85,6 +129,81 @@ export function InspectorPanel({
   onRegenerateCad?: () => void;
   onDeleteCad?: () => void;
 }) {
+  const [cadDrafts, setCadDrafts] = useState<Record<string, string>>({});
+  const [cadErrors, setCadErrors] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    setCadDrafts({});
+    setCadErrors({});
+  }, [selectedCad?.kind, units]);
+
+  const uLabel = unitSuffix(units);
+  const hasCadErrors = Object.keys(cadErrors).length > 0;
+
+  const handleCadInputChange = (key: string, raw: string) => {
+    setCadDrafts((prev) => ({ ...prev, [key]: raw }));
+    const trimmed = raw.trim();
+    const isCount = isCadCountKey(key);
+
+    if (trimmed === '') {
+      setCadErrors((prev) => ({ ...prev, [key]: 'Required' }));
+      return;
+    }
+
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setCadErrors((prev) => ({ ...prev, [key]: 'Enter a finite number' }));
+      return;
+    }
+
+    if (isCount) {
+      if (!Number.isInteger(parsed) || parsed < 0) {
+        setCadErrors((prev) => ({ ...prev, [key]: 'Must be an integer ≥ 0' }));
+        return;
+      }
+      setCadErrors((prev) => {
+        if (!(key in prev)) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      onCadOption?.({ [key]: parsed });
+      return;
+    }
+
+    const mm = toMmRounded(parsed, units);
+    if (key === 'wallMm') {
+      if (!Number.isFinite(mm) || mm < 0.2 || mm > 1000) {
+        setCadErrors((prev) => ({
+          ...prev,
+          [key]: units === 'imperial' ? 'Must be 0.008–39.37 in (0.2–1000 mm)' : 'Must be 0.2–1000 mm',
+        }));
+        return;
+      }
+    } else if (!Number.isFinite(mm) || mm <= 0) {
+      setCadErrors((prev) => ({ ...prev, [key]: 'Must be > 0' }));
+      return;
+    }
+
+    setCadErrors((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    onCadOption?.({ [key]: mm });
+  };
+
+  const handleCadInputBlur = (key: string) => {
+    if (cadErrors[key]) return;
+    setCadDrafts((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+  };
+
   const comp = selectedId ? doc.components[selectedId] : undefined;
   const part = comp ? catalog.find((p) => p.id === comp.partId) : undefined;
 
@@ -97,25 +216,43 @@ export function InspectorPanel({
           </div>
           <div className="insp-sub mono">{selectedCad.status === 'done' ? 'manifold-3d watertight solid' : selectedCad.status}</div>
         </div>
-        {onDeleteCad && <IconButton icon="trash" label="Delete CAD part" onClick={onDeleteCad} className="danger-hover" />}
+        {onDeleteCad && !readOnly && <IconButton icon="trash" label="Delete CAD part" onClick={onDeleteCad} className="danger-hover" />}
       </div>
       <section className="insp-card">
-        <div className="insp-card-title">Parametric Dimensions (mm)</div>
+        <div className="insp-card-title">Parametric Dimensions ({uLabel})</div>
         <div className="cad-params">
-          {Object.entries(cadOptions ?? {}).filter(([, value]) => typeof value === 'number').map(([key, value]) => (
-            <label key={key} className="cad-param-row">
-              <span>{CAD_PARAM_LABELS[key] ?? key}</span>
-              <input
-                type="number"
-                step={key === 'slotCount' || key === 'ventCount' ? 1 : 0.5}
-                className="mono"
-                value={value}
-                onChange={(e) => onCadOption?.({ [key]: Number(e.target.value) })}
-              />
-            </label>
-          ))}
+          {Object.entries(cadOptions ?? {}).filter(([, value]) => typeof value === 'number').map(([key, value]) => {
+            const isCount = isCadCountKey(key);
+            const draft = cadDrafts[key];
+            const displayValue = draft !== undefined ? draft : isCount ? String(value) : formatDraftLen(value, units);
+            const err = cadErrors[key];
+            return (
+              <div key={key}>
+                <label className="cad-param-row">
+                  <span>{CAD_PARAM_LABELS[key] ?? key}{!isCount ? ` (${uLabel})` : ''}</span>
+                  <input
+                    type="number"
+                    step={isCount ? 1 : units === 'imperial' ? 0.01 : 0.5}
+                    min={isCount ? 0 : undefined}
+                    className="mono"
+                    value={displayValue}
+                    disabled={readOnly}
+                    aria-invalid={err ? true : undefined}
+                    onChange={(e) => handleCadInputChange(key, e.target.value)}
+                    onBlur={() => handleCadInputBlur(key)}
+                  />
+                </label>
+                {err && <div className="cad-diag is-error" role="alert">{err}</div>}
+              </div>
+            );
+          })}
         </div>
-        <button type="button" className="btn btn-primary full-btn" onClick={onRegenerateCad} disabled={selectedCad.status === 'busy'}>
+        <button
+          type="button"
+          className="btn btn-primary full-btn"
+          onClick={onRegenerateCad}
+          disabled={readOnly || selectedCad.status === 'busy' || hasCadErrors}
+        >
           <Icon name="printer" size={14} /> {selectedCad.status === 'busy' ? 'Generating…' : 'Regenerate CAD'}
         </button>
       </section>
@@ -123,9 +260,10 @@ export function InspectorPanel({
         <section className="insp-card">
           <div className="insp-card-title">Printability Report</div>
           <div className="spec-row"><span className="spec-k">Watertight</span><span className={`spec-v mono ${selectedCad.res.printability.watertight ? 'ok-text' : 'bad-text'}`}>{selectedCad.res.printability.watertight ? 'PASS' : 'FAIL'}</span></div>
-          <div className="spec-row"><span className="spec-k">Min Wall</span><span className="spec-v mono">{selectedCad.res.printability.minWallMm} mm</span></div>
-          <div className="spec-row"><span className="spec-k">Fit Tolerance</span><span className="spec-v mono">+{selectedCad.res.printability.fitToleranceMm} mm</span></div>
-          <div className="spec-row"><span className="spec-k">Bed Size</span><span className="spec-v mono">{selectedCad.res.printability.bedSizeMm.map((n: number) => Math.round(n)).join(' × ')} mm</span></div>
+          <div className="spec-row"><span className="spec-k">Min Wall</span><span className="spec-v mono">{units === 'imperial' ? formatLen(selectedCad.res.printability.minWallMm, units, 1, 3) : selectedCad.res.printability.minWallMm} {uLabel}</span></div>
+          <div className="spec-row"><span className="spec-k">Fit Tolerance</span><span className="spec-v mono">+{units === 'imperial' ? formatLen(selectedCad.res.printability.fitToleranceMm, units, 2, 3) : selectedCad.res.printability.fitToleranceMm} {uLabel}</span></div>
+          <div className="spec-row"><span className="spec-k">Part Footprint</span><span className="spec-v mono">{selectedCad.res.printability.bedSizeMm.map((n: number) => formatLen(n, units, 0, 2)).join(' × ')} {uLabel}</span></div>
+          <div className="spec-row"><span className="spec-k">Printer Bed</span><span className="spec-v mono">{PRINTER_BED_MM.map((n) => formatLen(n, units, 0, 2)).join(' × ')} {uLabel}</span></div>
           <div className="spec-row"><span className="spec-k">Bodies / Tris</span><span className="spec-v mono">{selectedCad.res.dfm?.bodies} / {selectedCad.res.dfm?.triangles}</span></div>
           <div className="spec-row"><span className="spec-k">Flat base (Y=0)</span><span className="spec-v mono">{selectedCad.res.printability.flatBase ? 'PASS' : 'WARN'}</span></div>
           {selectedCad.res.diagnostics?.filter((d: any) => d.severity !== 'info').map((d: any) => (
@@ -203,14 +341,24 @@ export function InspectorPanel({
               <span>{label}:</span>
               <input
                 type="number"
-                step={5}
+                step={units === 'imperial' ? 0.25 : 5}
                 className="mono"
-                value={Math.round(comp.transform.position[i] * 10) / 10}
-                onChange={(e) => onMove(i as 0 | 1 | 2, Number(e.target.value))}
+                value={
+                  units === 'imperial'
+                    ? Math.round(mmToInches(comp.transform.position[i]) * 1000) / 1000
+                    : Math.round(comp.transform.position[i] * 10) / 10
+                }
+                onChange={(e) => {
+                  const raw = e.target.value;
+                  if (raw.trim() === '') return;
+                  const parsed = Number(raw);
+                  if (!Number.isFinite(parsed)) return;
+                  onMove(i as 0 | 1 | 2, toMmRounded(parsed, units));
+                }}
                 disabled={locked}
-                aria-label={`${label} position in millimetres`}
+                aria-label={`${label} position in ${units === 'imperial' ? 'inches' : 'millimetres'}`}
               />
-              <span className="unit">mm</span>
+              <span className="unit">{uLabel}</span>
             </label>
           ))}
         </div>
@@ -264,16 +412,16 @@ export function InspectorPanel({
               ['centerY', 'Middle'],
               ['back', 'Back'],
             ] as const).map(([mode, label]) => (
-              <button key={mode} type="button" className="btn btn-outline btn-xs" onClick={() => onAlign?.(mode)}>
+              <button key={mode} type="button" className="btn btn-outline btn-xs" onClick={() => onAlign?.(mode)} disabled={readOnly}>
                 {label}
               </button>
             ))}
           </div>
           <div className="insp-btn-row">
-            <button type="button" className="btn btn-outline btn-xs" onClick={onMirror}>
+            <button type="button" className="btn btn-outline btn-xs" onClick={onMirror} disabled={readOnly}>
               Mirror Left ↔ Right
             </button>
-            <button type="button" className="btn btn-outline btn-xs" onClick={onDuplicate}>
+            <button type="button" className="btn btn-outline btn-xs" onClick={onDuplicate} disabled={readOnly}>
               Duplicate (Ctrl+D)
             </button>
           </div>
@@ -281,10 +429,10 @@ export function InspectorPanel({
       )}
 
       <section className="insp-card">
-        <div className="insp-card-title">Market Dimensions (1:1 mm)</div>
-        <div className="spec-row"><span className="spec-k">L × W × H</span><span className="spec-v mono">{part.mechanical.bbox.map((n) => Number(n).toFixed(1)).join(' × ')} mm</span></div>
+        <div className="insp-card-title">Market Dimensions (1:1 {uLabel})</div>
+        <div className="spec-row"><span className="spec-k">L × W × H</span><span className="spec-v mono">{part.mechanical.bbox.map((n) => formatLen(Number(n), units, 1, 2)).join(' × ')} {uLabel}</span></div>
         {part.mechanical.mountingHoles?.length ? (
-          <div className="spec-row"><span className="spec-k">Mounting holes</span><span className="spec-v mono">{part.mechanical.mountingHoles.length} × Ø{part.mechanical.mountingHoles[0].diameterMm} mm</span></div>
+          <div className="spec-row"><span className="spec-k">Mounting holes</span><span className="spec-v mono">{part.mechanical.mountingHoles.length} × Ø{units === 'imperial' ? formatLen(part.mechanical.mountingHoles[0].diameterMm, units, 1, 3) : part.mechanical.mountingHoles[0].diameterMm} {uLabel}</span></div>
         ) : null}
         {part.mechanical.keepOut?.length ? (
           <div className="spec-row"><span className="spec-k">Keep-out zones</span><span className="spec-v mono">{part.mechanical.keepOut.map((k: any) => k.kind).join(', ')}</span></div>

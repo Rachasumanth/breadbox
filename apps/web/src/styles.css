@@ -3465,7 +3465,7 @@ input[type='range']::-moz-range-thumb {
   padding: 24px;
 }
 .export-backdrop {
-  z-index: 100;
+  z-index: 140;
   padding: 20px;
 }
 .export-modal {
@@ -4554,7 +4554,11 @@ input[type='range']::-moz-range-thumb {
   display: flex;
   flex-direction: column;
   gap: 5px;
+  height: 100%;
   background: #fcfcfa;
+}
+.assignment-card .btn {
+  margin-top: auto;
 }
 .assignment-title {
   font-weight: 700;
@@ -7124,10 +7128,11 @@ input[type='range']::-moz-range-thumb {
 .rl-studio-wrap {
   position: absolute;
   top: 60px;
+  bottom: calc(var(--tele-bottom, 246px) + 24px);
   left: 12px;
   width: min(420px, calc(100% - 24px));
-  max-height: calc(100% - 300px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   pointer-events: auto;
 }
 .rl-studio {
@@ -8232,7 +8237,7 @@ input[type='range']::-moz-range-thumb {
   border-radius: 11px;
   box-shadow: var(--shadow-card);
   padding: 8px;
-  z-index: 90;
+  z-index: 120;
 }
 .presence-pop-head {
   font-size: 10px;
@@ -8513,7 +8518,7 @@ input[type='range']::-moz-range-thumb {
   border: 1px solid var(--border);
   border-radius: 14px;
   box-shadow: 0 22px 60px rgba(26, 26, 26, 0.22);
-  z-index: 110;
+  z-index: 92;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -9047,7 +9052,7 @@ input[type='range']::-moz-range-thumb {
 
 @media (max-width: 1700px) {
   .topbar {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) auto auto;
     gap: 8px;
     padding: 0 10px;
   }
@@ -9060,9 +9065,6 @@ input[type='range']::-moz-range-thumb {
   .topbar .engine-pill {
     display: none;
   }
-  .topbar-right button[aria-label="Classroom overview"] {
-    display: none;
-  }
   .topbar .profile-label {
     display: none;
   }
@@ -9072,10 +9074,13 @@ input[type='range']::-moz-range-thumb {
   }
   .topbar-center {
     min-width: 0;
+    flex-shrink: 0;
   }
   .topbar-right {
     gap: 4px;
     min-width: 0;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
   }
   .presence-sync {
     font-size: 9px;
@@ -9096,6 +9101,11 @@ input[type='range']::-moz-range-thumb {
   }
   .project-name-input {
     max-width: 130px;
+  }
+}
+@media (max-width: 1560px) {
+  .presence-sync {
+    display: none;
   }
 }
 @media (max-width: 1180px) {
@@ -9119,6 +9129,16 @@ input[type='range']::-moz-range-thumb {
   color: #9a6206;
   border-color: #f0d39b;
   background: #fff8ea;
+}
+
+@media (max-width: 760px) {
+  .toast {
+    bottom: 76px;
+  }
+  .telemetry-grid.sim-telemetry,
+  .sim-tele-power {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Mobile touch-target accessibility (portrait phones + landscape phones) */

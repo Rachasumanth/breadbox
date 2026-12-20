@@ -257,3 +257,18 @@
   border-color: var(--orange);
   box-shadow: 0 0 0 2px var(--orange-soft);
 }
+
+@media (max-width: 760px) {
+  .w2d-hud {
+    top: 10px;
+    bottom: auto;
+    left: 8px;
+    max-width: calc(100% - 16px);
+    height: auto;
+    min-height: 30px;
+    padding: 4px 8px;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 9.5px;
+  }
+}

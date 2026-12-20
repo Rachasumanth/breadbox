@@ -104,6 +104,7 @@ export function TelemetryPanel({
   const brownoutV = mainRail?.brownoutV ?? 4.3;
   const railOver = railA > railMax;
   const brownout = !!frame?.faults.brownout;
+  const brownoutResets = frame?.controller.brownoutResets ?? 0;
   const peakA = Math.max(0.1, ...curPts.map((v) => Math.abs(v)));
   const worstV = railPts.length ? Math.min(...railPts) : railV;
   const maxV = railPts.length ? Math.max(...railPts) : railV;
@@ -152,11 +153,10 @@ export function TelemetryPanel({
   const effectiveTab: TeleTab = tab === 'motion' && !caps.hasMotionOrRange ? 'power' : tab;
 
   const footerBits = [
-    `HIL: ${hilStatus}`,
-    `physics ${frame?.engine.stepHz ?? 240} Hz (${(frame?.simFps ?? 0).toFixed(0)} steps/s)`,
-    frame ? `t=${frame.simTime.toFixed(2)}s` : 'idle',
+    `${frame?.engine.stepHz ?? 240} Hz`,
+    frame ? `t=${frame.simTime.toFixed(1)}s` : 'idle',
   ];
-  if (caps.hasUltrasonic && last) footerBits.push(`ultrasonic ${last.ultrasonicM.toFixed(2)} m`);
+  if (caps.hasUltrasonic && last) footerBits.push(`${last.ultrasonicM.toFixed(2)}m`);
   if (caps.hasMotors && last) footerBits.push(`${Math.round(last.wheelRpm)} rpm`);
 
   return (
@@ -178,10 +178,9 @@ export function TelemetryPanel({
         </button>
 
         <span className="sim-tele-spacer" />
-        <span className="sim-tele-meta mono">{footerBits.join(' · ')}</span>
-        <button type="button" className="mini-btn" onClick={() => engine.stepOnce(4)} disabled={!frame || !engine.state.paused} title="Advance one 60 Hz frame while paused">
-          <Icon name="play" size={11} /> Step
-        </button>
+        <span className="sim-tele-meta mono" title={`HIL: ${hilStatus} · physics ${frame?.engine.stepHz ?? 240} Hz (${(frame?.simFps ?? 0).toFixed(0)} steps/s)${frame ? ` · t=${frame.simTime.toFixed(2)}s` : ''}`}>
+          {footerBits.join(' · ')}
+        </span>
         <button type="button" className={`mini-btn ${hilConnected ? 'is-on' : ''}`} onClick={onHilConnect} title="Connect a real board over USB WebSerial for HIL telemetry">
           <Icon name="plug" size={12} /> {hilConnected ? 'HIL on' : 'HIL'}
         </button>
@@ -190,7 +189,7 @@ export function TelemetryPanel({
       {effectiveTab === 'power' && (
         <div className="telemetry-grid sim-telemetry sim-tele-power">
           <section className="tele-card power-card">
-            <div className="tele-card-title">Power Budget · live solver</div>
+            <div className="tele-card-title">Power Budget</div>
             <div className="power-line">
               Rail {(mainRail ? (frame ? railV : 0) : 0).toFixed(2)} V / {railMax.toFixed(2)} A · Draw:{' '}
               <b className={railOver || brownout ? 'bad-text' : ''}>
@@ -201,14 +200,19 @@ export function TelemetryPanel({
               <span style={{ width: `${Math.max(4, Math.min(100, (railA / Math.max(0.01, railMax)) * 100))}%` }} />
             </div>
             <div className="power-sub mono">
-              {batteryLine} · Brownouts {frame?.controller.brownoutResets ?? 0}
+              {batteryLine} · Brownouts {brownoutResets}
             </div>
             <div className="sim-fault-chips">
               {brownout && <span className="sim-chip is-bad">BROWNOUT {railV.toFixed(2)}V</span>}
+              {!brownout && brownoutResets > 0 && (
+                <span className="sim-chip is-warn">
+                  {brownoutResets} BROWNOUT RESET{brownoutResets === 1 ? '' : 'S'} (RECOVERED)
+                </span>
+              )}
               {stalled.length > 0 && <span className="sim-chip is-warn">STALL {stalled.join(', ')}</span>}
               {injectedFaultEntries.length > 0 && <span className="sim-chip is-bad">{injectedFaultEntries.length} INJECTED FAULT{injectedFaultEntries.length === 1 ? '' : 'S'}</span>}
               {frame?.faults.collision && <span className="sim-chip is-warn">COLLISION</span>}
-              {!brownout && !stalled.length && injectedFaultEntries.length === 0 && !frame?.faults.collision && (
+              {!brownout && brownoutResets === 0 && !stalled.length && injectedFaultEntries.length === 0 && !frame?.faults.collision && (
                 <span className="sim-chip is-ok">ALL RAILS OK</span>
               )}
             </div>
@@ -216,32 +220,41 @@ export function TelemetryPanel({
 
           <section className="tele-card scope-card">
             <div className="tele-card-head">
-              <span className="tele-card-title">Logic Rail ({brownoutV.toFixed(1)}V brownout)</span>
+              <span className="tele-card-title" title={`Logic Rail (${brownoutV.toFixed(2)}V brownout threshold)`}>Logic Rail</span>
               <span className={`scope-status ${brownout ? 'is-bad' : railV < 4.7 ? 'is-warn' : 'is-ok'}`}>
                 {brownout ? `sag ${railV.toFixed(2)}V` : 'stable'}
               </span>
             </div>
             <Scope points={railPts} color={brownout ? '#FF8A5C' : '#F5C542'} lo={3.4} hi={5.3} marker={brownoutV} tag="V" />
-            <div className="scope-foot mono">
-              min {worstV.toFixed(2)} V · max {maxV.toFixed(2)} V · threshold {brownoutV.toFixed(2)} V
+            <div className="scope-foot mono" title={`min ${worstV.toFixed(2)} V · max ${maxV.toFixed(2)} V · threshold ${brownoutV.toFixed(2)} V`}>
+              {worstV.toFixed(2)}–{maxV.toFixed(2)}V · BO {brownoutV.toFixed(1)}V
             </div>
           </section>
 
           <section className="tele-card scope-card">
             <div className="tele-card-head">
-              <span className="tele-card-title">{hasRealBattery ? 'Battery' : 'Rail'} Current ({peakA.toFixed(2)}A peak)</span>
+              <span className="tele-card-title" title={`${hasRealBattery ? 'Battery' : 'Rail'} Current (${peakA.toFixed(2)}A peak)`}>
+                {hasRealBattery ? 'Battery' : 'Rail'} Current
+              </span>
               <span className={`scope-status ${railOver || brownout ? 'is-bad' : 'is-ok'}`}>{railOver ? 'over limit' : 'in range'}</span>
             </div>
             <Scope points={curPts} color={railOver ? '#FF8A5C' : '#F5C542'} lo={0} hi={Math.max(0.5, peakA * 1.15)} tag="A" />
-            <div className="scope-foot mono">
+            <div
+              className="scope-foot mono"
+              title={
+                caps.hasMotors
+                  ? `peak ${peakA.toFixed(2)}A · motor ${(last?.motorA ?? 0).toFixed(2)}A / ${(last?.motorA2 ?? 0).toFixed(2)}A · ${(last?.torqueNm ?? 0).toFixed(3)} N·m`
+                  : `peak ${peakA.toFixed(2)}A · active draw ${(railA * 1000).toFixed(0)} mA · ${(railA * railV * 1000).toFixed(0)} mW`
+              }
+            >
               {caps.hasMotors
-                ? `motor ${(last?.motorA ?? 0).toFixed(2)}A / ${(last?.motorA2 ?? 0).toFixed(2)}A · ${(last?.torqueNm ?? 0).toFixed(3)} N·m`
-                : `active draw ${(railA * 1000).toFixed(0)} mA · ${(railA * railV * 1000).toFixed(0)} mW`}
+                ? `pk ${peakA.toFixed(2)}A · ${(last?.motorA ?? 0).toFixed(1)}/${(last?.motorA2 ?? 0).toFixed(1)}A`
+                : `pk ${peakA.toFixed(2)}A · ${(railA * 1000).toFixed(0)}mA`}
             </div>
           </section>
 
           <section className="tele-card sim-multimeter-card">
-            <div className="tele-card-title">Per-Device Current Multimeter</div>
+            <div className="tele-card-title">Device Current</div>
             <div className="sim-multimeter-list mono">
               {deviceCurrentEntries.length === 0 ? (
                 <div className="serial-line dim">Total rail: {(railA * 1000).toFixed(1)} mA (no per-part breakdown reported yet)</div>

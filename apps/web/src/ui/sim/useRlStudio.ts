@@ -21,6 +21,7 @@ import type { DigitalTwinManifest } from '@breadbox/digital-twin';
 
 const ACTIVE_KEY = 'breadbox.rl.activeJob';
 const HEALTH_POLL_MS = 4000;
+const HEALTH_OFFLINE_BACKOFF_MS = 30_000;
 const STATUS_POLL_MS = 2500;
 const MAX_WS_RECONNECTS = 8;
 const WS_BACKOFF_BASE_MS = 1500;
@@ -72,8 +73,9 @@ export interface RlStudioController {
  * Live RL Studio state: health polling, persisted active job, WebSocket stream
  * with automatic reconnect (capped with backoff) after a browser refresh, and REST actions.
  */
-export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioController {
+export function useRlStudio(opts: { canSyncJobs?: boolean; enabled?: boolean } = {}): RlStudioController {
   const canSyncJobs = opts.canSyncJobs !== false;
+  const enabled = opts.enabled !== false;
   const [health, setHealth] = useState<RlHealth | null>(null);
   const [connected, setConnected] = useState(false);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -119,17 +121,19 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
     }
   }, []);
 
-  // Health polling (chained timeout + AbortController to avoid overlapping hangs)
+  // Health polling (chained timeout + AbortController to avoid overlapping hangs;
+  // backs off to 30s when offline/unhealthy and pauses entirely when !enabled).
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let inFlight: AbortController | null = null;
 
-    const schedule = () => {
+    const schedule = (delayMs: number) => {
       if (!alive) return;
       timer = setTimeout(() => {
         void poll();
-      }, HEALTH_POLL_MS);
+      }, delayMs);
     };
 
     const poll = async () => {
@@ -137,6 +141,7 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
       inFlight?.abort();
       const controller = new AbortController();
       inFlight = controller;
+      let healthy = false;
       try {
         const h = await getRlHealth(controller.signal);
         if (!alive) return;
@@ -146,12 +151,13 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
               ? (h as any).error
               : typeof (h as any)?.detail === 'string'
                 ? (h as any).detail
-                : 'RL backend reported unhealthy status.';
+                : 'reported unhealthy status.';
           setHealth(null);
           setConnected(false);
           setHealthError(reason);
           return;
         }
+        healthy = true;
         setHealth(h);
         setConnected(true);
         setHealthError(null);
@@ -159,10 +165,10 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
         if (!alive || controller.signal.aborted) return;
         setHealth(null);
         setConnected(false);
-        setHealthError(e instanceof Error ? e.message : 'RL backend unreachable.');
+        setHealthError(e instanceof Error ? e.message : 'Unreachable.');
       } finally {
         if (inFlight === controller) inFlight = null;
-        schedule();
+        schedule(healthy ? HEALTH_POLL_MS : HEALTH_OFFLINE_BACKOFF_MS);
       }
     };
 
@@ -172,11 +178,11 @@ export function useRlStudio(opts: { canSyncJobs?: boolean } = {}): RlStudioContr
       if (timer) clearTimeout(timer);
       inFlight?.abort();
     };
-  }, []);
+  }, [enabled]);
 
   useEffect(() => {
-    if (connected && canSyncJobs) void refreshJobs();
-  }, [connected, refreshJobs, canSyncJobs]);
+    if (enabled && connected && canSyncJobs) void refreshJobs();
+  }, [enabled, connected, refreshJobs, canSyncJobs]);
 
   // Active job: REST snapshot + live WebSocket with capped exponential backoff reconnect
   useEffect(() => {

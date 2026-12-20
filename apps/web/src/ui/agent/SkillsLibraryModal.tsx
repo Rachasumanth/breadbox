@@ -75,16 +75,26 @@ export function SkillsLibraryModal({
   );
   const [busy, setBusy] = useState<'load' | 'install' | 'custom' | `remove:${string}` | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
     setBusy('load');
     setError(null);
     try {
-      setLib(await getSkillsLibrary());
+      const next = await getSkillsLibrary();
+      if (!mountedRef.current) return;
+      setLib(next);
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current) setError((e as Error).message);
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   }, []);
 
@@ -114,15 +124,17 @@ export function SkillsLibraryModal({
     setError(null);
     try {
       const res = await installSkill(url);
+      if (!mountedRef.current) return;
       if (!res.ok) throw new Error(res.error ?? 'Skill install failed');
       setInstallUrl('');
       onToast?.(`Skill "${res.skill?.name ?? res.skill?.id ?? url}" installed.`);
       await refresh();
+      if (!mountedRef.current) return;
       onChanged?.();
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current) setError((e as Error).message);
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   };
 
@@ -133,15 +145,17 @@ export function SkillsLibraryModal({
     setError(null);
     try {
       const res = await installCustomSkill(content);
+      if (!mountedRef.current) return;
       if (!res.ok) throw new Error(res.error ?? 'Custom skill save failed');
       setCustomOpen(false);
       onToast?.(`Custom skill "${res.skill?.name ?? res.skill?.id}" saved.`);
       await refresh();
+      if (!mountedRef.current) return;
       onChanged?.();
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current) setError((e as Error).message);
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   };
 
@@ -150,14 +164,16 @@ export function SkillsLibraryModal({
     setError(null);
     try {
       const res = await removeInstalledSkill(id);
+      if (!mountedRef.current) return;
       if (!res.ok) throw new Error(res.error ?? 'Skill remove failed');
       onToast?.(`Skill "${id}" removed.`);
       await refresh();
+      if (!mountedRef.current) return;
       onChanged?.();
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current) setError((e as Error).message);
     } finally {
-      setBusy(null);
+      if (mountedRef.current) setBusy(null);
     }
   };
 

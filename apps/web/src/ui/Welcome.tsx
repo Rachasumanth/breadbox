@@ -264,9 +264,9 @@ export function Welcome({
           ? `The Parts Library on the left lists ${catalog.length} verified components. Click a component to start a blank build with it, or open a starter template.`
           : 'The Parts Library is currently loading or unavailable. Try refreshing if no components appear.',
       );
-    } else if (label === 'Import existing STL chassis') {
+    } else if (label === 'Import Project (.json)') {
       importRef.current?.click();
-      setAnswer('Choose a Breadbox project .json to import it — STL chassis files can be attached to a new build from the CAD panel once the project opens.');
+      setAnswer('Choose a Breadbox project .json file to import it — STL chassis files can be attached to a new build from the CAD panel once the project opens.');
     } else {
       setAnswer(
         'Breadbox is a verification-gated robotics studio: drag parts onto the 3D workbench, route pin-to-pin wires, compile real firmware, then simulate. Deterministic checkers catch shorts, overloads and brownouts — and the AI co-pilot can stage fixes you review before applying.',
@@ -327,7 +327,7 @@ export function Welcome({
           <div className="wl-head">
             <b>Parts Library</b>
             <button type="button" className="mini-icon" onClick={() => searchRef.current?.focus()} title="Search parts" aria-label="Search parts">
-              <Icon name="chevronLeft" size={14} />
+              <Icon name="search" size={14} />
             </button>
           </div>
           <div className="search-box">
@@ -450,7 +450,7 @@ export function Welcome({
             </p>
             <div className="wr-section-title">Quick actions</div>
             <div className="wr-quick">
-              {['How does Breadbox work?', 'Browse parts catalog', 'Import existing STL chassis'].map((q) => (
+              {['How does Breadbox work?', 'Browse parts catalog', 'Import Project (.json)'].map((q) => (
                 <button key={q} type="button" className="wr-quick-btn" onClick={() => quickAction(q)}>
                   <span className="wr-bullet" /> {q}
                 </button>
@@ -509,7 +509,7 @@ export function Welcome({
         hidden
         onChange={(e) => {
           const f = e.target.files?.[0];
-          if (f) onImportProject(f);
+          if (f) handleImportFile(f);
           e.target.value = '';
         }}
       />

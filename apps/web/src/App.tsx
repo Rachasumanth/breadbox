@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addComment,
   applyFix,
@@ -332,6 +332,7 @@ export default function App() {
   const [wireOrthogonal, setWireOrthogonal] = useState(true);
   const [wireAutoRoute, setWireAutoRoute] = useState(false);
   const [focusPin, setFocusPin] = useState<{ componentId: string; pinId: string; nonce: number } | null>(null);
+  const [pendingOpenFile, setPendingOpenFile] = useState<string | null>(null);
   const [wireFitRequest, setWireFitRequest] = useState(0);
   const [extraSelectedIds, setExtraSelectedIds] = useState<Set<string>>(new Set());
   const [selectedCadKind, setSelectedCadKind] = useState<string | null>(null);
@@ -456,6 +457,33 @@ export default function App() {
   docRef.current = doc;
   const modeRef = useRef<Mode>('design');
   modeRef.current = mode;
+  const viewRef = useRef<'welcome' | 'workspace'>('welcome');
+  viewRef.current = view;
+  const shareTokenRef = useRef<string | null>(null);
+  shareTokenRef.current = shareToken;
+
+  const closeChatDrawer = useCallback(() => setChatOpen(false), []);
+  const consumePendingOpenFile = useCallback(() => setPendingOpenFile(null), []);
+
+  const parseUrlMode = (raw: string | null): Mode | null =>
+    raw === 'design' || raw === 'wire' || raw === 'code' || raw === 'simulate' ? raw : null;
+
+  const syncUrl = (projectId: string | null, nextMode: Mode, method: 'replace' | 'push' = 'replace') => {
+    if (shareTokenRef.current || /^\/(share|join)\//.test(window.location.pathname)) return;
+    const url = new URL(window.location.href);
+    if (projectId) {
+      url.searchParams.set('project', projectId);
+      url.searchParams.set('mode', nextMode);
+    } else {
+      url.searchParams.delete('project');
+      url.searchParams.delete('mode');
+    }
+    const nextHref = `${url.pathname}${url.search}${url.hash}`;
+    const curHref = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextHref === curHref) return;
+    if (method === 'push') window.history.pushState({}, '', nextHref);
+    else window.history.replaceState({}, '', nextHref);
+  };
 
   useEffect(() => {
     mountedRef.current = true;
@@ -486,7 +514,7 @@ export default function App() {
   const roverTemplate = useMemo(() => templates.find((t) => t.id === 'tpl-obstacle-rover')?.doc ?? null, [templates]);
   const engine: 'local' | 'cloud' = mode === 'simulate' || agentBusy || !!busy ? 'cloud' : 'local';
   // RL Studio controller: backend health, active job stream, reconnect + submit actions
-  const rl = useRlStudio({ canSyncJobs: !!user?.verifiedEmail });
+  const rl = useRlStudio({ canSyncJobs: !!user?.verifiedEmail, enabled: view === 'workspace' && mode === 'simulate' });
   const rlBackend = rlBackendBadge(rl);
 
   // ── Recent projects (with fault counts) ────────────────────────────────────
@@ -549,6 +577,25 @@ export default function App() {
           setView('workspace');
           setLoaded(true);
           return;
+        }
+        if (/^\/join\//.test(window.location.pathname)) {
+          refreshRecent();
+          setLoaded(true);
+          return;
+        }
+        const params = new URLSearchParams(window.location.search);
+        const urlProjectId = params.get('project');
+        const urlMode = parseUrlMode(params.get('mode'));
+        if (urlProjectId) {
+          try {
+            const res = await getProject(urlProjectId);
+            if (!mountedRef.current) return;
+            openLoadedDoc(res.project, { initialMode: urlMode ?? 'design', historyMethod: 'replace', catalogOverride: c.parts });
+          } catch {
+            if (!mountedRef.current) return;
+            syncUrl(null, 'design', 'replace');
+            toast('Could not restore project from URL.');
+          }
         }
         refreshRecent();
         setLoaded(true);
@@ -985,6 +1032,15 @@ export default function App() {
       return;
     }
     futureRef.current.push(JSON.stringify(cur));
+    restored = {
+      ...restored,
+      meta: {
+        ...restored.meta,
+        rev: cur.meta.rev,
+        ownerId: cur.meta.ownerId,
+        createdAt: cur.meta.createdAt,
+      },
+    };
     setDoc(restored);
     collabRef.current?.pushDoc(restored);
     setSelectedId(null);
@@ -1004,6 +1060,15 @@ export default function App() {
       return;
     }
     historyRef.current.push(JSON.stringify(cur));
+    restored = {
+      ...restored,
+      meta: {
+        ...restored.meta,
+        rev: cur.meta.rev,
+        ownerId: cur.meta.ownerId,
+        createdAt: cur.meta.createdAt,
+      },
+    };
     setDoc(restored);
     collabRef.current?.pushDoc(restored);
     setSelectedId(null);
@@ -1012,7 +1077,10 @@ export default function App() {
   };
 
   // ── Loading / opening projects ─────────────────────────────────────────────
-  const openLoadedDoc = (d: ProjectDoc, opts?: { keepExport?: boolean }) => {
+  const openLoadedDoc = (
+    d: ProjectDoc,
+    opts?: { keepExport?: boolean; initialMode?: Mode; historyMethod?: 'push' | 'replace'; catalogOverride?: Part[] },
+  ) => {
     saveAbortRef.current?.abort();
     saveAbortRef.current = null;
     if (saveRetryTimerRef.current !== null) {
@@ -1025,9 +1093,24 @@ export default function App() {
     setSaveError(null);
     collabRef.current?.close();
     collabRef.current = null;
-    lastSavedRef.current = JSON.stringify(d);
-    activeProjectIdRef.current = d.id;
-    setDoc(d);
+    const cat = opts?.catalogOverride ?? catalog;
+    const nextMode: Mode = opts?.initialMode ?? 'design';
+    let nextDoc = d;
+    if (nextMode === 'wire') {
+      const { doc: migrated, changed } = ensureLayouts(nextDoc, cat);
+      if (changed) nextDoc = migrated;
+    } else if (nextMode === 'simulate' && (nextDoc.firmware as any).vfs) {
+      const synced = syncLegacyEntryFromVfs(nextDoc, cat);
+      if (
+        JSON.stringify(synced.firmware.files) !== JSON.stringify(nextDoc.firmware.files) ||
+        synced.firmware.entry !== nextDoc.firmware.entry
+      ) {
+        nextDoc = synced;
+      }
+    }
+    lastSavedRef.current = JSON.stringify(nextDoc);
+    activeProjectIdRef.current = nextDoc.id;
+    setDoc(nextDoc);
     setSelectedId(null);
     setPendingPin(null);
     agentAbortRef.current?.abort();
@@ -1082,13 +1165,15 @@ export default function App() {
       setExportOpen(false);
       setMobileTab('workspace');
     }
-    setMode('design');
-    setActiveTool('select');
+    setMode(nextMode);
+    setActiveTool(nextMode === 'wire' ? 'wire' : 'select');
     setLeftOpen(!readOnly);
     setRightOpen(true);
-    setRightTab('inspector');
+    setRightTab(nextMode === 'simulate' ? 'agent' : 'inspector');
+    if (nextMode === 'simulate') setTelemetryOpen(true);
     setView('workspace');
     setMobileTab('workspace');
+    syncUrl(nextDoc.id, nextMode, opts?.historyMethod ?? 'push');
   };
 
   const openTemplate = async (templateId: string, opts?: { brokenDemo?: boolean; projectName?: string }) => {
@@ -1142,13 +1227,17 @@ export default function App() {
     }
   };
 
-  const openProject = async (id: string, openExport = false) => {
+  const openProject = async (
+    id: string,
+    openExport = false,
+    opts?: { initialMode?: Mode; historyMethod?: 'push' | 'replace' },
+  ) => {
     const seq = ++projectOpenSeqRef.current;
     setBusy('Opening project…');
     try {
       const res = await getProject(id);
       if (!mountedRef.current || projectOpenSeqRef.current !== seq) return;
-      openLoadedDoc(res.project, { keepExport: openExport });
+      openLoadedDoc(res.project, { keepExport: openExport, initialMode: opts?.initialMode, historyMethod: opts?.historyMethod });
       if (openExport) openExportKitFor(res.project);
       refreshRecent();
     } catch (e) {
@@ -1247,6 +1336,7 @@ export default function App() {
     simEngine.setPaused(true);
     setView('welcome');
     setMobileTab('workspace');
+    syncUrl(null, 'design', 'push');
     refreshRecent();
   };
 
@@ -2810,6 +2900,8 @@ export default function App() {
   };
 
   const openExportKitFor = (docArg: ProjectDoc, tab?: ExportTab) => {
+    setChatOpen(false);
+    setShareOpen(false);
     setExportOpen(true);
     setExportTab(tab ?? 'bom');
     if (isMobile) setMobileTab('export');
@@ -2978,20 +3070,24 @@ export default function App() {
     safeLocalStorageSet('breadbox-name', u.name ?? u.email ?? 'Student');
     if (migratedProjectId && docRef.current) {
       const cur = docRef.current;
-      updateDocSilent((d) => {
-        d.meta.ownerId = u.id;
-        return d;
-      });
-      lastSavedRef.current = '';
+      const migratedDoc: ProjectDoc = { ...cur, meta: { ...cur.meta, ownerId: u.id } };
       try {
-        await localProjectDelete(cur.id);
-      } catch {
-        /* ignore */
-      }
-      try {
-        await saveProject(cur.id, { ...cur, meta: { ...cur.meta, ownerId: u.id } });
-      } catch {
-        /* autosave will retry */
+        const saved = await saveProject(cur.id, migratedDoc);
+        lastSavedRef.current = JSON.stringify(saved.project);
+        setDoc((prev) =>
+          prev && prev.id === saved.project.id
+            ? { ...prev, meta: { ...prev.meta, ...saved.project.meta } }
+            : prev,
+        );
+        collabRef.current?.pushDoc(saved.project);
+        try {
+          await localProjectDelete(cur.id);
+        } catch {
+          /* ignore local cleanup failure after successful cloud save */
+        }
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        toast(`Cloud migration failed — local copy kept: ${msg}`);
       }
     }
     refreshRecent();
@@ -3043,11 +3139,13 @@ export default function App() {
 
   const loadComments = async (projectId: string) => {
     setCommentsFor(projectId);
+    setClassroomError(null);
     try {
       const res = await getComments(projectId);
       setComments(res.comments);
-    } catch {
-      setComments([]);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setClassroomError(`Failed to load comments: ${msg}`);
     }
   };
 
@@ -3067,9 +3165,12 @@ export default function App() {
   };
 
   // ── Mode / tool / shortcuts ────────────────────────────────────────────────
-  const changeMode = (m: Mode) => {
+  const changeMode = (m: Mode, opts?: { skipHistory?: boolean }) => {
     setMode(m);
     setFileMenuOpen(false);
+    if (!opts?.skipHistory && docRef.current) {
+      syncUrl(docRef.current.id, m, 'replace');
+    }
     if (m === 'wire') {
       const cur = docRef.current;
       if (cur) {
@@ -3177,27 +3278,141 @@ export default function App() {
     window.addEventListener('mouseup', up);
   };
 
+  // Browser back/forward (popstate) restores project + mode or returns to dashboard
+  useEffect(() => {
+    const onPopState = () => {
+      if (shareTokenRef.current || /^\/(share|join)\//.test(window.location.pathname)) return;
+      const params = new URLSearchParams(window.location.search);
+      const urlProjectId = params.get('project');
+      const urlMode = parseUrlMode(params.get('mode'));
+      if (!urlProjectId) {
+        setFileMenuOpen(false);
+        setModal(null);
+        setExportOpen(false);
+        simEngine.setPaused(true);
+        setView('welcome');
+        setMobileTab('workspace');
+        refreshRecent();
+        return;
+      }
+      if (activeProjectIdRef.current === urlProjectId && viewRef.current === 'workspace') {
+        if (urlMode && urlMode !== modeRef.current) {
+          changeMode(urlMode, { skipHistory: true });
+        }
+        return;
+      }
+      void openProject(urlProjectId, false, { initialMode: urlMode ?? 'design', historyMethod: 'replace' });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Warn before closing/reloading tab with unsaved changes
+  useEffect(() => {
+    if (saveState !== 'dirty') return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [saveState]);
+
   // Keyboard shortcuts
   useEffect(() => {
-    if (view !== 'workspace') return;
+    const closeTopOverlay = (e: KeyboardEvent, includeLower: boolean): boolean => {
+      if (e.defaultPrevented) return true;
+      // Close exactly one topmost overlay per Escape press (works on Welcome and Workspace)
+      if (authOpen) {
+        e.preventDefault();
+        setAuthOpen(false);
+        pendingActionRef.current = null;
+        return true;
+      }
+      if (shareOpen) {
+        e.preventDefault();
+        setShareOpen(false);
+        return true;
+      }
+      if (accountOpen) {
+        e.preventDefault();
+        setAccountOpen(false);
+        return true;
+      }
+      if (showClassroom) {
+        e.preventDefault();
+        setShowClassroom(false);
+        return true;
+      }
+      if (showDiagnostics) {
+        e.preventDefault();
+        setShowDiagnostics(false);
+        return true;
+      }
+      if (shareLink) {
+        e.preventDefault();
+        setShareLink(null);
+        return true;
+      }
+      if (modal) {
+        e.preventDefault();
+        setModal(null);
+        return true;
+      }
+      if (!includeLower) return false;
+      if (exportOpen) {
+        e.preventDefault();
+        closeExportKit();
+        return true;
+      }
+      if (chatOpen) {
+        e.preventDefault();
+        setChatOpen(false);
+        return true;
+      }
+      if (fileMenuOpen) {
+        e.preventDefault();
+        setFileMenuOpen(false);
+        return true;
+      }
+      if (pendingPin) {
+        e.preventDefault();
+        setPendingPin(null);
+        return true;
+      }
+      if (extraSelectedIds.size > 0) {
+        e.preventDefault();
+        setExtraSelectedIds(new Set());
+        return true;
+      }
+      return false;
+    };
+    const onCaptureEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      // Run in capture phase when an overlay sits above ExportKit so ExportKit's
+      // standalone bubble listener sees defaultPrevented and stays open.
+      closeTopOverlay(e, false);
+    };
     const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
+      const target = e.target instanceof HTMLElement ? e.target : null;
       const typing = !!target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable || !!target.closest('.monaco-editor'));
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'Escape') {
-        setPendingPin(null);
-        setFileMenuOpen(false);
-        setModal(null);
-        setShowClassroom(false);
-        setShareLink(null);
-        setShowDiagnostics(false);
-        setExtraSelectedIds(new Set());
-        setAuthOpen(false);
-        setShareOpen(false);
-        setAccountOpen(false);
+        closeTopOverlay(e, true);
         return;
       }
-      if (typing) return;
+      const anyOverlayOpen =
+        exportOpen ||
+        !!modal ||
+        showClassroom ||
+        authOpen ||
+        shareOpen ||
+        accountOpen ||
+        showDiagnostics ||
+        chatOpen ||
+        !!shareLink;
+      if (view !== 'workspace' || anyOverlayOpen || typing) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -3219,20 +3434,21 @@ export default function App() {
         duplicateSelected();
         return;
       }
-      if (mod) return;
-      if (e.key === 'Tab') {
+      if (mod && e.key === '\\') {
         e.preventDefault();
         const open = leftOpen || rightOpen;
         setLeftOpen(!open);
         setRightOpen(!open);
         return;
       }
+      if (mod) return;
       if (e.key === '/') {
         e.preventDefault();
         focusPartsSearch();
         return;
       }
       if (e.key === ' ' || e.code === 'Space') {
+        if (modeRef.current === 'code') return;
         e.preventDefault();
         if (modeRef.current === 'simulate') simEngine.togglePlay();
         else changeMode('simulate');
@@ -3244,11 +3460,11 @@ export default function App() {
       else if (k === 'r') setTool('rotate');
       else if (k === 'w') setTool('wire');
       else if (k === 'm') setTool('measure');
-      else if (k === 'x' || e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
-      else if (k === 'd') dropSelectedToFloor();
+      else if (modeRef.current !== 'code' && (k === 'x' || e.key === 'Delete' || e.key === 'Backspace')) deleteSelected();
+      else if (modeRef.current !== 'code' && k === 'd') dropSelectedToFloor();
       else if (k === 'f') {
         setFrameRequest((n) => n + 1);
-        if (!selectedId) toast('Framed all components · orbit with drag · zoom with scroll · Tab maximises the canvas.');
+        if (!selectedId) toast('Framed all components · orbit with drag · zoom with scroll · Ctrl/⌘+\\ maximises the canvas.');
       }
       else if (activeTool === 'move' && selectedId && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
         e.preventDefault();
@@ -3259,10 +3475,36 @@ export default function App() {
         if (e.key === 'ArrowDown') nudgeSelected(0, -step);
       }
     };
+    const hasOverlayAboveExport =
+      authOpen || shareOpen || accountOpen || showClassroom || showDiagnostics || !!shareLink || !!modal;
+    if (hasOverlayAboveExport) window.addEventListener('keydown', onCaptureEscape, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      if (hasOverlayAboveExport) window.removeEventListener('keydown', onCaptureEscape, true);
+      window.removeEventListener('keydown', onKey);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, leftOpen, rightOpen, selectedId, activeTool, doc, readOnly]);
+  }, [
+    view,
+    leftOpen,
+    rightOpen,
+    selectedId,
+    activeTool,
+    doc,
+    readOnly,
+    exportOpen,
+    modal,
+    showClassroom,
+    authOpen,
+    shareOpen,
+    accountOpen,
+    showDiagnostics,
+    chatOpen,
+    shareLink,
+    fileMenuOpen,
+    pendingPin,
+    extraSelectedIds,
+  ]);
 
   // ── Join invite page (/join/<token>) ───────────────────────────────────────
   if (loaded && joinToken) {
@@ -3707,6 +3949,7 @@ export default function App() {
         catalog={catalog}
         selectedId={selectedId}
         readOnly={readOnly || viewerReadOnly}
+        units={units}
         onMove={moveSelected}
         onDelete={deleteSelected}
         onAutoWire={autoWireSelected}
@@ -3802,9 +4045,12 @@ export default function App() {
         <ErrorBoundary label="Code IDE" resetKeys={[doc.id, mode]}>
           <Suspense fallback={<div className="loading-screen"><div className="loading-sub">Loading Code IDE…</div></div>}>
             <CodeIDE
+              key={doc.id}
               doc={previewDoc ?? doc}
               catalog={catalog}
               readOnly={isReadOnly || viewPreviewing}
+              pendingOpenFile={pendingOpenFile}
+              onPendingOpenFileConsumed={consumePendingOpenFile}
               compileRes={compileRes}
               busy={busy}
               flashStatus={flashStatus}
@@ -4349,8 +4595,10 @@ export default function App() {
                 onClick={async () => {
                   try {
                     await authApi.logout();
-                  } catch {
-                    /* ignore */
+                  } catch (e) {
+                    const msg = e instanceof Error ? e.message : String(e);
+                    toast(`Sign out failed: ${msg}`);
+                    return;
                   }
                   collabRef.current?.close();
                   collabRef.current = null;
@@ -4374,7 +4622,7 @@ export default function App() {
             role={myRole}
             peers={peers}
             events={collabEvents}
-            onClose={() => setChatOpen(false)}
+            onClose={closeChatDrawer}
             onJump={(target) => {
               if (target.kind === 'component') {
                 setSelectedId(target.id);
@@ -4383,8 +4631,8 @@ export default function App() {
                 setSelectedNetId(target.id);
                 changeMode('wire');
               } else if (target.kind === 'file') {
+                setPendingOpenFile(target.id);
                 changeMode('code');
-                window.setTimeout(() => window.dispatchEvent(new CustomEvent('breadbox-open-file', { detail: { path: target.id } })), 180);
               } else if (target.kind === 'rl') {
                 changeMode('simulate');
                 setSimSubMode('rl');
@@ -4489,7 +4737,7 @@ export default function App() {
                   ['Ctrl/⌘ + K', 'AI quick command'],
                   ['Ctrl/⌘ + Z', 'Undo'],
                   ['Ctrl/⌘ + Shift + Z', 'Redo'],
-                  ['Tab', 'Toggle sidebars for fullscreen canvas'],
+                  ['Ctrl/⌘ + \\', 'Toggle sidebars for fullscreen canvas'],
                   ['Esc', 'Cancel wiring / close menu'],
                 ].map(([k, d]) => (
                   <div key={k} className="shortcut-row">
@@ -4598,6 +4846,11 @@ export default function App() {
                       </tr>
                     </thead>
                     <tbody>
+                      {classroom.projects.length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="empty-note">No student projects yet.</td>
+                        </tr>
+                      )}
                       {classroom.projects.map((p) => (
                         <tr key={p.id}>
                           <td>

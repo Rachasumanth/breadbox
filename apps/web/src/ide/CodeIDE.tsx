@@ -77,6 +77,8 @@ interface Props {
   onDocChange: (fn: (d: ProjectDoc) => ProjectDoc, opts?: { history?: boolean }) => void;
   collab?: { ydoc: any; awareness: any } | null;
   onPresenceFile?: (path: string) => void;
+  pendingOpenFile?: string | null;
+  onPendingOpenFileConsumed?: () => void;
 }
 
 type LeftTab = 'explorer' | 'libraries' | 'boards';
@@ -97,7 +99,7 @@ interface Stage extends VibecodeResult {
 const EXECUTABLE_RE = /^\s*(?!\/\/|\/\*|\*|#include|#define|#ifndef|#endif|#pragma|$)/;
 
 export function CodeIDE(props: Props) {
-  const { doc, catalog, readOnly, compileRes, busy, flashStatus, proposal, agentLog, agentBusy, agentError, previewProposal, previewing, sceneDoc, simEngine, debugSession, onSetDebugSession, onCompile, onFlash, onDownload, onOpenExport, onAskAi, onAcceptProposal, onRejectProposal, onPreviewProposal, onRunInSim, onToast, onDocChange, collab, onPresenceFile } = props;
+  const { doc, catalog, readOnly, compileRes, busy, flashStatus, proposal, agentLog, agentBusy, agentError, previewProposal, previewing, sceneDoc, simEngine, debugSession, onSetDebugSession, onCompile, onFlash, onDownload, onOpenExport, onAskAi, onAcceptProposal, onRejectProposal, onPreviewProposal, onRunInSim, onToast, onDocChange, collab, onPresenceFile, pendingOpenFile, onPendingOpenFileConsumed } = props;
 
   const boards = useMemo(() => listBoardInstances(doc, catalog), [doc, catalog]);
   const fallbackActive = useMemo(() => activeBoardInstance(doc, catalog), [doc, catalog]);
@@ -159,6 +161,31 @@ export function CodeIDE(props: Props) {
     return () => window.removeEventListener('breadbox-open-file', onOpenFile);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.firmware.files]);
+
+  const onPendingOpenFileConsumedRef = useRef(onPendingOpenFileConsumed);
+  onPendingOpenFileConsumedRef.current = onPendingOpenFileConsumed;
+  useEffect(() => {
+    if (!pendingOpenFile) return;
+    if (files[pendingOpenFile] !== undefined) {
+      openFile(pendingOpenFile);
+      onPendingOpenFileConsumedRef.current?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingOpenFile, files]);
+
+  // Close diff modal on Escape.
+  useEffect(() => {
+    if (!diffModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setDiffModal(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [diffModal]);
 
   // ── Ensure VFS + pins headers on entering CODE mode and when wiring changes ──
   const wiringSig = JSON.stringify(doc.nets);

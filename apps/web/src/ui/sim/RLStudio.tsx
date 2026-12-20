@@ -281,7 +281,14 @@ export function RLStudio({
         <div className="rl-note is-warn">
           <Icon name="info" size={14} />
           <span>
-            RL backend offline{rl.healthError ? `: ${rl.healthError}` : '.'} Start the FastAPI engine on the VM: <code>backend/rl_engine/.venv/bin/python -m uvicorn rl_engine.main:app --port 8000</code>
+            {(() => {
+              const cleaned = (rl.healthError ?? '')
+                .trim()
+                .replace(/^rl backend\s+(is\s+)?/i, '')
+                .replace(/\.+$/, '');
+              return cleaned ? `RL backend offline: ${cleaned}.` : 'RL backend offline.';
+            })()}{' '}
+            Start the FastAPI engine on the VM: <code>backend/rl_engine/.venv/bin/python -m uvicorn rl_engine.main:app --port 8000</code>
           </span>
         </div>
       )}

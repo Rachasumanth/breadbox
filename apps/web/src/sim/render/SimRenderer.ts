@@ -262,13 +262,29 @@ export class SimRenderer {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     const isStatic = !this.manifest.robot.mobile;
+    const spawn = this.arena.spawn;
+    const spawnRoot = toThree([spawn.x, spawn.y, this.manifest.robot.spawnZ + Math.max(0, spawn.z ?? 0)]);
+    const defaultTarget = new THREE.Vector3();
     if (isStatic) {
-      this.camera.position.set(0.36, 0.34, 0.52);
-      this.camera.lookAt(0, 0.14, 0);
+      defaultTarget.set(spawnRoot.x, spawnRoot.y + 0.1, spawnRoot.z);
+      this.camera.position.set(spawnRoot.x + 0.36, spawnRoot.y + 0.34, spawnRoot.z + 0.52);
     } else {
-      this.camera.position.set(0.55, 0.58, 0.95);
-      this.camera.lookAt(0.3, 0.03, 0);
+      // Frame the rover AND the forward obstacle lane cleanly inside the open
+      // viewport between the left Devices/RL panel and right AI Agent sidebar,
+      // elevated above defaultArena() obstacles so nothing blocks the sightline.
+      const yaw = spawn.yaw ?? 0;
+      const fwdX = Math.cos(yaw);
+      const fwdZ = -Math.sin(yaw);
+      const rightX = Math.sin(yaw);
+      const rightZ = Math.cos(yaw);
+      defaultTarget.set(spawnRoot.x + fwdX * 0.38 + rightX * 0.05, spawnRoot.y, spawnRoot.z + fwdZ * 0.38 + rightZ * 0.05);
+      this.camera.position.set(
+        spawnRoot.x - fwdX * 0.55 + rightX * 1.65,
+        spawnRoot.y + 1.08,
+        spawnRoot.z - fwdZ * 0.55 + rightZ * 1.65,
+      );
     }
+    this.camera.lookAt(defaultTarget);
 
     // Lights
     this.hemiLight = new THREE.HemisphereLight(0xffffff, 0xc9c9c0, 1.15);
@@ -294,12 +310,13 @@ export class SimRenderer {
 
     // Controls
     this.controls = new OrbitControls(this.camera, canvas);
-    this.controls.target.set(isStatic ? 0 : 0.3, isStatic ? 0.14 : 0.03, 0);
+    this.controls.target.copy(defaultTarget);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.09;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.minDistance = 0.25;
     this.controls.maxDistance = 8;
+    this.controls.update();
 
     this.buildArena();
     this.buildRobot();

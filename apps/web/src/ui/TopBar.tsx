@@ -106,7 +106,6 @@ export function TopBar({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [presenceOpen, fileMenuOpen, onFileMenu]);
-  const totalIssues = errorCount + warningCount;
   const verified = !!user?.verifiedEmail;
   const synced = collabStatus === 'online';
   const syncLabel = synced ? 'Synced' : collabStatus === 'connecting' ? 'Syncing…' : verified ? 'Offline — changes saved locally' : 'Local Guest Mode';
@@ -167,7 +166,7 @@ export function TopBar({
                   <Icon name="copy" size={15} /> Duplicate Project
                 </button>
                 <button type="button" role="menuitem" onClick={() => importRef.current?.click()}>
-                  <Icon name="upload" size={15} /> Import STL / Config
+                  <Icon name="upload" size={15} /> Import Project (.json)
                 </button>
                 <div className="menu-sep" />
                 <button type="button" role="menuitem" onClick={() => { onFileMenu(false); menu.onPreferences(); }}>
@@ -299,7 +298,7 @@ export function TopBar({
         >
           <span className="fault-dot" />
           {errorCount > 0
-            ? `${totalIssues} Fault${totalIssues === 1 ? '' : 's'} Detected`
+            ? `${errorCount} Error${errorCount === 1 ? '' : 's'}${warningCount > 0 ? ` · ${warningCount} Warn` : ''}`
             : warningCount > 0
               ? `${warningCount} Warning${warningCount === 1 ? '' : 's'}`
               : '0 Faults'}
@@ -309,7 +308,7 @@ export function TopBar({
         ) : (
           <span className={`engine-pill ${engine === 'cloud' ? 'is-cloud' : ''}`} title="Hybrid compute engine">
             <Icon name="chip" size={14} />
-            Engine: {engine === 'cloud' ? 'Cloud Sim' : busy ? 'Cloud Sim' : 'Local WASM'}
+            Engine: {engine === 'cloud' ? 'Cloud Sim' : 'Local WASM'}
           </span>
         )}
         <button type="button" className="btn btn-primary export-btn" onClick={onExport}>

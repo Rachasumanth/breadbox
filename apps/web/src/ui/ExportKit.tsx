@@ -185,6 +185,19 @@ export function ExportKit({
   const [xray, setXray] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        onCloseRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   useEffect(() => {
     bodyRef.current?.scrollTo({ top: 0 });
   }, [tab, wiringStep]);
@@ -254,11 +267,12 @@ export function ExportKit({
   const verifiedBadge =
     errors > 0 ? (
       <span className="verified-badge is-bad">
-        <Icon name="warning" size={14} /> {errors} fault{errors === 1 ? '' : 's'} to fix before building
+        <Icon name="warning" size={14} /> {errors} Error{errors === 1 ? '' : 's'}
+        {warnings > 0 ? ` · ${warnings} Warn` : ''} — fix before building
       </span>
     ) : warnings > 0 ? (
       <span className="verified-badge is-warn">
-        <Icon name="warning" size={14} /> {warnings} warning{warnings === 1 ? '' : 's'} · review before building
+        <Icon name="warning" size={14} /> {warnings} Warning{warnings === 1 ? '' : 's'} · review before building
       </span>
     ) : (
       <span className="verified-badge is-ok">
@@ -327,7 +341,7 @@ export function ExportKit({
               </div>
               {resWithStep?.printability && (
                 <div className="stl-meta mono">
-                  Min wall {resWithStep.printability.minWallMm} mm · fit +{resWithStep.printability.fitToleranceMm} mm · bed {resWithStep.printability.bedSizeMm.map((n) => Math.round(n)).join('×')} mm {resWithStep.printability.fitsBed ? '✓' : '⚠'}
+                  Min wall {resWithStep.printability.minWallMm} mm · fit +{resWithStep.printability.fitToleranceMm} mm · footprint {resWithStep.printability.bedSizeMm.map((n) => Math.round(n)).join('×')} mm {resWithStep.printability.fitsBed ? '✓' : '⚠'}
                 </div>
               )}
               {item.status === 'done' && !resWithStep?.stlBase64 && (
@@ -495,9 +509,6 @@ export function ExportKit({
         </button>
         <button type="button" className="btn btn-outline btn-sm" onClick={() => window.print()}>
           <Icon name="printer" size={13} /> Print Shopping List (PDF)
-        </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onSyncSourcing} disabled={sourcingBusy}>
-          <Icon name="cart" size={13} /> Sync live prices
         </button>
         <span className="bom-foot-note mono">{checkedCount}/{items.length} parts selected</span>
       </div>
@@ -987,14 +998,28 @@ export function ExportKit({
         </div>
 
         {isMobile && (
-          <div className="wm-verified-bar">
-            {errors === 0 && warnings === 0 ? (
+          <div
+            className={`wm-verified-bar ${errors > 0 ? 'is-bad' : warnings > 0 ? 'is-warn' : 'is-ok'}`}
+            style={
+              errors > 0
+                ? { background: '#fef2f2', borderColor: '#fecaca', color: 'var(--crimson)' }
+                : warnings > 0
+                  ? { background: '#fff8ea', borderColor: '#f0d39b', color: '#7a5206' }
+                  : undefined
+            }
+          >
+            {errors > 0 ? (
               <>
-                <Icon name="check" size={14} /> All systems verified · Ready to assemble
+                <Icon name="warning" size={14} /> {errors} Error{errors === 1 ? '' : 's'}
+                {warnings > 0 ? ` · ${warnings} Warn` : ''} · you can still export
+              </>
+            ) : warnings > 0 ? (
+              <>
+                <Icon name="warning" size={14} /> {warnings} Warning{warnings === 1 ? '' : 's'} · review before building
               </>
             ) : (
               <>
-                <Icon name="warning" size={14} /> {errors + warnings} issue{errors + warnings === 1 ? '' : 's'} to review · you can still export
+                <Icon name="check" size={14} /> All systems verified · Ready to assemble
               </>
             )}
           </div>
@@ -1032,11 +1057,16 @@ export function ExportKit({
           )}
         </div>
 
-        {errors > 0 && (
-          <div className="export-fault-banner">
+        {(errors > 0 || warnings > 0) && (
+          <div
+            className={`export-fault-banner ${errors > 0 ? 'is-bad' : 'is-warn'}`}
+            style={errors > 0 ? { background: '#fef2f2', borderColor: '#fecaca', color: 'var(--crimson)' } : undefined}
+          >
             <Icon name="warning" size={15} />
             <span>
-              This design still has {errors} fault{errors === 1 ? '' : 's'} ({warnings} warning{warnings === 1 ? '' : 's'}). You can export, but fix them before powering the real kit.
+              {errors > 0
+                ? `This design still has ${errors} Error${errors === 1 ? '' : 's'}${warnings > 0 ? ` · ${warnings} Warn` : ''}. You can export, but fix them before powering the real kit.`
+                : `This design has ${warnings} Warning${warnings === 1 ? '' : 's'}. Review them before powering the real kit.`}
             </span>
             <button type="button" className="btn btn-primary btn-xs" onClick={onOpenAiFix}>
               Fix with AI

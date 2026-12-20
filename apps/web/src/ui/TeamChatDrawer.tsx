@@ -100,8 +100,12 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
   }, []);
 
   const lastDocId = useRef<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const isLocalProject = doc.meta.ownerId === 'local';
 
   const refresh = async (opts?: { initial?: boolean }) => {
+    if (isLocalProject) return;
     const targetDocId = doc.id;
     if (opts?.initial) setLoading(true);
     try {
@@ -141,16 +145,26 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
       setCommits([]);
       setUncommitted(null);
       setDiffCommit(null);
+      setDiffLoading(false);
       setCommitMsg('');
       setCommitTag('');
+      setSending(false);
+      setCommitting(false);
       setRestoringId(null);
+      setLoading(false);
       setError(null);
       setSyncError(null);
     }
     lastEventSeq.current = events.length ? events[events.length - 1].seq : 0;
-    void refresh({ initial: true });
+    if (!isLocalProject) {
+      void refresh({ initial: true });
+    } else {
+      setLoading(false);
+      setError(null);
+      setSyncError(null);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, doc.id]);
+  }, [open, doc.id, isLocalProject]);
 
   // Escape closes diff modal first, then drawer.
   useEffect(() => {
@@ -158,16 +172,16 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (diffCommit) setDiffCommit(null);
-        else onClose();
+        else onCloseRef.current();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, diffCommit, onClose]);
+  }, [open, diffCommit]);
 
   // Periodic reconciliation keeps the unified feed converged even if a socket event was missed.
   useEffect(() => {
-    if (!open) return;
+    if (!open || isLocalProject) return;
     const targetDocId = doc.id;
     const id = window.setInterval(() => {
       Promise.all([getChat(targetDocId), getUncommitted(targetDocId)])
@@ -185,11 +199,11 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
     }, 2500);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, doc.id]);
+  }, [open, doc.id, isLocalProject]);
 
   // Refresh uncommitted summary as the document changes.
   useEffect(() => {
-    if (!open) return;
+    if (!open || isLocalProject) return;
     const targetDocId = doc.id;
     const t = window.setTimeout(() => {
       getUncommitted(targetDocId)
@@ -204,11 +218,11 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
     }, 900);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc, open]);
+  }, [doc, open, isLocalProject]);
 
   // Live chat/commit events from the collaboration socket.
   useEffect(() => {
-    if (!open) return;
+    if (!open || isLocalProject) return;
     const targetDocId = doc.id;
     for (const item of events) {
       if (item.seq <= lastEventSeq.current) continue;
@@ -243,7 +257,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [events, open, doc.id]);
+  }, [events, open, doc.id, isLocalProject]);
 
   useEffect(() => {
     if (open) feedEndRef.current?.scrollIntoView({ block: 'end' });
@@ -268,74 +282,94 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
   };
 
   const send = async () => {
-    if (role === 'viewer') return;
+    if (isLocalProject || role === 'viewer') return;
     const clean = text.trim();
     if (!clean) return;
+    const targetDocId = doc.id;
     setSending(true);
     setError(null);
     try {
-      const res = await sendChat(doc.id, { text: clean });
-      if (!mountedRef.current) return;
+      const res = await sendChat(targetDocId, { text: clean });
+      if (!mountedRef.current || lastDocId.current !== targetDocId) return;
       setMessages((prev) => (prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]));
       setText('');
       typingActiveRef.current = false;
       onTyping(false);
     } catch (e) {
-      if (mountedRef.current) setError((e as Error).message || 'Failed to send message.');
+      if (mountedRef.current && lastDocId.current === targetDocId) {
+        setError((e as Error).message || 'Failed to send message.');
+      }
     } finally {
-      if (mountedRef.current) setSending(false);
+      if (mountedRef.current && lastDocId.current === targetDocId) setSending(false);
     }
   };
 
   const doCommit = async () => {
+    if (isLocalProject || role === 'viewer') return;
     const message = commitMsg.trim();
     if (!message) {
       setError('Add a commit message describing the change.');
       return;
     }
+    const targetDocId = doc.id;
     setCommitting(true);
     setError(null);
     try {
-      const res = await createCommit(doc.id, { message, tag: commitTag.trim() || undefined });
+      const res = await createCommit(targetDocId, { message, tag: commitTag.trim() || undefined });
+      if (!mountedRef.current || lastDocId.current !== targetDocId) return;
       setCommits((prev) => (prev.some((c) => c.id === res.commit.id) ? prev : [res.commit, ...prev]));
       setCommitMsg('');
       setCommitTag('');
       onToast(`Committed #${res.commit.shortHash} · ${res.commit.summary}`);
       await refresh();
+      if (!mountedRef.current || lastDocId.current !== targetDocId) return;
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current && lastDocId.current === targetDocId) {
+        setError((e as Error).message);
+      }
     } finally {
-      setCommitting(false);
+      if (mountedRef.current && lastDocId.current === targetDocId) setCommitting(false);
     }
   };
 
   const viewDiff = async (commitId: string) => {
+    if (isLocalProject) return;
+    const targetDocId = doc.id;
     setDiffLoading(true);
     setDiffCommit({ loading: true });
     try {
       const res = await getCommit(commitId);
+      if (!mountedRef.current || lastDocId.current !== targetDocId) return;
       setDiffCommit(res.commit);
     } catch (e) {
-      setError((e as Error).message);
-      setDiffCommit(null);
+      if (mountedRef.current && lastDocId.current === targetDocId) {
+        setError((e as Error).message);
+        setDiffCommit(null);
+      }
     } finally {
-      setDiffLoading(false);
+      if (mountedRef.current && lastDocId.current === targetDocId) setDiffLoading(false);
     }
   };
 
   const restore = async (commitId: string, shortHash: string) => {
+    if (isLocalProject || role === 'viewer') return;
+    const targetDocId = doc.id;
     setRestoringId(commitId);
     setError(null);
     try {
       const res = await restoreCommit(commitId);
+      if (!mountedRef.current || lastDocId.current !== targetDocId) return;
       onRestored(res.project);
       onToast(`Restored to #${shortHash} as new commit #${res.commit.shortHash}.`);
       setDiffCommit(null);
       await refresh();
+      if (!mountedRef.current || lastDocId.current !== targetDocId) return;
     } catch (e) {
-      setError((e as Error).message);
+      if (mountedRef.current && lastDocId.current === targetDocId) {
+        setError((e as Error).message);
+      }
     } finally {
-      setRestoringId(null);
+      if (mountedRef.current && lastDocId.current === targetDocId) setRestoringId(null);
     }
   };
 
@@ -417,13 +451,20 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
 
         {/* Commit composer */}
         <div className="commit-composer">
-          <div className="commit-pill-row">
-            <span className={`uncommitted-pill ${uncommitted?.hasChanges ? 'has-changes' : ''}`} data-testid="uncommitted-pill">
-              <span className="uncommitted-dot" />
-              {uncommitted?.hasChanges ? uncommitted.summary : 'No uncommitted changes'}
-            </span>
-            {uncommitted?.headShortHash && <span className="mono muted small">HEAD #{uncommitted.headShortHash}</span>}
-          </div>
+          {isLocalProject && (
+            <div className="auth-error" role="status" data-testid="chat-local-notice">
+              <Icon name="warning" size={13} /> This project is stored only on this device. Sign in with email to save it to the cloud and use Team Chat &amp; Commits.
+            </div>
+          )}
+          {!isLocalProject && (
+            <div className="commit-pill-row">
+              <span className={`uncommitted-pill ${uncommitted?.hasChanges ? 'has-changes' : ''}`} data-testid="uncommitted-pill">
+                <span className="uncommitted-dot" />
+                {uncommitted?.hasChanges ? uncommitted.summary : 'No uncommitted changes'}
+              </span>
+              {uncommitted?.headShortHash && <span className="mono muted small">HEAD #{uncommitted.headShortHash}</span>}
+            </div>
+          )}
           <input
             className="commit-message-input"
             placeholder="Commit message (e.g. Fix brownout, Add PID, Chassis v2)…"
@@ -431,28 +472,28 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
             onChange={(e) => setCommitMsg(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && void doCommit()}
             aria-label="Commit message"
-            disabled={role === 'viewer'}
+            disabled={isLocalProject || role === 'viewer'}
           />
           <div className="commit-row">
             <div className="commit-tag-chips">
               {['Fix brownout', 'Add PID', 'Chassis v2'].map((t) => (
-                <button key={t} type="button" className={`tag-chip ${commitTag === t ? 'is-active' : ''}`} onClick={() => setCommitTag(commitTag === t ? '' : t)} disabled={role === 'viewer'}>
+                <button key={t} type="button" className={`tag-chip ${commitTag === t ? 'is-active' : ''}`} onClick={() => setCommitTag(commitTag === t ? '' : t)} disabled={isLocalProject || role === 'viewer'}>
                   {t}
                 </button>
               ))}
-              <input className="tag-input" placeholder="tag" value={commitTag} onChange={(e) => setCommitTag(e.target.value)} aria-label="Commit tag" disabled={role === 'viewer'} />
+              <input className="tag-input" placeholder="tag" value={commitTag} onChange={(e) => setCommitTag(e.target.value)} aria-label="Commit tag" disabled={isLocalProject || role === 'viewer'} />
             </div>
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => void doCommit()}
-              disabled={role === 'viewer' || !uncommitted?.hasChanges || committing}
-              title={role === 'viewer' ? 'Viewers cannot commit' : !uncommitted?.hasChanges ? 'No uncommitted changes' : 'Create a named snapshot'}
+              disabled={isLocalProject || role === 'viewer' || !uncommitted?.hasChanges || committing}
+              title={isLocalProject ? 'Sign in with email to commit snapshots' : role === 'viewer' ? 'Viewers cannot commit' : !uncommitted?.hasChanges ? 'No uncommitted changes' : 'Create a named snapshot'}
             >
               {committing ? <Spinner small /> : <Icon name="save" size={13} />} Commit
             </button>
           </div>
-          {role === 'viewer' && <div className="chat-viewer-note">View-only access — commits and chat are disabled.</div>}
+          {!isLocalProject && role === 'viewer' && <div className="chat-viewer-note">View-only access — commits and chat are disabled.</div>}
         </div>
 
         <div className="chat-filters">
@@ -461,25 +502,25 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
               {f === 'all' ? 'All' : f === 'chat' ? 'Chat' : 'Commits'}
             </button>
           ))}
-          <span className="chat-live-pill"><i /> {peers.length + 1} online</span>
+          {!isLocalProject && <span className="chat-live-pill"><i /> {peers.length + 1} online</span>}
         </div>
 
         <div className="chat-feed">
-          {error && (
+          {!isLocalProject && error && (
             <div className="auth-error" role="alert" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
               <span><Icon name="warning" size={12} /> {error}</span>
               <button type="button" className="mini-btn" onClick={() => void refresh()}>Retry</button>
             </div>
           )}
-          {syncError && !error && (
+          {!isLocalProject && syncError && !error && (
             <div className="auth-error" role="status">
               <Icon name="warning" size={12} /> Sync warning: {syncError}
             </div>
           )}
-          {loading && feed.length === 0 && (
+          {!isLocalProject && loading && feed.length === 0 && (
             <div className="empty-note" role="status"><Spinner small /> Loading messages and commits…</div>
           )}
-          {!loading && feed.length === 0 && !error && (
+          {!isLocalProject && !loading && feed.length === 0 && !error && (
             <div className="empty-note">
               {filter === 'commits'
                 ? 'No commits yet — create a named snapshot above.'
@@ -513,7 +554,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
                     <button type="button" className="btn btn-outline btn-xs" onClick={() => refs.commitId && void viewDiff(refs.commitId)} disabled={!refs.commitId}>
                       View Diff
                     </button>
-                    <button type="button" className="btn btn-outline btn-xs" onClick={() => refs.commitId && void restore(refs.commitId, refs.shortHash ?? 'commit')} disabled={role === 'viewer' || !refs.commitId || restoringId === refs.commitId}>
+                    <button type="button" className="btn btn-outline btn-xs" onClick={() => refs.commitId && void restore(refs.commitId, refs.shortHash ?? 'commit')} disabled={isLocalProject || role === 'viewer' || !refs.commitId || restoringId === refs.commitId}>
                       {restoringId === refs.commitId ? 'Restoring…' : 'Restore'}
                     </button>
                     {commit && <span className="muted small mono">{commit.counts?.partsAdded ?? 0}+ parts · {commit.counts?.netsAdded ?? 0}+ nets · {commit.counts?.filesModified ?? 0}~ files</span>}
@@ -551,6 +592,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
                 key={s.token}
                 type="button"
                 className="entity-chip is-suggest"
+                disabled={isLocalProject || role === 'viewer'}
                 onClick={() => {
                   setText((t) => (t ? `${t} ${s.token} ` : `${s.token} `));
                   notifyTyping();
@@ -568,11 +610,11 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
                 notifyTyping();
               }}
               onKeyDown={(e) => e.key === 'Enter' && void send()}
-              placeholder={role === 'viewer' ? 'Viewers cannot chat' : 'Message your team… use @part or #net:id'}
+              placeholder={isLocalProject ? 'Sign in with email to chat' : role === 'viewer' ? 'Viewers cannot chat' : 'Message your team… use @part or #net:id'}
               aria-label="Team chat message"
-              disabled={role === 'viewer'}
+              disabled={isLocalProject || role === 'viewer'}
             />
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => void send()} disabled={!text.trim() || sending || role === 'viewer'}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void send()} disabled={isLocalProject || !text.trim() || sending || role === 'viewer'}>
               {sending ? <Spinner small /> : <Icon name="send" size={13} />} Send
             </button>
           </div>
@@ -643,7 +685,7 @@ export function TeamChatDrawer({ open, doc, user, role, peers, events, onClose, 
                   <div className="muted small">{diffCommit.fullDiff?.sim?.summary ?? 'No simulation diff recorded.'}</div>
                 </section>
                 <div className="commit-diff-actions">
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => void restore(diffCommit.id, diffCommit.shortHash)} disabled={role === 'viewer' || restoringId === diffCommit.id}>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => void restore(diffCommit.id, diffCommit.shortHash)} disabled={isLocalProject || role === 'viewer' || restoringId === diffCommit.id}>
                     {restoringId === diffCommit.id ? 'Restoring…' : 'Restore this snapshot'}
                   </button>
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => setDiffCommit(null)}>Close</button>

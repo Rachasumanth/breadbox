@@ -152,7 +152,14 @@ export function PartsLibraryContent({
             { kind: 'bracket-servo', label: 'SG90 Mount' },
             { kind: 'bracket-ultrasonic', label: 'HC-SR04 Bracket' },
           ].map((c) => (
-            <button key={c.kind} type="button" className="cad-quick-btn" onClick={() => onAddCad(c.kind)} title={`Add parametric ${c.label} (watertight manifold STL/3MF)`}>
+            <button
+              key={c.kind}
+              type="button"
+              className="cad-quick-btn"
+              disabled={readOnly}
+              onClick={() => { if (!readOnly) onAddCad(c.kind); }}
+              title={readOnly ? 'Read-only project' : `Add parametric ${c.label} (watertight manifold STL/3MF)`}
+            >
               <Icon name="printer" size={13} />
               <span>{c.label}</span>
               <span className="mono">+</span>
@@ -160,7 +167,12 @@ export function PartsLibraryContent({
           ))}
         </div>
       )}
-      <button type="button" className="btn btn-ghost stl-btn" onClick={onGenerateStl}>
+      <button
+        type="button"
+        className="btn btn-ghost stl-btn"
+        disabled={readOnly}
+        onClick={() => { if (!readOnly) onGenerateStl(); }}
+      >
         <Icon name="plus" size={15} /> Generate Custom STL with AI
       </button>
     </div>
