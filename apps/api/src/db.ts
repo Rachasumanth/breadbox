@@ -6,8 +6,8 @@
  */
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import initSqlJs, { type Database, type SqlValue } from 'sql.js';
 
 const require = createRequire(import.meta.url);
@@ -148,18 +148,31 @@ export function get<T = Record<string, any>>(sql: string, params: SqlValue[] = [
 
 // ── Auth secret & hashing ────────────────────────────────────────────────────
 const SECRET_FILE = resolve(DATA_DIR, 'auth-secret');
-let authSecret = process.env.AUTH_SECRET ?? '';
-if (!authSecret) {
+
+function loadAuthSecret(): string {
+  const configured = process.env.AUTH_SECRET ?? '';
+  if (configured) return configured;
   try {
-    if (existsSync(SECRET_FILE)) authSecret = readFileSync(SECRET_FILE, 'utf8').trim();
-    else {
-      authSecret = randomBytes(32).toString('hex');
-      writeFileSync(SECRET_FILE, authSecret);
+    if (existsSync(SECRET_FILE)) {
+      const existing = readFileSync(SECRET_FILE, 'utf8').trim();
+      if (existing) return existing;
     }
-  } catch {
-    authSecret = 'breadbox-dev-secret-fallback';
+    const generated = randomBytes(32).toString('hex');
+    writeFileSync(SECRET_FILE, generated, { mode: 0o600 });
+    // writeFileSync's mode only applies at creation; chmod also handles an
+    // existing empty file and makes the intended permissions explicit.
+    chmodSync(SECRET_FILE, 0o600);
+    return generated;
+  } catch (error) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('AUTH_SECRET is not configured and the auth secret file could not be read or written securely.', { cause: error });
+    }
+    // Local development and tests retain the explicit, non-production fallback.
+    return 'breadbox-dev-secret-fallback';
   }
 }
+
+const authSecret = loadAuthSecret();
 export function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
@@ -214,7 +227,32 @@ export function createGuestUser(): DbUser {
   run('INSERT INTO users (id, email, name, verified_email, is_anonymous, created_at) VALUES (?,?,?,?,?,?)', [id, null, 'Guest', 0, 1, now]);
   return { id, email: null, name: 'Guest', verifiedEmail: false, isAnonymous: true, createdAt: now };
 }
+
+const AUTH_PRUNE_INTERVAL_MS = 60 * 1000;
+let lastAuthPrune = Number.NEGATIVE_INFINITY;
+
+/** Remove expired bearer credentials so the on-disk auth tables stay bounded. */
+export function pruneExpiredAuth(now = new Date()): void {
+  const cutoff = now.toISOString();
+  run('DELETE FROM sessions WHERE expires_at <= ?', [cutoff]);
+  run('DELETE FROM otp_codes WHERE expires_at <= ?', [cutoff]);
+  run('DELETE FROM magic_links WHERE expires_at <= ?', [cutoff]);
+}
+
+function maybePruneExpiredAuth(): void {
+  const now = Date.now();
+  if (now - lastAuthPrune < AUTH_PRUNE_INTERVAL_MS) return;
+  pruneExpiredAuth(new Date(now));
+  lastAuthPrune = now;
+}
+
+function isExpired(value: unknown): boolean {
+  const expiresAt = new Date(String(value)).getTime();
+  return !Number.isFinite(expiresAt) || expiresAt <= Date.now();
+}
+
 export function createSession(userId: string, days = 30): { token: string; expiresAt: string } {
+  maybePruneExpiredAuth();
   const token = randomBytes(32).toString('base64url');
   const now = new Date();
   const expires = new Date(now.getTime() + days * 24 * 3600 * 1000);
@@ -223,9 +261,13 @@ export function createSession(userId: string, days = 30): { token: string; expir
 }
 export function getUserBySession(token: string | undefined): DbUser | undefined {
   if (!token) return undefined;
+  maybePruneExpiredAuth();
   const row = get('SELECT s.user_id, s.expires_at FROM sessions s WHERE s.token_hash = ?', [sha256(token)]);
   if (!row) return undefined;
-  if (new Date(row.expires_at).getTime() < Date.now()) return undefined;
+  if (isExpired(row.expires_at)) {
+    run('DELETE FROM sessions WHERE token_hash = ?', [sha256(token)]);
+    return undefined;
+  }
   return findUserById(row.user_id);
 }
 export function deleteSession(token: string | undefined): void {
@@ -235,12 +277,14 @@ export function deleteSession(token: string | undefined): void {
 
 // ── OTP & magic links ────────────────────────────────────────────────────────
 export function countRecentOtps(email: string, windowMs = 10 * 60 * 1000): number {
+  maybePruneExpiredAuth();
   const since = new Date(Date.now() - windowMs).toISOString();
   const row = get('SELECT COUNT(*) AS n FROM otp_codes WHERE lower(email) = lower(?) AND created_at > ?', [email, since]);
   return Number(row?.n ?? 0);
 }
 export function createOtp(email: string): { code: string; expiresAt: string } {
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  maybePruneExpiredAuth();
+  const code = String(randomInt(100000, 1000000));
   const now = new Date();
   const expires = new Date(now.getTime() + 10 * 60 * 1000);
   run('INSERT INTO otp_codes (id, email, code_hash, expires_at, attempts, created_at) VALUES (?,?,?,?,0,?)', [
@@ -253,12 +297,15 @@ export function createOtp(email: string): { code: string; expiresAt: string } {
   return { code, expiresAt: expires.toISOString() };
 }
 export function verifyOtpCode(email: string, code: string): { ok: boolean; error?: string } {
+  // Look up before pruning so an expired credential retains its specific,
+  // user-facing "expired" error rather than becoming "no active code".
   const row = get('SELECT * FROM otp_codes WHERE lower(email) = lower(?) AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1', [email]);
   if (!row) return { ok: false, error: 'No active code — request a new one.' };
-  if (new Date(row.expires_at).getTime() < Date.now()) return { ok: false, error: 'Code expired — request a new one.' };
+  if (isExpired(row.expires_at)) return { ok: false, error: 'Code expired — request a new one.' };
   if (Number(row.attempts) >= 5) return { ok: false, error: 'Too many attempts — request a new code.' };
-  const expected = hmac(`${email.toLowerCase()}:${code.trim()}`);
-  if (expected !== row.code_hash) {
+  const expected = Buffer.from(hmac(`${email.toLowerCase()}:${code.trim()}`), 'hex');
+  const actual = Buffer.from(String(row.code_hash), 'hex');
+  if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
     run('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', [row.id]);
     return { ok: false, error: 'Incorrect code.' };
   }
@@ -266,6 +313,7 @@ export function verifyOtpCode(email: string, code: string): { ok: boolean; error
   return { ok: true };
 }
 export function createMagicLink(email: string): { token: string; expiresAt: string } {
+  maybePruneExpiredAuth();
   const token = randomBytes(24).toString('base64url').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) || randomBytes(24).toString('hex');
   const now = new Date();
   const expires = new Date(now.getTime() + 15 * 60 * 1000);
@@ -273,10 +321,12 @@ export function createMagicLink(email: string): { token: string; expiresAt: stri
   return { token, expiresAt: expires.toISOString() };
 }
 export function consumeMagicLink(token: string): { email?: string; error?: string } {
+  // As with OTPs, preserve the explicit expired-link error; creation and other
+  // auth operations perform the periodic expired-row cleanup.
   const row = get('SELECT * FROM magic_links WHERE token_hash = ?', [sha256(token)]);
   if (!row) return { error: 'Invalid magic link.' };
   if (row.consumed_at) return { error: 'Magic link already used.' };
-  if (new Date(row.expires_at).getTime() < Date.now()) return { error: 'Magic link expired.' };
+  if (isExpired(row.expires_at)) return { error: 'Magic link expired.' };
   run('UPDATE magic_links SET consumed_at = ? WHERE token_hash = ?', [new Date().toISOString(), row.token_hash]);
   return { email: row.email };
 }

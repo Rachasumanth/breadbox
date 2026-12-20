@@ -1,7 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { catalog } from '@breadbox/catalog';
 import { TEMPLATES, getTemplate } from '@breadbox/projects';
-import { verifyProject, applyPatch, driverSwapOps, buildNetlist } from './index.js';
+import { verifyProject, applyPatch, driverSwapOps, buildNetlist, JsonPatchError } from './index.js';
 
 describe('clean canonical templates', () => {
   for (const t of TEMPLATES) {
@@ -90,5 +90,92 @@ describe('power solver and deterministic fixes', () => {
     const codes = r.diagnostics.map((d) => d.code);
     expect(codes).toContain('PWR_REGULATOR_OVERLOAD');
     expect(codes).toContain('PWR_MOTOR_STALL_SAG');
+  });
+});
+
+describe('applyPatch hardening', () => {
+  const pollutionKey = '__breadboxW12Polluted__';
+
+  afterEach(() => {
+    delete (Object.prototype as Record<string, unknown>)[pollutionKey];
+  });
+
+  it.each([
+    { op: 'add', path: `/__proto__/${pollutionKey}` },
+    { op: 'replace', path: `/nested/__proto__/${pollutionKey}` },
+    { op: 'remove', path: `/nested/__proto__/${pollutionKey}` },
+    { op: 'add', path: `/constructor/prototype/${pollutionKey}` },
+    { op: 'replace', path: `/nested/constructor/prototype/${pollutionKey}` },
+    { op: 'remove', path: `/nested/constructor/prototype/${pollutionKey}` },
+    { op: 'add', path: `/prototype/${pollutionKey}` },
+    { op: 'replace', path: `/nested/prototype/${pollutionKey}` },
+    { op: 'remove', path: `/nested/prototype/${pollutionKey}` },
+  ])('rejects prototype traversal with $op $path', ({ op, path }) => {
+    const input = { nested: { value: 1 } };
+    const before = structuredClone(input);
+    const operation: Record<string, unknown> = { op, path };
+    if (op !== 'remove') operation.value = 'polluted';
+
+    let error: unknown;
+    try {
+      applyPatch(input, [operation]);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(JsonPatchError);
+    expect(error).toMatchObject({ code: 'UNSAFE_PATH', path, operationIndex: 0 });
+    expect(input).toEqual(before);
+    expect((Object.prototype as Record<string, unknown>)[pollutionKey]).toBeUndefined();
+    expect(({} as Record<string, unknown>)[pollutionKey]).toBeUndefined();
+  });
+
+  it.each([
+    { op: 'add', path: '' },
+    { op: 'replace', path: 'nested/value' },
+    { op: 'add', path: undefined },
+    { op: 'add', path: '/nested/bad~2escape' },
+    { op: 'remove', path: '/nested/bad~' },
+    { op: 'remove', path: '/items/not-a-number' },
+    { op: 'add', path: '/items/-/value', value: 2 },
+    { op: 'add', path: '/scalar/deep', value: 2 },
+  ])('rejects malformed path $path with a typed error', ({ op, path, ...rest }) => {
+    const input = { nested: { value: 1 }, items: [{ value: 1 }], scalar: 1 };
+    const before = structuredClone(input);
+
+    let error: unknown;
+    try {
+      applyPatch(input, [{ op, path, ...rest }]);
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(JsonPatchError);
+    expect(error).toMatchObject({ code: 'INVALID_PATH', operationIndex: 0 });
+    expect(input).toEqual(before);
+  });
+
+  it('preserves valid nested, escaped, and array patch behavior without mutating the input', () => {
+    const input = {
+      nested: { 'a/b~c': { value: 1, obsolete: true } },
+      items: [1, 3],
+    };
+    const patched = applyPatch(input, [
+      { op: 'replace', path: '/nested/a~1b~0c/value', value: 2 },
+      { op: 'remove', path: '/nested/a~1b~0c/obsolete' },
+      { op: 'add', path: '/items/1', value: 2 },
+      { op: 'add', path: '/items/-', value: 4 },
+      { op: 'add', path: '/new/deep/value', value: 'created' },
+    ]);
+
+    expect(patched).toEqual({
+      nested: { 'a/b~c': { value: 2 } },
+      items: [1, 2, 3, 4],
+      new: { deep: { value: 'created' } },
+    });
+    expect(input).toEqual({
+      nested: { 'a/b~c': { value: 1, obsolete: true } },
+      items: [1, 3],
+    });
   });
 });

@@ -418,7 +418,17 @@ describe('Agent SDK bugfixes — fallback provider & diff', () => {
     expect(() => normalizeSkillUrl('https://localhost/skill.md')).toThrow(/private|local/i);
     expect(() => normalizeSkillUrl('https://10.0.0.5/skill.md')).toThrow(/private|local/i);
     expect(normalizeSkillUrl('https://raw.githubusercontent.com/o/r/main/s.md')).toBe('https://raw.githubusercontent.com/o/r/main/s.md');
-    expect(normalizeSkillUrl('http://127.0.0.1:9999/skill.md')).toBe('http://127.0.0.1:9999/skill.md');
+
+    const prevAllow = process.env.ALLOW_LOCAL_SKILL_URLS;
+    delete process.env.ALLOW_LOCAL_SKILL_URLS;
+    try {
+      expect(() => normalizeSkillUrl('http://127.0.0.1:9999/skill.md')).toThrow(/ALLOW_LOCAL_SKILL_URLS/i);
+      process.env.ALLOW_LOCAL_SKILL_URLS = 'true';
+      expect(normalizeSkillUrl('http://127.0.0.1:9999/skill.md')).toBe('http://127.0.0.1:9999/skill.md');
+    } finally {
+      if (prevAllow === undefined) delete process.env.ALLOW_LOCAL_SKILL_URLS;
+      else process.env.ALLOW_LOCAL_SKILL_URLS = prevAllow;
+    }
   });
 
   it('diffSnapshots detects firmware metadata changes such as library_install', () => {

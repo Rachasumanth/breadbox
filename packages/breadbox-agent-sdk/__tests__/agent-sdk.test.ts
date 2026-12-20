@@ -229,8 +229,9 @@ describe('Breadbox Agent SDK — Verifier Gate Enforcement', () => {
     expect(proposal.skills).toContain('cad-engineer');
     expect(proposal.diff.design.cadChanged || proposal.diff.design.added.length >= 0).toBe(true);
     expect(proposal.toolCalls.some((t) => t.name === 'generate_chassis' && t.ok)).toBe(true);
-    expect(proposal.verifiers.results.some((r) => r.id === 'cad' && r.pass)).toBe(true);
-    expect(proposal.verifiers.results.some((r) => r.id === 'mechanical' && r.pass)).toBe(true);
+    expect(proposal.toolCalls.some((t) => t.name === 'mount_components_on_chassis' && t.ok)).toBe(true);
+    expect(proposal.verifiers.results.some((r) => r.id === 'cad' && r.pass), proposal.verifiers.errors.join('\n')).toBe(true);
+    expect(proposal.verifiers.results.some((r) => r.id === 'mechanical' && r.pass), proposal.verifiers.errors.join('\n')).toBe(true);
   });
 });
 
@@ -395,6 +396,8 @@ describe('Breadbox Agent SDK — Skills & Auth Gate', () => {
       mode: 'cobuild',
       provider: guestProvider,
       user: { id: 'guest-1', email: null, verifiedEmail: false },
+      // This test covers auth/staging, not the unchanged heavyweight project verifier suite.
+      skipVerifiers: ['mechanical', 'cad', 'erc', 'compile', 'sim'],
     });
     const subGuest = guest.toolCalls.find((t) => t.name === 'submit_rl_job')!;
     expect(subGuest.ok).toBe(false);
@@ -415,6 +418,7 @@ describe('Breadbox Agent SDK — Skills & Auth Gate', () => {
       mode: 'cobuild',
       provider: verifiedProvider,
       user: { id: 'user-1', email: 'verified@example.com', verifiedEmail: true },
+      skipVerifiers: ['mechanical', 'cad', 'erc', 'compile', 'sim'],
     });
     const subVerified = verified.toolCalls.find((t) => t.name === 'submit_rl_job')!;
     expect(subVerified.ok).toBe(true);
@@ -449,11 +453,11 @@ describe('Breadbox Agent SDK — Sub-Agent Runner', () => {
         const isChild = firstUser.startsWith('SUB-AGENT TASK:');
         if (isChild) {
           childTurns++;
-          if (childTurns === 1) return toolCallResponse([{ name: 'generate_chassis', args: { thicknessMm: 3, marginMm: 8 } }]);
-          return textResponse('Child generated a watertight chassis.');
+          if (childTurns === 1) return toolCallResponse([{ name: 'mount_components_on_chassis', args: { thicknessMm: 3, marginMm: 8, columns: 2 } }]);
+          return textResponse('Child generated a watertight chassis and mounted the components without collisions.');
         }
         parentTurns++;
-        if (parentTurns === 1) return toolCallResponse([{ name: 'spawn_subagent', args: { task: 'Generate a printable chassis for the rover', skill: 'cad-engineer', tools: ['generate_chassis'] } }]);
+        if (parentTurns === 1) return toolCallResponse([{ name: 'spawn_subagent', args: { task: 'Generate a printable chassis for the rover', skill: 'cad-engineer', tools: ['mount_components_on_chassis'] } }]);
         return textResponse('Delegated CAD work to a sub-agent and staged the chassis.');
       },
     };
@@ -466,7 +470,7 @@ describe('Breadbox Agent SDK — Sub-Agent Runner', () => {
       skipVerifiers: ['compile', 'sim'],
     });
     const subCall = proposal.toolCalls.find((t) => t.name === 'spawn_subagent')!;
-    expect(subCall.ok).toBe(true);
+    expect(subCall.ok, `${subCall.errorCode ?? ''}: ${subCall.error ?? ''}\n${JSON.stringify(subCall.rawResult, null, 2)}`).toBe(true);
     expect((subCall.rawResult as any)?.subagent).toBe(true);
     expect((subCall.rawResult as any)?.changed).toBe(true);
     expect(childTurns).toBe(2);

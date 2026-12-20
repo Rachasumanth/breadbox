@@ -12,9 +12,9 @@ from fastapi import WebSocket, WebSocketDisconnect
 TERMINAL = ("completed", "failed")
 
 
-async def stream_job(websocket: WebSocket, job_id: str, store) -> None:
+async def stream_job(websocket: WebSocket, job_id: str, store, owner_id: str | None = None) -> None:
     await websocket.accept()
-    job = store.get_job(job_id, include_manifest=False)
+    job = store.get_job(job_id, include_manifest=False, owner_id=owner_id)
     if not job:
         await websocket.send_json({"type": "error", "message": "Job not found"})
         await websocket.close(code=4404)
@@ -28,6 +28,7 @@ async def stream_job(websocket: WebSocket, job_id: str, store) -> None:
             return False
 
     await send({"type": "status", "job": job})
+    last_status_job = job
     last_metric_id = 0
     last_log_id = 0
     existing = store.get_metrics(job_id, after_id=0, limit=5000)
@@ -59,11 +60,15 @@ async def stream_job(websocket: WebSocket, job_id: str, store) -> None:
             except WebSocketDisconnect:
                 break
 
-            job = store.get_job(job_id, include_manifest=False)
+            job = store.get_job(job_id, include_manifest=False, owner_id=owner_id)
             if job is None:
                 await send({"type": "error", "message": "Job disappeared"})
                 break
-            await send({"type": "status", "job": job})
+            # Poll frequently for metrics, but only broadcast status when something
+            # actually changed; unchanged 4 Hz snapshots needlessly saturate WS proxies.
+            if job != last_status_job:
+                await send({"type": "status", "job": job})
+                last_status_job = job
 
             new_metrics = store.get_metrics(job_id, after_id=last_metric_id, limit=1000)
             if new_metrics:

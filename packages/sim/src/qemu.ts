@@ -67,10 +67,12 @@ export interface Esp32QemuOptions {
   firmwareBin?: string;
   qemuBin?: string;
   flashSizeMb?: number;
+  /** Permit QEMU user-mode outbound networking. Disabled by default. */
+  allowNetwork?: boolean;
 }
 
 /** Build the QEMU command line used by the ESP32 worker (Espressif QEMU fork, esp32 machine). */
-export function buildEsp32QemuArgs(opts: { firmwareBin: string }): string[] {
+export function buildEsp32QemuArgs(opts: { firmwareBin: string; allowNetwork?: boolean }): string[] {
   return [
     '-nographic',
     '-machine',
@@ -80,7 +82,7 @@ export function buildEsp32QemuArgs(opts: { firmwareBin: string }): string[] {
     '-drive',
     `file=${opts.firmwareBin},if=mtd,format=raw`,
     '-nic',
-    'user,model=open_eth',
+    opts.allowNetwork ? 'user,model=open_eth' : 'none',
     '-serial',
     'mon:stdio',
   ];
@@ -99,6 +101,9 @@ export class Esp32QemuUnavailableError extends Error {
 type QemuStatusLike = Pick<QemuStatus, 'available' | 'binary' | 'reason'>;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// ROM / bootloader output is independent of the application's Serial.println() banners.
+const ESP32_BOOT_OUTPUT = /(?:ESP-ROM:esp32|\brst:0x[0-9a-f]+|\bcpu_start:)/i;
 
 /** Headless QEMU runtime for ESP32 firmware. */
 export class Esp32QemuRuntime {
@@ -126,7 +131,7 @@ export class Esp32QemuRuntime {
     }
     this.flashPath = flashPath;
     this.startedAt = Date.now();
-    this.child = spawn(this.status.binary, buildEsp32QemuArgs({ firmwareBin: flashPath }), {
+    this.child = spawn(this.status.binary, buildEsp32QemuArgs({ firmwareBin: flashPath, allowNetwork: this.opts.allowNetwork }), {
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.child.stdout?.on('data', (chunk: Buffer) => {
@@ -142,6 +147,11 @@ export class Esp32QemuRuntime {
     this.child.on('error', () => {
       this.exited = true;
     });
+  }
+
+  /** Wait for generic ESP32 ROM/bootloader output rather than an application-specific banner. */
+  async waitForBoot(timeoutMs = 12000): Promise<boolean> {
+    return this.waitForSerial(ESP32_BOOT_OUTPUT, timeoutMs);
   }
 
   /** Wait until serial output matches `pattern` (or the process exits / times out). */

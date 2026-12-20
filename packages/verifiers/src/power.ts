@@ -36,6 +36,21 @@ interface Load {
 
 type JsonPatchOp = { op: 'replace' | 'add' | 'remove'; path: string; value?: unknown };
 
+export type JsonPatchErrorCode = 'INVALID_OPERATION' | 'INVALID_PATH' | 'UNSAFE_PATH';
+
+/** A rejected JSON Patch operation. No changes are made to the input document. */
+export class JsonPatchError extends Error {
+  constructor(
+    public readonly code: JsonPatchErrorCode,
+    public readonly path: string,
+    public readonly operationIndex: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'JsonPatchError';
+  }
+}
+
 const L298_TO_TB6612: Record<string, string> = {
   IN1: 'AIN1',
   IN2: 'AIN2',
@@ -642,27 +657,109 @@ export function buildCapFix(doc: ProjectDoc, netlist: Netlist, _catalog: PartLoo
   ];
 }
 
+const UNSAFE_PATCH_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function invalidPatchPath(path: string, operationIndex: number, detail: string): JsonPatchError {
+  return new JsonPatchError('INVALID_PATH', path, operationIndex, `Invalid JSON Patch path "${path}": ${detail}`);
+}
+
+function parsePatchPath(value: unknown, operationIndex: number): { path: string; parts: string[] } {
+  const path = typeof value === 'string' ? value : '';
+  if (typeof value !== 'string' || value.length === 0 || !value.startsWith('/')) {
+    throw invalidPatchPath(path, operationIndex, 'expected a non-empty string beginning with "/"');
+  }
+
+  const parts = value.slice(1).split('/').map((part) => {
+    if (/~(?:[^01]|$)/.test(part)) {
+      throw invalidPatchPath(value, operationIndex, `invalid escape in segment "${part}"`);
+    }
+    const decoded = part.replace(/~1/g, '/').replace(/~0/g, '~');
+    if (UNSAFE_PATCH_SEGMENTS.has(decoded)) {
+      throw new JsonPatchError(
+        'UNSAFE_PATH',
+        value,
+        operationIndex,
+        `Unsafe JSON Patch path "${value}": segment "${decoded}" is not allowed`,
+      );
+    }
+    return decoded;
+  });
+  return { path: value, parts };
+}
+
+function patchArrayIndex(
+  segment: string,
+  path: string,
+  operationIndex: number,
+  options: { allowEnd?: number; allowAppend?: boolean } = {},
+): number | '-' {
+  if (options.allowAppend && segment === '-') return '-';
+  if (!/^(0|[1-9]\d*)$/.test(segment)) {
+    throw invalidPatchPath(path, operationIndex, `"${segment}" is not a valid array index`);
+  }
+  const index = Number(segment);
+  if (!Number.isSafeInteger(index)) {
+    throw invalidPatchPath(path, operationIndex, `array index "${segment}" is too large`);
+  }
+  if (options.allowEnd !== undefined && index > options.allowEnd) {
+    throw invalidPatchPath(path, operationIndex, `array index ${index} is out of bounds`);
+  }
+  return index;
+}
+
+function assertPatchContainer(value: unknown, path: string, operationIndex: number): asserts value is Record<string, any> | any[] {
+  if (value === null || typeof value !== 'object') {
+    throw invalidPatchPath(path, operationIndex, 'path traverses a non-object value');
+  }
+}
+
 /** Apply an RFC-6902-style JSON Patch subset (add/replace/remove) to a deep-cloned doc. */
 export function applyPatch<T>(input: T, patch: Array<Record<string, unknown>>): T {
   const doc = structuredClone(input) as unknown;
-  for (const op of patch) {
-    const path = String(op.path ?? '');
-    const parts = path.split('/').slice(1).map((p) => p.replace(/~1/g, '/').replace(/~0/g, '~'));
-    const kind = String(op.op);
+  for (let operationIndex = 0; operationIndex < patch.length; operationIndex++) {
+    const op = patch[operationIndex];
+    if (op === null || typeof op !== 'object') {
+      throw new JsonPatchError('INVALID_OPERATION', '', operationIndex, 'JSON Patch operation must be an object');
+    }
+    const { path, parts } = parsePatchPath(op.path, operationIndex);
+    const kind = op.op;
+    if (kind !== 'add' && kind !== 'replace' && kind !== 'remove') {
+      throw new JsonPatchError(
+        'INVALID_OPERATION',
+        path,
+        operationIndex,
+        `Unsupported JSON Patch operation "${String(kind)}"`,
+      );
+    }
+
     let parent: any = doc;
     for (let i = 0; i < parts.length - 1; i++) {
+      assertPatchContainer(parent, path, operationIndex);
       const key = parts[i];
-      if (parent[key] === undefined) parent[key] = {};
-      parent = parent[key];
+      if (Array.isArray(parent)) {
+        const index = patchArrayIndex(key, path, operationIndex, { allowEnd: parent.length - 1 }) as number;
+        if (parent[index] === undefined) parent[index] = {};
+        parent = parent[index];
+      } else {
+        // Never traverse inherited properties: they can lead to shared prototypes.
+        if (!Object.prototype.hasOwnProperty.call(parent, key) || parent[key] === undefined) parent[key] = {};
+        parent = parent[key];
+      }
     }
+
+    assertPatchContainer(parent, path, operationIndex);
     const last = parts[parts.length - 1];
-    if (kind === 'remove') {
-      if (Array.isArray(parent)) parent.splice(Number(last), 1);
-      else delete parent[last];
-    } else if (kind === 'add' && Array.isArray(parent) && last === '-') {
-      parent.push(structuredClone(op.value));
-    } else if (kind === 'add' && Array.isArray(parent)) {
-      parent.splice(Number(last), 0, structuredClone(op.value));
+    if (Array.isArray(parent)) {
+      const index = patchArrayIndex(last, path, operationIndex, {
+        allowEnd: kind === 'add' ? parent.length : parent.length - 1,
+        allowAppend: kind === 'add',
+      });
+      if (kind === 'remove') parent.splice(index as number, 1);
+      else if (kind === 'add' && index === '-') parent.push(structuredClone(op.value));
+      else if (kind === 'add') parent.splice(index as number, 0, structuredClone(op.value));
+      else parent[index as number] = structuredClone(op.value);
+    } else if (kind === 'remove') {
+      delete parent[last];
     } else {
       parent[last] = structuredClone(op.value);
     }

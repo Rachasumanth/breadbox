@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Worker } from 'node:worker_threads';
 import { z } from 'zod';
 import { TOOL_MAP } from '@breadbox/tool-registry';
 import { analyzeStlDfm, generateCad, type CadDfmReport as CadEngineDfmReport, type CadPrimitive } from '@breadbox/cad';
@@ -12,6 +13,7 @@ import { computeComponentWorldBounds, eulerDegToQuaternion, extractCadSolids, ru
 import { diffSnapshots } from './ShadowWorkspace.js';
 import { listAllAvailableSkills, loadSkill } from './skills.js';
 import { SCREENSHOT_TOOLS } from './screenshotTools.js';
+import { fetchPublicHttp, readResponseWithLimit, type ValidatedLookup } from './skillRegistry.js';
 
 const ok = (data?: unknown, summary?: string) => ({ ok: true, data, summary });
 const fail = (error: string, errorCode: string) => ({ ok: false, error, errorCode });
@@ -22,11 +24,21 @@ function guardMode(ctx: ToolContext, mutates: boolean) {
 }
 
 function isSafeVfsPath(rawPath: string): boolean {
-  if (!rawPath || typeof rawPath !== 'string') return false;
-  if (rawPath.includes('\0') || rawPath.includes('\\') || rawPath.startsWith('/')) return false;
+  if (!rawPath || typeof rawPath !== 'string' || rawPath.length > 512) return false;
+  if (/[\0-\x1f\x7f\\]/.test(rawPath) || rawPath.startsWith('/')) return false;
   const segments = rawPath.split('/');
-  if (segments.some((seg) => seg === '..' || seg === '')) return false;
+  if (segments.some((seg) => seg === '..' || seg === '.' || seg === '' || seg === '__proto__' || seg === 'prototype' || seg === 'constructor')) return false;
   return true;
+}
+
+function guardExternalExecution(ctx: ToolContext) {
+  if (process.env.AGENT_ALLOW_EXTERNAL_TOOLS !== 'true') {
+    return fail('External host tools are disabled unless AGENT_ALLOW_EXTERNAL_TOOLS=true is explicitly set.', 'ERR_EXTERNAL_DISABLED');
+  }
+  if (!ctx.user?.verifiedEmail) {
+    return fail('Email verification is required to execute tools on the host.', 'EMAIL_VERIFIED_REQUIRED');
+  }
+  return null;
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -633,40 +645,32 @@ function htmlToText(html: string): string {
     .trim();
 }
 
-function isPrivateHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (h === 'localhost' || h === '::1' || h === '0.0.0.0') return true;
-  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h)) return true;
-  const m = h.match(/^172\.(\d+)\./);
-  if (m && Number(m[1]) >= 16 && Number(m[1]) <= 31) return true;
-  if (h.endsWith('.local') || h.endsWith('.internal')) return true;
-  return false;
-}
-
 /** Fetch a public http(s) URL as text with SSRF + size + timeout guards. */
-async function safeFetchText(rawUrl: string, timeoutMs = 12_000, fetchImpl: typeof fetch = fetch, userAgent = RESEARCH_UA): Promise<{ ok: true; url: string; contentType: string; text: string } | { ok: false; error: string }> {
-  let u: URL;
+export async function safeFetchText(rawUrl: string, timeoutMs = 12_000, fetchImpl: typeof fetch = fetch, userAgent = RESEARCH_UA, lookupImpl?: ValidatedLookup): Promise<{ ok: true; url: string; contentType: string; text: string } | { ok: false; error: string }> {
+  let hostname = '';
   try {
-    u = new URL(rawUrl);
+    hostname = new URL(rawUrl).hostname;
   } catch {
     return { ok: false, error: `Invalid URL "${rawUrl}".` };
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return { ok: false, error: 'Only http(s) URLs can be researched.' };
-  if (isPrivateHost(u.hostname)) return { ok: false, error: `Refusing to fetch private/local host "${u.hostname}".` };
   try {
-    const res = await fetchImpl(u.toString(), {
-      redirect: 'follow',
-      signal: AbortSignal.timeout(timeoutMs),
+    const { response: res, url } = await fetchPublicHttp(rawUrl, {
+      timeoutMs,
+      fetchImpl,
+      lookupImpl,
       headers: { 'User-Agent': userAgent, Accept: 'text/html,application/xhtml+xml,application/json,text/plain;q=0.9,*/*;q=0.5' },
     });
-    if (!res.ok) return { ok: false, error: `HTTP ${res.status} ${res.statusText} for ${u.hostname}` };
+    if (!res.ok) {
+      try { await res.body?.cancel(); } catch { /* ignore */ }
+      return { ok: false, error: `HTTP ${res.status} ${res.statusText} for ${hostname}` };
+    }
     const contentType = res.headers.get('content-type') ?? '';
     if (/application\/pdf|image\/|audio\/|video\/|octet-stream/i.test(contentType)) {
+      try { await res.body?.cancel(); } catch { /* ignore */ }
       return { ok: false, error: `URL returned ${contentType || 'binary content'}; only HTML/JSON/text pages can be read. Use the search snippets for PDFs.` };
     }
-    const buf = await res.arrayBuffer();
-    const text = new TextDecoder('utf-8', { fatal: false }).decode(buf.slice(0, 600_000));
-    return { ok: true, url: res.url || u.toString(), contentType, text };
+    const text = await readResponseWithLimit(res, 600_000, url, 'Response');
+    return { ok: true, url, contentType, text };
   } catch (e: any) {
     return { ok: false, error: `Fetch failed: ${e?.name === 'TimeoutError' ? 'timeout' : e?.message ?? String(e)}` };
   }
@@ -886,6 +890,51 @@ export async function webSearch(
   return { results: [], attempts };
 }
 
+const VFS_GREP_WORKER_SOURCE = String.raw`
+  const { parentPort, workerData } = require('node:worker_threads');
+  try {
+    const re = new RegExp(workerData.pattern, 'i');
+    const matches = [];
+    outer: for (const [path, content] of workerData.files) {
+      const lines = content.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        if (re.test(lines[i])) {
+          matches.push({ path, line: i + 1, text: lines[i].trim().slice(0, 160) });
+          if (matches.length >= 60) break outer;
+        }
+      }
+    }
+    parentPort.postMessage({ ok: true, matches });
+  } catch (error) {
+    parentPort.postMessage({ ok: false, error: String(error && error.message ? error.message : error) });
+  }
+`;
+
+function grepVfsWithWorker(pattern: string, files: Array<[string, string]>): Promise<{ ok: true; matches: Array<{ path: string; line: number; text: string }> } | { ok: false; error: string; errorCode: string }> {
+  return new Promise((resolvePromise) => {
+    const worker = new Worker(VFS_GREP_WORKER_SOURCE, { eval: true, workerData: { pattern, files } });
+    let settled = false;
+    const finish = (result: { ok: true; matches: Array<{ path: string; line: number; text: string }> } | { ok: false; error: string; errorCode: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      void worker.terminate();
+      resolvePromise(result);
+    };
+    const timer = setTimeout(() => {
+      finish({ ok: false, error: 'Regular expression search exceeded its execution deadline.', errorCode: 'ERR_REGEX_TIMEOUT' });
+    }, 250);
+    worker.once('message', (message: any) => {
+      if (message?.ok) finish({ ok: true, matches: message.matches });
+      else finish({ ok: false, error: 'Invalid regular expression.', errorCode: 'ERR_INVALID_ARGS' });
+    });
+    worker.once('error', () => finish({ ok: false, error: 'Could not execute VFS search.', errorCode: 'ERR_GREP_FAILED' }));
+    worker.once('exit', (code) => {
+      if (code !== 0 && !settled) finish({ ok: false, error: 'VFS search worker exited unexpectedly.', errorCode: 'ERR_GREP_FAILED' });
+    });
+  });
+}
+
 export const AGENT_TOOLS: AgentTool[] = [
   {
     name: 'get_project_summary',
@@ -1069,6 +1118,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     mutates: false,
     parallelSafe: true,
     handler: (ctx, args) => {
+      if (args.prefix && !isSafeVfsPath(args.prefix.replace(/\/$/, ''))) return fail('Unsafe VFS prefix.', 'ERR_INVALID_ARGS');
       const files = Object.entries(ctx.shadow.doc.firmware.files ?? {})
         .filter(([p]) => !args.prefix || p.startsWith(args.prefix))
         .map(([path, c]) => ({ path, bytes: c.length }));
@@ -1084,6 +1134,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     mutates: false,
     parallelSafe: true,
     handler: (ctx, args) => {
+      if (!isSafeVfsPath(args.path)) return fail('Unsafe path.', 'ERR_INVALID_ARGS');
       const content = ctx.shadow.doc.firmware.files[args.path];
       if (content === undefined) return fail(`File "${args.path}" not found in VFS.`, 'ERR_FILE_NOT_FOUND');
       const lines = content.split('\n');
@@ -1100,21 +1151,19 @@ export const AGENT_TOOLS: AgentTool[] = [
     kind: 'inspect',
     mutates: false,
     parallelSafe: true,
-    handler: (ctx, args) => {
-      let re: RegExp;
+    handler: async (ctx, args) => {
+      if (args.pathPrefix && !isSafeVfsPath(args.pathPrefix.replace(/\/$/, ''))) return fail('Unsafe VFS path prefix.', 'ERR_INVALID_ARGS');
+      if (args.pattern.length > 256) return fail('Regular expression is too long (max 256 characters).', 'ERR_INVALID_ARGS');
       try {
-        re = new RegExp(args.pattern, 'i');
+        new RegExp(args.pattern, 'i');
       } catch {
         return fail('Invalid regular expression.', 'ERR_INVALID_ARGS');
       }
-      const matches: Array<{ path: string; line: number; text: string }> = [];
-      for (const [path, content] of Object.entries(ctx.shadow.doc.firmware.files ?? {})) {
-        if (args.pathPrefix && !path.startsWith(args.pathPrefix)) continue;
-        content.split('\n').forEach((line, i) => {
-          if (re.test(line) && matches.length < 60) matches.push({ path, line: i + 1, text: line.trim().slice(0, 160) });
-        });
-      }
-      return ok({ matches }, `${matches.length} match(es)`);
+      const files = Object.entries(ctx.shadow.doc.firmware.files ?? {})
+        .filter(([path]) => !args.pathPrefix || path.startsWith(args.pathPrefix));
+      const result = await grepVfsWithWorker(args.pattern, files);
+      if (!result.ok) return result;
+      return ok({ matches: result.matches }, `${result.matches.length} match(es)`);
     },
   },
   {
@@ -1840,6 +1889,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     handler: (ctx, args) => {
       const blocked = guardMode(ctx, true);
       if (blocked) return blocked;
+      if (!isSafeVfsPath(args.path)) return fail('Unsafe path.', 'ERR_INVALID_ARGS');
       const content = ctx.shadow.doc.firmware.files[args.path];
       if (content === undefined) return fail(`File "${args.path}" not found.`, 'ERR_FILE_NOT_FOUND');
       const occurrences = content.split(args.find).length - 1;
@@ -1865,6 +1915,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     handler: (ctx, args) => {
       const blocked = guardMode(ctx, true);
       if (blocked) return blocked;
+      if (!isSafeVfsPath(args.path)) return fail('Unsafe path.', 'ERR_INVALID_ARGS');
       if (ctx.shadow.doc.firmware.files[args.path] === undefined) return fail(`File "${args.path}" not found.`, 'ERR_FILE_NOT_FOUND');
       delete ctx.shadow.doc.firmware.files[args.path];
       return ok({ path: args.path }, `deleted ${args.path}`);
@@ -1888,6 +1939,10 @@ export const AGENT_TOOLS: AgentTool[] = [
     handler: (ctx, args) => {
       const blocked = guardMode(ctx, true);
       if (blocked) return blocked;
+      if (args.installNow) {
+        const externalBlocked = guardExternalExecution(ctx);
+        if (externalBlocked) return externalBlocked;
+      }
       const lib = args.library.trim();
       if (!/^[A-Za-z0-9][A-Za-z0-9 _.-]{0,79}$/.test(lib)) {
         return fail(`Invalid library name "${lib}".`, 'ERR_INVALID_ARGS');
@@ -1895,7 +1950,7 @@ export const AGENT_TOOLS: AgentTool[] = [
       const libs = new Set(ctx.shadow.doc.firmware.libraries ?? []);
       libs.add(lib);
       ctx.shadow.doc.firmware.libraries = [...libs].sort();
-      if (args.installNow && process.env.AGENT_ALLOW_EXTERNAL_TOOLS !== 'false') {
+      if (args.installNow) {
         const res = spawnSync('arduino-cli', ['lib', 'install', '--', lib], { encoding: 'utf8', timeout: 45_000 });
         if (res.error) {
           return ok(
@@ -1947,6 +2002,7 @@ export const AGENT_TOOLS: AgentTool[] = [
     handler: (ctx, args) => {
       const blocked = guardMode(ctx, true);
       if (blocked) return blocked;
+      if (!isSafeVfsPath(args.path)) return fail('Unsafe path.', 'ERR_INVALID_ARGS');
       const content = ctx.shadow.doc.firmware.files[args.path];
       if (content === undefined) return fail(`File "${args.path}" not found.`, 'ERR_FILE_NOT_FOUND');
       const formatted = content
@@ -2547,9 +2603,8 @@ export const AGENT_TOOLS: AgentTool[] = [
     kind: 'inspect',
     mutates: false,
     handler: (ctx, args) => {
-      if (process.env.AGENT_ALLOW_EXTERNAL_TOOLS === 'false') {
-        return fail('External tools are disabled on this server (AGENT_ALLOW_EXTERNAL_TOOLS=false).', 'ERR_EXTERNAL_DISABLED');
-      }
+      const externalBlocked = guardExternalExecution(ctx);
+      if (externalBlocked) return externalBlocked;
       if (args.tool === 'check_toolchains') {
         const bins = ['arduino-cli', 'python3', 'node', 'qemu-system-xtensa', 'blender'];
         const found: Record<string, string | null> = {};

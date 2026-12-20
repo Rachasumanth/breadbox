@@ -1,9 +1,12 @@
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { catalog } from '@breadbox/catalog';
 import { getTemplate } from '@breadbox/projects';
 import { verifyProject } from '@breadbox/verifiers';
-import { compileFirmware } from './compile.js';
-import { detectQemu, Esp32QemuRuntime, mergeEsp32FlashImage } from './qemu.js';
+import { clearCompileCache, compileFirmware } from './compile.js';
+import { buildEsp32QemuArgs, detectQemu, Esp32QemuRuntime, mergeEsp32FlashImage } from './qemu.js';
 
 const qemu = detectQemu();
 
@@ -30,6 +33,102 @@ describe('ESP32 QEMU flash image merge', () => {
     expect(() =>
       mergeEsp32FlashImage({ bootloader: new Uint8Array(10), partitions: new Uint8Array(10), app: new Uint8Array(0x20000), flashSizeBytes: 0x20000 }),
     ).toThrow(/does not fit/);
+  });
+});
+
+describe('compiler workspace containment and cache bounds', () => {
+  it('rejects Python source paths that resolve outside the temporary workspace', async () => {
+    const res = await compileFirmware({
+      board: 'esp32-devkit-v1',
+      boardInstanceId: 'esp32',
+      language: 'python',
+      entry: 'firmware/esp32/main.py',
+      files: {
+        'firmware/esp32/main.py': 'print("safe")\n',
+        'firmware/esp32/../../outside.py': 'print("must not be written")\n',
+      },
+    });
+    expect(res.success).toBe(false);
+    expect(res.diagnostics.some((d) => d.code === 'FW_INVALID_PATH')).toBe(true);
+  });
+
+  it('rejects VFS library paths that resolve outside their temporary library directory', async () => {
+    const res = await compileFirmware({
+      board: 'arduino-uno-r3',
+      entry: 'src/main.cpp',
+      vfs: true,
+      files: {
+        'src/main.cpp': 'void setup() {}\nvoid loop() {}\n',
+        'lib/Unsafe/../../../../outside.h': '#define OUTSIDE 1\n',
+      },
+    });
+    expect(res.success).toBe(false);
+    expect(res.diagnostics.map((d) => d.code)).toEqual(['FW_INVALID_PATH']);
+  });
+
+  it('bounds the compile cache and promotes cache hits in LRU order', async () => {
+    clearCompileCache();
+    const dir = mkdtempSync(join(tmpdir(), 'breadbox-fake-cli-'));
+    const cli = join(dir, 'arduino-cli');
+    const previousCli = process.env.BREADBOX_ARDUINO_CLI;
+    writeFileSync(
+      cli,
+      `#!/usr/bin/env bash
+set -eu
+out=
+last=
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == "--output-dir" ]]; then
+    out="$2"
+    shift 2
+  else
+    last="$1"
+    shift
+  fi
+done
+name=$(basename "$last")
+printf ':00000001FF\\n' > "$out/$name.ino.hex"
+echo 'Sketch uses 100 bytes (0%) of program storage space. Maximum is 32256 bytes.'
+echo 'Global variables use 10 bytes (0%) of dynamic memory. Maximum is 2048 bytes.'
+`,
+      'utf8',
+    );
+    chmodSync(cli, 0o755);
+    process.env.BREADBOX_ARDUINO_CLI = cli;
+    const build = (marker: string) =>
+      compileFirmware({
+        board: 'arduino-uno-r3',
+        entry: 'sketch.ino',
+        files: { 'sketch.ino': `// ${marker}\nvoid setup() {}\nvoid loop() {}\n` },
+      });
+    try {
+      expect((await build('a')).cached).toBe(false);
+      expect((await build('b')).cached).toBe(false);
+      expect((await build('a')).cached).toBe(true);
+      for (let i = 0; i < 30; i++) expect((await build(`filler-${i}`)).cached).toBe(false);
+      // The 33rd distinct result evicts b, not the recently used a.
+      expect((await build('c')).cached).toBe(false);
+      expect((await build('a')).cached).toBe(true);
+      expect((await build('b')).cached).toBe(false);
+      expect((await build('c')).cached).toBe(true);
+    } finally {
+      clearCompileCache();
+      if (previousCli === undefined) delete process.env.BREADBOX_ARDUINO_CLI;
+      else process.env.BREADBOX_ARDUINO_CLI = previousCli;
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
+describe('ESP32 QEMU network isolation', () => {
+  it('disables guest networking by default and requires explicit opt-in', () => {
+    const isolated = buildEsp32QemuArgs({ firmwareBin: '/tmp/esp32.bin' });
+    const nic = isolated.indexOf('-nic');
+    expect(isolated[nic + 1]).toBe('none');
+    expect(isolated).not.toContain('user,model=open_eth');
+
+    const networked = buildEsp32QemuArgs({ firmwareBin: '/tmp/esp32.bin', allowNetwork: true });
+    expect(networked[networked.indexOf('-nic') + 1]).toBe('user,model=open_eth');
   });
 });
 
@@ -63,7 +162,7 @@ describe.skipIf(!qemu.available)('ESP32 QEMU runtime (qemu-system-xtensa, esp32 
     const rt = new Esp32QemuRuntime({ flashImage, qemuBin: qemu.binary });
     try {
       rt.start();
-      const booted = await rt.waitForSerial(/ESP32 ready/, 15_000);
+      const booted = await rt.waitForBoot(15_000);
       expect(booted, `serial so far: ${rt.readSerial().slice(-500)}`).toBe(true);
       await rt.runFor(1700);
       const serial = rt.readSerial();

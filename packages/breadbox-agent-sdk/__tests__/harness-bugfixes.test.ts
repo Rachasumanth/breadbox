@@ -211,25 +211,29 @@ describe('Harness bugfixes regression suite', () => {
       expect(r.errorCode).toBe('ERR_INVALID_ARGS');
     }
 
-    const guideCtx = makeCtx(makeBlankDoc(), 'guide');
-    const guidePy = await TOOL_BY_NAME.run_external_tool.handler(guideCtx, {
-      tool: 'python_calc',
-      code: 'print(1+1)',
-    });
-    expect(guidePy.ok).toBe(false);
-    expect(guidePy.errorCode).toBe('ERR_GUIDE_READONLY');
-
+    const previousExternal = process.env.AGENT_ALLOW_EXTERNAL_TOOLS;
     const prevSecret = process.env.TEST_HARNESS_SECRET_KEY;
+    process.env.AGENT_ALLOW_EXTERNAL_TOOLS = 'true';
     process.env.TEST_HARNESS_SECRET_KEY = 'super-secret-value';
+    ctx.user = { id: 'verified-user', email: 'verified@example.com', verifiedEmail: true };
+    const guideCtx = makeCtx(makeBlankDoc(), 'guide', { user: ctx.user });
     try {
+      const guidePy = await TOOL_BY_NAME.run_external_tool.handler(guideCtx, {
+        tool: 'python_calc',
+        code: 'print(1+1)',
+      });
+      expect(guidePy.ok).toBe(false);
+      expect(guidePy.errorCode).toBe('ERR_GUIDE_READONLY');
+
       const pyRes = await TOOL_BY_NAME.run_external_tool.handler(ctx, {
         tool: 'python_calc',
         code: 'import os; print("SECRET=" + str(os.environ.get("TEST_HARNESS_SECRET_KEY")))',
       });
-      if (pyRes.ok) {
-        expect((pyRes.data as any).stdout).toBe('SECRET=None');
-      }
+      expect(pyRes.ok).toBe(true);
+      expect((pyRes.data as any).stdout).toBe('SECRET=None');
     } finally {
+      if (previousExternal === undefined) delete process.env.AGENT_ALLOW_EXTERNAL_TOOLS;
+      else process.env.AGENT_ALLOW_EXTERNAL_TOOLS = previousExternal;
       if (prevSecret === undefined) delete process.env.TEST_HARNESS_SECRET_KEY;
       else process.env.TEST_HARNESS_SECRET_KEY = prevSecret;
     }

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir, homedir } from 'node:os';
-import { join, basename } from 'node:path';
+import { join, basename, resolve, sep } from 'node:path';
 import type { Diagnostic } from '@breadbox/schema';
 
 export const BOARD_FQBN: Record<string, string> = {
@@ -336,10 +336,49 @@ function findEsp32BootApp0(): string | undefined {
   return undefined;
 }
 
+const MAX_COMPILE_CACHE_ENTRIES = 32;
 const cache = new Map<string, CompileResult>();
 
 export function clearCompileCache(): void {
   cache.clear();
+}
+
+function getCachedCompileResult(hash: string): CompileResult | undefined {
+  const hit = cache.get(hash);
+  if (!hit) return undefined;
+  // Map iteration order is insertion order; reinsert hits to maintain LRU order.
+  cache.delete(hash);
+  cache.set(hash, hit);
+  return hit;
+}
+
+function cacheCompileResult(hash: string, result: CompileResult): void {
+  cache.delete(hash);
+  cache.set(hash, result);
+  while (cache.size > MAX_COMPILE_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+}
+
+/** Resolve a user-controlled relative path without allowing it to escape its workspace root. */
+function resolveWorkspacePath(root: string, relativePath: string): string | undefined {
+  const resolvedRoot = resolve(root);
+  const target = resolve(resolvedRoot, relativePath);
+  if (target === resolvedRoot || !target.startsWith(resolvedRoot + sep)) return undefined;
+  return target;
+}
+
+function invalidPathDiagnostic(path: string): Diagnostic {
+  return {
+    code: 'FW_INVALID_PATH',
+    severity: 'error',
+    title: 'Invalid firmware path',
+    message: `Firmware path "${path}" resolves outside the temporary compile workspace.`,
+    anchors: [],
+    data: { file: basename(path) },
+  };
 }
 
 function parseCompilerOutput(stderr: string, stdout: string): Diagnostic[] {
@@ -397,8 +436,7 @@ async function compilePython(input: CompileInput, started: number, signal?: Abor
     if (prefix && path.startsWith(prefix)) pyFiles[path.slice(prefix.length)] = content;
     else if (!path.includes('/')) pyFiles[path] = content;
   }
-  const mainPath = Object.keys(pyFiles).find((p) => /(^|\/)main\.py$/.test(p)) ?? Object.keys(pyFiles).find((p) => /\.py$/.test(p));
-  if (!mainPath) {
+  if (Object.keys(pyFiles).length === 0) {
     return {
       success: false,
       diagnostics: [{ code: 'FW_NO_SOURCE', severity: 'error', title: 'No Python source file', message: 'Create src/main.py (MicroPython) or src/code.py (CircuitPython) to compile.', anchors: [] }],
@@ -409,18 +447,22 @@ async function compilePython(input: CompileInput, started: number, signal?: Abor
       framework: input.framework ?? 'micropython',
     };
   }
-  const mainContent = pyFiles[mainPath];
   const diagnostics: Diagnostic[] = [];
   // Syntax-check every Python file with the real CPython parser.
   const work = mkdtempSync(join(tmpdir(), 'breadbox-py-'));
+  const resolvedFiles: Array<{ rel: string; content: string; file: string }> = [];
   try {
     for (const [rel, content] of Object.entries(pyFiles)) {
-      const file = join(work, rel.replace(/[^a-zA-Z0-9_./-]/g, '_'));
+      const file = resolveWorkspacePath(work, rel.replace(/[^a-zA-Z0-9_./-]/g, '_'));
+      if (!file) {
+        diagnostics.push(invalidPathDiagnostic(rel));
+        continue;
+      }
       mkdirSync(join(file, '..'), { recursive: true });
       writeFileSync(file, content, 'utf8');
+      resolvedFiles.push({ rel, content, file });
     }
-    for (const [rel] of Object.entries(pyFiles)) {
-      const file = join(work, rel.replace(/[^a-zA-Z0-9_./-]/g, '_'));
+    for (const { rel, file } of resolvedFiles) {
       const check = await runCommand('python3', ['-c', 'import ast,sys; ast.parse(open(sys.argv[1]).read())', file], { timeoutMs: 15_000, signal });
       if (check.error) {
         diagnostics.push({
@@ -454,6 +496,19 @@ async function compilePython(input: CompileInput, started: number, signal?: Abor
       /* ignore */
     }
   }
+  const mainPath = resolvedFiles.find(({ rel }) => /(^|\/)main\.py$/.test(rel))?.rel ?? resolvedFiles[0]?.rel;
+  if (!mainPath) {
+    return {
+      success: false,
+      diagnostics,
+      stderr: diagnostics.map((d) => d.message).join('\n'),
+      cached: false,
+      durationMs: Date.now() - started,
+      language: 'python',
+      framework: input.framework ?? 'micropython',
+    };
+  }
+  const mainContent = pyFiles[mainPath];
   const success = diagnostics.every((d) => d.severity !== 'error');
   const sizeBytes = Buffer.byteLength(mainContent, 'utf8');
   const pyBase64 = Buffer.from(mainContent, 'utf8').toString('base64');
@@ -470,7 +525,7 @@ async function compilePython(input: CompileInput, started: number, signal?: Abor
     language: 'python',
     framework: input.framework ?? 'micropython',
     artifacts: [{ name: mainPath.split('/').pop() ?? 'main.py', format: 'py', sizeBytes, base64: pyBase64 }],
-    buildLog: success ? [`[python] syntax check passed: ${Object.keys(pyFiles).length} file(s), ${sizeBytes} bytes`] : diagnostics.map((d) => `[error] ${d.message}`),
+    buildLog: success ? [`[python] syntax check passed: ${resolvedFiles.length} file(s), ${sizeBytes} bytes`] : diagnostics.map((d) => `[error] ${d.message}`),
   };
 }
 
@@ -505,9 +560,9 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
   const hash = createHash('sha256')
     .update(`${fqbn}|${input.entry}|${input.boardInstanceId ?? ''}|${librariesKey}|${sortedFiles}`)
     .digest('hex');
-  if (opts.useCache !== false && cache.has(hash)) {
-    const hit = cache.get(hash)!;
-    return { ...hit, cached: true, durationMs: 0 };
+  if (opts.useCache !== false) {
+    const hit = getCachedCompileResult(hash);
+    if (hit) return { ...hit, cached: true, durationMs: 0 };
   }
 
   const work = mkdtempSync(join(tmpdir(), 'breadbox-compile-'));
@@ -521,6 +576,7 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     const isVfs = !!input.vfs || Object.keys(input.files).some((k) => k.includes('/'));
     const boardPrefix = input.boardInstanceId ? `firmware/${input.boardInstanceId}/` : 'firmware/';
     let mainVfsPath: string | undefined;
+    const vfsPathDiagnostics: Diagnostic[] = [];
     if (isVfs) {
       const vfs = input.files;
       // Main source becomes <sketchName>.ino so arduino-cli recognizes the sketch.
@@ -548,15 +604,30 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
           const libRel = rel.slice(4);
           const libName = libRel.split('/')[0];
           if (/\.(h|hpp|cpp|c)$/i.test(libRel) && libName) {
-            const libDir = join(libsDir, libName);
-            mkdirSync(libDir, { recursive: true });
+            const libDir = resolveWorkspacePath(libsDir, libName);
             const sub = libRel.split('/').slice(1).join('/') || basename(libRel);
-            const target = join(libDir, sub);
+            const target = libDir ? resolveWorkspacePath(libDir, sub) : undefined;
+            if (!libDir || !target) {
+              vfsPathDiagnostics.push(invalidPathDiagnostic(path));
+              continue;
+            }
+            mkdirSync(libDir, { recursive: true });
             mkdirSync(join(target, '..'), { recursive: true });
             writeFileSync(target, content, 'utf8');
             if (/\.h$/i.test(libRel)) writeFileSync(join(sketchDir, basename(libRel)), content, 'utf8');
           }
         }
+      }
+      if (vfsPathDiagnostics.length > 0) {
+        return {
+          success: false,
+          diagnostics: vfsPathDiagnostics,
+          stderr: vfsPathDiagnostics.map((d) => d.message).join('\n'),
+          cached: false,
+          durationMs: Date.now() - started,
+          language: 'cpp',
+          framework: input.framework ?? 'arduino',
+        };
       }
       if (mainContent === undefined) {
         mainContent = vfs[input.entry] ?? '';
@@ -745,7 +816,7 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
       cached: false,
       durationMs: Date.now() - started,
     };
-    if (success) cache.set(hash, result);
+    if (success) cacheCompileResult(hash, result);
     return result;
   } finally {
     try {

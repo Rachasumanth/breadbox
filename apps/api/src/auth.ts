@@ -10,7 +10,7 @@
  * direct link. Zero third-party OAuth.
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import type { ProjectDoc } from '@breadbox/schema';
+import { validateProjectDoc, type ProjectDoc } from '@breadbox/schema';
 import {
   consumeMagicLink,
   countRecentOtps,
@@ -20,9 +20,8 @@ import {
   createSession,
   createVerifiedUser,
   deleteSession,
-  findUserById,
+  getProjectMeta,
   getUserBySession,
-  sha256,
   verifyOtpCode,
   type DbUser,
 } from './db.js';
@@ -30,14 +29,20 @@ import {
 export const SESSION_COOKIE = 'breadbox_session';
 
 export function parseCookies(header: string | undefined): Record<string, string> {
-  const out: Record<string, string> = {};
+  const out: Record<string, string> = Object.create(null) as Record<string, string>;
   if (!header) return out;
   for (const part of header.split(';')) {
     const idx = part.indexOf('=');
     if (idx < 0) continue;
     const k = part.slice(0, idx).trim();
     const v = part.slice(idx + 1).trim();
-    if (k) out[k] = decodeURIComponent(v);
+    if (!k) continue;
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      // A malformed cookie must not turn an otherwise valid request into a 500.
+      // Ignore just that cookie and continue parsing the rest of the header.
+    }
   }
   return out;
 }
@@ -54,12 +59,17 @@ export function authUserFromRequest(req: FastifyRequest): DbUser | undefined {
   return getUserBySession(sessionTokenFromRequest(req));
 }
 
+function sessionCookieSecureAttribute(): string {
+  return process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true' ? '; Secure' : '';
+}
+
 export function setSessionCookie(reply: FastifyReply, token: string, maxAgeDays = 30): void {
-  const secure = process.env.NODE_ENV === 'production' || process.env.COOKIE_SECURE === 'true' ? '; Secure' : '';
-  reply.header('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeDays * 24 * 3600}${secure}`);
+  reply.header('Set-Cookie', `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAgeDays * 24 * 3600}${sessionCookieSecureAttribute()}`);
 }
 export function clearSessionCookie(reply: FastifyReply): void {
-  reply.header('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`);
+  // Clearing must use the same Secure attribute as creation or browsers may
+  // retain the original cookie, leaving the session active in the browser.
+  reply.header('Set-Cookie', `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${sessionCookieSecureAttribute()}`);
 }
 
 export function isVerified(user: DbUser | undefined): user is DbUser {
@@ -98,14 +108,42 @@ export function requireVerifiedHook(req: FastifyRequest, reply: FastifyReply, do
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const RATE_LIMIT_PRUNE_MS = 60 * 1000;
 const ipHits = new Map<string, number[]>();
-function rateLimitIp(ip: string, max = 30, windowMs = 10 * 60 * 1000): boolean {
+let lastRateLimitPrune = Number.NEGATIVE_INFINITY;
+
+function pruneRateLimitHits(now: number): void {
+  if (now - lastRateLimitPrune < RATE_LIMIT_PRUNE_MS && ipHits.size < 1000) return;
+  for (const [key, hits] of ipHits) {
+    const active = hits.filter((t) => now - t < RATE_LIMIT_WINDOW_MS);
+    if (active.length > 0) ipHits.set(key, active);
+    else ipHits.delete(key);
+  }
+  lastRateLimitPrune = now;
+}
+
+function rateLimitIp(ip: string, max = 30, windowMs = RATE_LIMIT_WINDOW_MS): boolean {
   const now = Date.now();
+  pruneRateLimitHits(now);
   const arr = (ipHits.get(ip) ?? []).filter((t) => now - t < windowMs);
-  if (arr.length >= max) return false;
+  if (arr.length >= max) {
+    // Store the filtered list even when rejecting so expired entries do not
+    // linger indefinitely for a frequently blocked client.
+    ipHits.set(ip, arr);
+    return false;
+  }
   arr.push(now);
   ipHits.set(ip, arr);
   return true;
+}
+
+function safeLocalRedirect(value: unknown): string {
+  if (typeof value !== 'string') return '/';
+  // A leading // (or /\ for browser URL parsers) is protocol-relative, not a
+  // local path. Control characters are rejected for the same reason.
+  if (!value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\') || /[\u0000-\u001f\u007f]/.test(value)) return '/';
+  return value;
 }
 
 function hasMailer(): boolean {
@@ -160,7 +198,8 @@ export function registerAuthRoutes(app: FastifyInstance, hooks: AuthHooks): void
     return { user: user ?? null };
   });
 
-  app.post('/api/auth/guest', async (_req, reply) => {
+  app.post('/api/auth/guest', async (req, reply) => {
+    if (!rateLimitIp(`guest:${req.ip}`)) return reply.code(429).send({ error: 'Too many requests — try again in a few minutes.' });
     const user = createGuestUser();
     const session = createSession(user.id, 7);
     setSessionCookie(reply, session.token, 7);
@@ -187,30 +226,44 @@ export function registerAuthRoutes(app: FastifyInstance, hooks: AuthHooks): void
   });
 
   app.post('/api/auth/verify-otp', async (req, reply) => {
-    const body = (req.body ?? {}) as { email?: string; code?: string; migrateProject?: ProjectDoc };
+    if (!rateLimitIp(`verify-otp:${req.ip}`)) return reply.code(429).send({ error: 'Too many requests — try again in a few minutes.' });
+    const body = (req.body ?? {}) as { email?: string; code?: string; migrateProject?: unknown };
     const email = (body.email ?? '').trim().toLowerCase();
     const code = (body.code ?? '').trim();
     if (!EMAIL_RE.test(email)) return reply.code(400).send({ error: 'Enter a valid email address.' });
     if (!/^\d{6}$/.test(code)) return reply.code(400).send({ error: 'Enter the 6-digit code from your email.' });
+
+    let migration: ProjectDoc | undefined;
+    if (body.migrateProject !== undefined) {
+      const validation = validateProjectDoc(body.migrateProject);
+      if (!validation.ok || !validation.doc) return reply.code(422).send({ error: 'Invalid project document', issues: validation.issues });
+      migration = validation.doc;
+    }
+
     const check = verifyOtpCode(email, code);
     if (!check.ok) return reply.code(400).send({ error: check.error ?? 'Invalid code.' });
     const user = createVerifiedUser(email);
-    const session = createSession(user.id, 30);
-    setSessionCookie(reply, session.token, 30);
 
-    let migratedProjectId: string | undefined;
-    if (body.migrateProject && typeof body.migrateProject === 'object') {
-      const doc = structuredClone(body.migrateProject);
-      if (doc?.id && doc?.meta && doc?.components) {
-        doc.meta.ownerId = user.id;
-        doc.meta.updatedAt = new Date().toISOString();
-        hooks.saveProject(doc.id, doc);
-        hooks.ensureProjectMeta(doc.id, doc.meta.name, user.id);
-        hooks.addProjectMember(doc.id, user.id, 'owner');
-        migratedProjectId = doc.id;
+    if (migration) {
+      const existing = hooks.getProject(migration.id);
+      const existingMeta = getProjectMeta(migration.id);
+      const docOwnedByAnotherUser = existing !== undefined && existing.meta.ownerId !== user.id;
+      const metaOwnedByAnotherUser = existingMeta !== undefined && existingMeta.owner_id !== user.id;
+      if (docOwnedByAnotherUser || metaOwnedByAnotherUser) {
+        return reply.code(403).send({ error: 'Cannot migrate a project owned by another user.', code: 'PROJECT_OWNERSHIP_CONFLICT' });
       }
     }
-    return { user, migratedProjectId, expiresAt: session.expiresAt };
+
+    if (migration) {
+      migration.meta.ownerId = user.id;
+      migration.meta.updatedAt = new Date().toISOString();
+      hooks.saveProject(migration.id, migration);
+      hooks.ensureProjectMeta(migration.id, migration.meta.name, user.id);
+      hooks.addProjectMember(migration.id, user.id, 'owner');
+    }
+    const session = createSession(user.id, 30);
+    setSessionCookie(reply, session.token, 30);
+    return { user, migratedProjectId: migration?.id, expiresAt: session.expiresAt };
   });
 
   app.post('/api/auth/magic-link', async (req, reply) => {
@@ -220,7 +273,7 @@ export function registerAuthRoutes(app: FastifyInstance, hooks: AuthHooks): void
     if (!rateLimitIp(req.ip)) return reply.code(429).send({ error: 'Too many requests — try again in a few minutes.' });
     if (countRecentOtps(email) >= 5) return reply.code(429).send({ error: 'Too many requests — wait 10 minutes.' });
     const { token, expiresAt } = createMagicLink(email);
-    const redirect = body.redirect && body.redirect.startsWith('/') ? body.redirect : '/';
+    const redirect = safeLocalRedirect(body.redirect);
     const link = `${process.env.PUBLIC_ORIGIN ?? 'http://localhost:5173'}/api/auth/magic?token=${encodeURIComponent(token)}&redirect=${encodeURIComponent(redirect)}`;
     const mail = await sendMail(email, 'Your Breadbox magic sign-in link', `Sign in to Breadbox: ${link}\n\nThis link expires in 15 minutes and can be used once.`);
     const showDev = devMode && devLogOtp && !hasMailer();
@@ -236,7 +289,7 @@ export function registerAuthRoutes(app: FastifyInstance, hooks: AuthHooks): void
     const user = createVerifiedUser(result.email);
     const session = createSession(user.id, 30);
     setSessionCookie(reply, session.token, 30);
-    const target = q.redirect && q.redirect.startsWith('/') ? q.redirect : '/';
+    const target = safeLocalRedirect(q.redirect);
     return reply.redirect(target);
   });
 

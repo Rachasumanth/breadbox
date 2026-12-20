@@ -3,7 +3,7 @@ import { catalog } from '@breadbox/catalog';
 import { getTemplate } from '@breadbox/projects';
 import { generateCad } from './index.js';
 
-describe('parametric CAD + DFM (build123d + trimesh)', () => {
+describe('parametric CAD + DFM', () => {
   it('generates a watertight mounting plate with holes for mount frames and corners', () => {
     const doc = getTemplate('line-follower')!;
     const res = generateCad(doc, catalog, 'plate', { thicknessMm: 3, marginMm: 10 });
@@ -17,12 +17,13 @@ describe('parametric CAD + DFM (build123d + trimesh)', () => {
     expect(holes.filter((h) => h.componentId === 'uno').length).toBe(4);
     expect(holes.filter((h) => h.componentId === 'driver').length).toBe(4);
     expect(holes.filter((h) => h.componentId === 'corner').length).toBe(4);
-    // STL (binary) and STEP payloads decode to real files
     const stl = Buffer.from(res.stlBase64!, 'base64');
     expect(stl.length).toBeGreaterThan(84);
     expect(stl.readUInt32LE(80)).toBe(res.dfm!.triangles);
-    const step = Buffer.from(res.stepBase64!, 'base64').toString('utf8');
-    expect(step).toContain('ISO-10303-21');
+    // The mesh kernel must not masquerade a comment-only header as a STEP model.
+    expect(res.stepBase64).toBeUndefined();
+    expect(res.stepUnavailableReason).toMatch(/Exact STEP \(B-rep\) export is unavailable/);
+    expect(res.diagnostics.some((d) => d.code === 'STEP_UNAVAILABLE' && d.severity === 'info')).toBe(true);
     expect(res.diagnostics.filter((d) => d.severity === 'error')).toEqual([]);
   }, 60_000);
 

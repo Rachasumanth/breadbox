@@ -47,6 +47,10 @@ export interface NormalizedCustomSpec {
 const TYPES: CadPrimitiveType[] = ['box', 'cylinder', 'sphere', 'cone', 'torus'];
 const OPS: CadBooleanOperation[] = ['add', 'subtract', 'intersect'];
 
+/** Keep user-supplied geometry within predictable kernel and meshing limits. */
+export const MAX_CUSTOM_PRIMITIVE_DIMENSION_MM = 1_000;
+export const MAX_CUSTOM_PRIMITIVE_SEGMENTS = 128;
+
 function vec3(value: unknown, label: string, fallback: [number, number, number]): [number, number, number] {
   if (value === undefined) return fallback;
   if (!Array.isArray(value) || value.length !== 3 || value.some((n) => typeof n !== 'number' || !Number.isFinite(n))) {
@@ -79,6 +83,9 @@ export function normalizeCustomSpec(spec: CustomCadSpec | undefined): Normalized
     if (size.length !== expectedLen) {
       throw new Error(`${label} (${p.type}) size must have ${expectedLen} value(s), got ${size.length}.`);
     }
+    if (size.some((n: number) => n > MAX_CUSTOM_PRIMITIVE_DIMENSION_MM)) {
+      throw new Error(`${label} (${p.type}) dimensions must not exceed ${MAX_CUSTOM_PRIMITIVE_DIMENSION_MM} mm.`);
+    }
     if (p.type === 'torus' && size[0] <= size[1]) {
       throw new Error(`${label} (torus) requires majorRadius > minorRadius.`);
     }
@@ -90,8 +97,8 @@ export function normalizeCustomSpec(spec: CustomCadSpec | undefined): Normalized
       throw new Error(`${label} must use operation "add" because it is the base solid.`);
     }
     const segments = p.segments === undefined ? 32 : Number(p.segments);
-    if (!Number.isFinite(segments) || segments < 6 || segments > 256) {
-      throw new Error(`${label} segments must be a number between 6 and 256.`);
+    if (!Number.isFinite(segments) || segments < 6 || segments > MAX_CUSTOM_PRIMITIVE_SEGMENTS) {
+      throw new Error(`${label} segments must be a number between 6 and ${MAX_CUSTOM_PRIMITIVE_SEGMENTS}.`);
     }
     const name = typeof p.name === 'string' && p.name.trim() ? p.name.trim() : undefined;
     return {

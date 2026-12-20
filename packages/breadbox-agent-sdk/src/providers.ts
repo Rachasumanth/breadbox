@@ -704,6 +704,10 @@ export class LocalFallbackProvider implements ModelProvider {
         calls.push(mk('generate_chassis', { thicknessMm: 3, marginMm: 8, filletMm: 6, slotCount: 2 }, calls.length));
         return finish('');
       }
+      if (!has('mount_components_on_chassis') && toolNames.has('mount_components_on_chassis')) {
+        calls.push(mk('mount_components_on_chassis', { thicknessMm: 3, marginMm: 8, columns: 2 }, calls.length));
+        return finish('');
+      }
       if (!has('sync_pins_header') && toolNames.has('sync_pins_header')) {
         calls.push(mk('sync_pins_header', {}, calls.length));
         return finish('');
@@ -828,6 +832,10 @@ export class LocalFallbackProvider implements ModelProvider {
       const doStandoffs = /standoff/.test(lower);
       if (!doEnclosure && !doStandoffs && !has('generate_chassis') && toolNames.has('generate_chassis')) {
         calls.push(mk('generate_chassis', { thicknessMm: 3, marginMm: 8, filletMm: 6, slotCount: 2 }, calls.length));
+        return finish('');
+      }
+      if (!doEnclosure && !doStandoffs && !has('mount_components_on_chassis') && toolNames.has('mount_components_on_chassis')) {
+        calls.push(mk('mount_components_on_chassis', { thicknessMm: 3, marginMm: 8, columns: 2 }, calls.length));
         return finish('');
       }
       if (doStandoffs && !has('generate_standoffs_and_mounts') && toolNames.has('generate_standoffs_and_mounts')) {

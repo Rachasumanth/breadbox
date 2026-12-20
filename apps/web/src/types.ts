@@ -81,10 +81,13 @@ export interface ProjectDoc {
   wires: Record<string, Wire>;
   firmware: {
     board: string;
-    framework: 'arduino';
+    framework: 'arduino' | 'micropython' | 'circuitpython' | 'esp-idf';
     files: Record<string, string>;
     entry: string;
     libraries: string[];
+    vfs?: boolean;
+    language?: 'cpp' | 'python';
+    activeBoardId?: string;
   };
   simulation?: any;
   build?: any;

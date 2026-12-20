@@ -19,10 +19,19 @@ import {
   type StagedProposal,
 } from '@breadbox/agent-sdk';
 
+export interface AgentRuntimeUser {
+  id?: string;
+  email?: string | null;
+  verifiedEmail?: boolean;
+  isAnonymous?: boolean;
+}
+
 export interface AgentRuntimeOptions {
   catalog?: typeof defaultCatalog;
   env?: NodeJS.ProcessEnv;
-  getUser?: (req: any) => { id?: string; email?: string | null; verifiedEmail?: boolean } | null;
+  getUser?: (req: any) => AgentRuntimeUser | null;
+  /** Optional deployment-specific authorization override for shared skill mutations. */
+  canManageSkills?: (user: AgentRuntimeUser, req: any) => boolean;
   /** Optional provider factory override (used by tests to script model responses). */
   resolveProvider?: (env: NodeJS.ProcessEnv, requested?: string) => ModelProvider;
 }
@@ -44,7 +53,7 @@ export interface AgentRunRequestBody {
   /** Persistent goal automatically included in every run until cleared (max 500 chars). */
   goal?: string;
   maxTurns?: number;
-  /** @deprecated Accepted for backwards compatibility but ignored: token budget enforcement was removed. */
+  /** Maximum cumulative prompt + completion tokens for this run. */
   maxTotalTokens?: number;
   maxCostUsd?: number;
   sessionId?: string;
@@ -67,6 +76,8 @@ interface ActiveRun {
   steerQueue: string[];
   pendingScreenshots: Map<string, PendingScreenshot>;
   startedAt: number;
+  /** Fastify-derived peer IP for the shared anonymous/unverified concurrency cap. */
+  guestIp?: string;
   /** Capped event log for GET /api/agent/session/:id polling. */
   events: AgentEvent[];
   /** Monotonic queue drained by the SSE pump (never shifted while streaming). */
@@ -79,7 +90,17 @@ interface CompletedRun {
   ownerId: string;
 }
 
-const MAX_ACTIVE_RUNS_PER_USER = 2;
+const DEFAULT_MAX_ACTIVE_RUNS_PER_USER = 2;
+const DEFAULT_GUEST_IP_MAX_ACTIVE_RUNS = 2;
+const DEFAULT_MAX_TURNS = 32;
+const DEFAULT_MAX_TOTAL_TOKENS = 300_000;
+const DEFAULT_MAX_COST_USD = 5;
+const DEFAULT_GUEST_MAX_TURNS = 8;
+const DEFAULT_GUEST_MAX_TOTAL_TOKENS = 50_000;
+const DEFAULT_GUEST_MAX_COST_USD = 0.5;
+const MAX_TURNS_CEILING = 100_000;
+const MAX_TOTAL_TOKENS_CEILING = 10_000_000;
+const MAX_COST_CEILING_USD = 1_000;
 const MAX_COMPLETED_RUNS = 100;
 const COMPLETED_TTL_MS = 30 * 60 * 1000;
 const MAX_SNAPSHOT_BYTES = 8 * 1024 * 1024;
@@ -92,25 +113,66 @@ const MAX_ATTACHMENT_MIME_CHARS = 100;
 const MAX_ATTACHMENT_IMAGE_DATA_URL_CHARS = 6_000_000;
 const MAX_ATTACHMENT_FILE_TEXT_CHARS = 100_000;
 const MAX_ATTACHMENTS_TOTAL_CHARS = 8 * 1024 * 1024;
-// Unlimited agent runs: turn/cost caps are opt-in (0/null/omitted = unlimited),
-// clamped only by the sanity ceilings below for explicitly requested values.
-const MAX_TURNS_CEILING = 100_000; // sanity ceiling for explicitly requested turn caps
-const MAX_COST_CEILING_USD = 1_000; // sanity ceiling for explicitly requested cost caps
 const ALLOWED_PROVIDERS = new Set(['auto', 'fireworks', 'arena', 'local']);
 const ALLOWED_MODES = new Set<AgentMode>(['guide', 'cobuild', 'autopilot']);
 const DATA_DIR = resolve(import.meta.dirname, '../../../.data');
 
+export interface RunLimits {
+  maxTurns: number;
+  maxTotalTokens: number;
+  maxCostUsd: number;
+}
+
+export interface ParseRunLimitsOptions {
+  env?: NodeJS.ProcessEnv;
+  /** Anonymous and unverified sessions use the lower guest ceilings. */
+  guest?: boolean;
+}
+
+function finitePositive(value: unknown): number | undefined {
+  if (value === null || value === undefined || (typeof value === 'string' && !value.trim())) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+function envLimit(env: NodeJS.ProcessEnv, key: string, fallback: number, ceiling: number): number {
+  return Math.min(finitePositive(env[key]) ?? fallback, ceiling);
+}
+
 /**
- * Parse optional client-supplied run limits. Unlimited by default:
- * omitted/null/0/negative/non-finite → Infinity (no cap). Explicit positive
- * values are honored, clamped only to sanity ceilings (not the old 32-turn/$5 caps).
+ * Resolve finite server-enforced run budgets. Client values may lower, but never
+ * raise, the configured ceiling for their role. Missing/invalid/non-positive
+ * values select the role default rather than disabling budget enforcement.
  */
-export function parseRunLimits(body: { maxTurns?: unknown; maxCostUsd?: unknown }): { maxTurns: number; maxCostUsd: number } {
-  const rawTurns = Number(body.maxTurns);
-  const maxTurns = !Number.isFinite(rawTurns) || rawTurns <= 0 ? Number.POSITIVE_INFINITY : Math.max(1, Math.min(MAX_TURNS_CEILING, Math.floor(rawTurns)));
-  const rawCost = Number(body.maxCostUsd);
-  const maxCostUsd = !Number.isFinite(rawCost) || rawCost <= 0 ? Number.POSITIVE_INFINITY : Math.min(MAX_COST_CEILING_USD, rawCost);
-  return { maxTurns, maxCostUsd };
+export function parseRunLimits(
+  body: { maxTurns?: unknown; maxTotalTokens?: unknown; maxCostUsd?: unknown },
+  options: ParseRunLimitsOptions = {},
+): RunLimits {
+  const env = options.env ?? {};
+  const globalTurns = envLimit(env, 'AGENT_MAX_TURNS', DEFAULT_MAX_TURNS, MAX_TURNS_CEILING);
+  const globalTokens = envLimit(env, 'AGENT_MAX_TOTAL_TOKENS', DEFAULT_MAX_TOTAL_TOKENS, MAX_TOTAL_TOKENS_CEILING);
+  const globalCost = envLimit(env, 'AGENT_MAX_COST_USD', DEFAULT_MAX_COST_USD, MAX_COST_CEILING_USD);
+  const turnCeiling = options.guest
+    ? Math.min(globalTurns, envLimit(env, 'AGENT_GUEST_MAX_TURNS', DEFAULT_GUEST_MAX_TURNS, MAX_TURNS_CEILING))
+    : globalTurns;
+  const tokenCeiling = options.guest
+    ? Math.min(globalTokens, envLimit(env, 'AGENT_GUEST_MAX_TOTAL_TOKENS', DEFAULT_GUEST_MAX_TOTAL_TOKENS, MAX_TOTAL_TOKENS_CEILING))
+    : globalTokens;
+  const costCeiling = options.guest
+    ? Math.min(globalCost, envLimit(env, 'AGENT_GUEST_MAX_COST_USD', DEFAULT_GUEST_MAX_COST_USD, MAX_COST_CEILING_USD))
+    : globalCost;
+  const requestedTurns = finitePositive(body.maxTurns);
+  const requestedTokens = finitePositive(body.maxTotalTokens);
+  const requestedCost = finitePositive(body.maxCostUsd);
+  return {
+    maxTurns: Math.max(1, Math.floor(Math.min(requestedTurns ?? turnCeiling, turnCeiling))),
+    maxTotalTokens: Math.max(1, Math.floor(Math.min(requestedTokens ?? tokenCeiling, tokenCeiling))),
+    maxCostUsd: Math.min(requestedCost ?? costCeiling, costCeiling),
+  };
+}
+
+function activeRunLimit(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
+  return Math.max(1, Math.floor(envLimit(env, key, fallback, 1_000)));
 }
 
 function sanitizeHistory(raw: unknown): AgentHistoryEntry[] | undefined {
@@ -254,10 +316,54 @@ export class FallbackModelProvider implements ModelProvider {
     const res = await this.fallback.complete(req);
     return {
       ...res,
-      content: res.content,
       model: `${res.model}${why ? ` (fallback after ${why})` : ''}`,
     };
   }
+}
+
+const TOKEN_BUDGET_ERROR = 'Agent token budget exhausted.';
+
+/** Runtime-side token enforcement; the SDK currently accepts but does not enforce this option. */
+class TokenBudgetModelProvider implements ModelProvider {
+  readonly name: string;
+  private usedTokens = 0;
+  private notified = false;
+  exceeded = false;
+
+  constructor(
+    private readonly delegate: ModelProvider,
+    private readonly maxTotalTokens: number,
+    private readonly onExceeded: () => void,
+  ) {
+    this.name = delegate.name;
+  }
+
+  resolveModel(tier: 'fast' | 'reasoning'): string {
+    return this.delegate.resolveModel?.(tier) ?? this.delegate.name;
+  }
+
+  private markExceeded(): void {
+    this.exceeded = true;
+    if (this.notified) return;
+    this.notified = true;
+    this.onExceeded();
+  }
+
+  async complete(req: Parameters<ModelProvider['complete']>[0]): ReturnType<ModelProvider['complete']> {
+    if (this.usedTokens >= this.maxTotalTokens) {
+      this.markExceeded();
+      throw new Error(TOKEN_BUDGET_ERROR);
+    }
+    const response = await this.delegate.complete(req);
+    const tokens = response.usage?.totalTokens;
+    if (Number.isFinite(tokens) && tokens > 0) this.usedTokens += tokens;
+    if (this.usedTokens >= this.maxTotalTokens) this.markExceeded();
+    return response;
+  }
+}
+
+function tokenBudgetProposal(proposal: StagedProposal): StagedProposal {
+  return { ...proposal, stopReason: 'token_budget', error: undefined };
 }
 
 export function resolveAgentProvider(env: NodeJS.ProcessEnv, requested?: string): ModelProvider {
@@ -265,12 +371,13 @@ export function resolveAgentProvider(env: NodeJS.ProcessEnv, requested?: string)
   const mode = ALLOWED_PROVIDERS.has(candidate) ? candidate : 'auto';
   if (mode === 'local') return new LocalFallbackProvider();
   const fireworksKey = env.FIREWORKS_API_KEY;
-  const fireworks = fireworksKey
+  const fireworksModel = env.FIREWORKS_MODEL?.trim();
+  const fireworks = fireworksKey && fireworksModel
     ? createFireworksProvider({
         apiKey: fireworksKey,
         baseUrl: env.FIREWORKS_BASE_URL,
-        model: env.FIREWORKS_MODEL ?? 'accounts/fireworks/models/deepseek-v4p1-flash-1214',
-        reasoningModel: env.FIREWORKS_MODEL_FRONTIER ?? env.FIREWORKS_MODEL ?? 'accounts/fireworks/models/deepseek-v4p1-flash-1214',
+        model: fireworksModel,
+        reasoningModel: env.FIREWORKS_MODEL_FRONTIER ?? fireworksModel,
       })
     : null;
   if (mode === 'fireworks') return fireworks ?? new LocalFallbackProvider();
@@ -292,8 +399,14 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
   const completedRuns = new Map<string, CompletedRun>();
   const getUser = opts.getUser ?? (() => null);
   const providerFactory = opts.resolveProvider ?? resolveAgentProvider;
+  const maxActiveRunsPerUser = activeRunLimit(env, 'AGENT_MAX_ACTIVE_RUNS', DEFAULT_MAX_ACTIVE_RUNS_PER_USER);
+  const guestMaxActiveRunsPerUser = Math.min(
+    maxActiveRunsPerUser,
+    activeRunLimit(env, 'AGENT_GUEST_MAX_ACTIVE_RUNS', DEFAULT_MAX_ACTIVE_RUNS_PER_USER),
+  );
+  const guestIpMaxActiveRuns = activeRunLimit(env, 'AGENT_GUEST_IP_MAX_ACTIVE_RUNS', DEFAULT_GUEST_IP_MAX_ACTIVE_RUNS);
   // Skill-library routes + best-effort dynamic skill loading at startup.
-  registerAgentCommandRoutes(app, { dataDir: DATA_DIR, getUser });
+  registerAgentCommandRoutes(app, { dataDir: DATA_DIR, getUser, ...(opts.canManageSkills ? { canManageSkills: opts.canManageSkills } : {}) });
 
   const pruneCompletedRuns = () => {
     const now = Date.now();
@@ -314,7 +427,7 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
   };
 
   app.get('/api/agent/health', async () => {
-    const configured = !!env.FIREWORKS_API_KEY;
+    const configured = !!(env.FIREWORKS_API_KEY && env.FIREWORKS_MODEL?.trim());
     const arenaKeys = parseArenaApiKeys(env);
     const remoteConfigured = configured || arenaKeys.length > 0;
     const fallbackChain = [
@@ -328,11 +441,15 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
       fireworksConfigured: configured,
       arenaConfigured: arenaKeys.length > 0,
       arenaKeys: arenaKeys.length,
-      arenaModel: env.ARENA_MODEL ?? 'deepseek-v4p1-flash-1214',
+      arenaModel: env.ARENA_MODEL ?? null,
       fallbackChain,
-      model: env.FIREWORKS_MODEL ?? 'accounts/fireworks/models/deepseek-v4p1-flash-1214',
-      modelFrontier: env.FIREWORKS_MODEL_FRONTIER ?? env.FIREWORKS_MODEL ?? 'accounts/fireworks/models/deepseek-v4p1-flash-1214',
-      skills: ['hardware-architect', 'cad-engineer', 'wiring-engineer', 'firmware-vibecoder', 'sim-debugger', 'rl-trainer'].map((s) => (s === 'wiring-engineer' ? s : s)),
+      model: env.FIREWORKS_MODEL ?? null,
+      modelFrontier: env.FIREWORKS_MODEL_FRONTIER ?? env.FIREWORKS_MODEL ?? null,
+      skills: ['hardware-architect', 'cad-engineer', 'wiring-engineer', 'firmware-vibecoder', 'sim-debugger', 'rl-trainer'],
+      budgets: {
+        verified: parseRunLimits({}, { env }),
+        guest: parseRunLimits({}, { env, guest: true }),
+      },
       activeRuns: activeRuns.size,
     };
   });
@@ -342,6 +459,10 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
     if (!auth) return reply.code(401).send({ error: 'A session is required to run the agent', code: 'AUTH_REQUIRED' });
     const authUser = auth.user;
     const ownerId = auth.ownerId;
+    const guest = authUser.verifiedEmail !== true || authUser.isAnonymous === true;
+    // Fastify derives req.ip from the socket (and trusted proxy config when enabled).
+    // Never trust a client-supplied forwarding header directly for this security cap.
+    const guestIp = guest ? String(req.ip ?? req.socket?.remoteAddress ?? 'unknown') : undefined;
 
     const body = (req.body ?? {}) as AgentRunRequestBody;
     const rawPrompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
@@ -394,10 +515,21 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
     if (!existing && completedExisting && completedExisting.ownerId !== ownerId) {
       return reply.code(403).send({ error: 'Session belongs to another user', code: 'FORBIDDEN' });
     }
-    const otherActiveCount = [...activeRuns.values()].filter((r) => r.ownerId === ownerId && r.sessionId !== sessionId).length;
-    if (otherActiveCount >= MAX_ACTIVE_RUNS_PER_USER) {
+    const otherRuns = [...activeRuns.values()].filter((r) => r.sessionId !== sessionId);
+    const perUserLimit = guest ? guestMaxActiveRunsPerUser : maxActiveRunsPerUser;
+    const otherActiveCount = otherRuns.filter((r) => r.ownerId === ownerId).length;
+    if (otherActiveCount >= perUserLimit) {
       return reply.code(429).send({
-        error: `Too many active agent runs for this user (max ${MAX_ACTIVE_RUNS_PER_USER}). Stop an active run before starting another.`,
+        error: `Too many active agent runs for this user (max ${perUserLimit}). Stop an active run before starting another.`,
+        code: 'TOO_MANY_ACTIVE_RUNS',
+      });
+    }
+    // A fresh guest cookie must not reset the concurrency allowance. Apply a
+    // second, shared per-IP cap across all anonymous/unverified guest identities.
+    const guestIpActiveCount = guestIp ? otherRuns.filter((r) => r.guestIp === guestIp).length : 0;
+    if (guestIp && guestIpActiveCount >= guestIpMaxActiveRuns) {
+      return reply.code(429).send({
+        error: `Too many active guest agent runs from this network (max ${guestIpMaxActiveRuns}). Stop an active run before starting another.`,
         code: 'TOO_MANY_ACTIVE_RUNS',
       });
     }
@@ -412,20 +544,20 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
       steerQueue: [],
       pendingScreenshots: new Map(),
       startedAt: Date.now(),
+      ...(guestIp ? { guestIp } : {}),
       events: [],
       pending: [],
     };
     activeRuns.set(sessionId, run);
 
     const requestedProvider = typeof body.provider === 'string' && ALLOWED_PROVIDERS.has(body.provider) ? body.provider : undefined;
-    const provider = providerFactory(env, requestedProvider);
+    const baseProvider = providerFactory(env, requestedProvider);
     let mode: AgentMode = typeof body.mode === 'string' && ALLOWED_MODES.has(body.mode) ? body.mode : 'cobuild';
     const modelTier = body.modelTier === 'fast' || body.modelTier === 'reasoning' ? body.modelTier : undefined;
-    // Unlimited agent runs: no default turn or cost cap. The run continues until the
-    // agent finishes, asks a question, errors, or the user stops it. 0/null/omitted or a
-    // non-finite value means unlimited; explicit positive values are honored (clamped only
-    // to sanity ceilings) for clients that want caps.
-    let { maxTurns, maxCostUsd } = parseRunLimits(body);
+    const { maxTurns, maxTotalTokens, maxCostUsd } = parseRunLimits(body, { env, guest });
+    const provider = new TokenBudgetModelProvider(baseProvider, maxTotalTokens, () => {
+      onEvent({ type: 'guard', kind: 'budget', message: `Reached max total tokens (${maxTotalTokens}).` });
+    });
     if (expanded.swarm) {
       // `/swarm <task>` → Auto-Pilot specialist-team execution (honors explicit maxTurns).
       mode = 'autopilot';
@@ -435,23 +567,26 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
     const stream = body.stream !== false && !String(req.headers.accept ?? '').includes('application/json');
 
     const onEvent = (ev: AgentEvent) => {
-      if (ev.type === 'shadow') {
+      // Token exhaustion is an expected budget stop, not a model-provider failure.
+      if (ev.type === 'error' && ev.code === 'ERR_MODEL' && provider.exceeded && ev.message === TOKEN_BUDGET_ERROR) return;
+      const event: AgentEvent = ev.type === 'proposal' && provider.exceeded ? { ...ev, proposal: tokenBudgetProposal(ev.proposal) } : ev;
+      if (event.type === 'shadow') {
         // Live shadow snapshots are large and only the latest matters: coalesce any
         // not-yet-flushed shadow event and keep them out of the capped event history.
         for (let i = run.pending.length - 1; i >= 0; i--) {
           if (run.pending[i].type === 'shadow') run.pending.splice(i, 1);
         }
-        run.pending.push(ev);
+        run.pending.push(event);
         return;
       }
-      run.events.push(ev);
+      run.events.push(event);
       if (run.events.length > 400) run.events.shift();
-      run.pending.push(ev);
+      run.pending.push(event);
     };
 
-    if (provider instanceof FallbackModelProvider) {
+    if (baseProvider instanceof FallbackModelProvider) {
       let fallbackWarned = false;
-      provider.onFallback = ({ reason }) => {
+      baseProvider.onFallback = ({ reason }) => {
         if (fallbackWarned) return;
         fallbackWarned = true;
         onEvent({
@@ -513,6 +648,7 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
       provider,
       modelTier,
       maxTurns,
+      maxTotalTokens,
       maxCostUsd,
       sessionId,
       history,
@@ -528,13 +664,14 @@ export function registerAgentRuntime(app: FastifyInstance, opts: AgentRuntimeOpt
 
     const runPromise = runBreadboxAgent(runOptions)
       .then((proposal) => {
+        const finalProposal = provider.exceeded ? tokenBudgetProposal(proposal) : proposal;
         // Only the currently active run for this session may publish its proposal.
         if (activeRuns.get(sessionId) === run) {
           completedRuns.delete(sessionId);
-          completedRuns.set(sessionId, { proposal, completedAt: Date.now(), ownerId });
+          completedRuns.set(sessionId, { proposal: finalProposal, completedAt: Date.now(), ownerId });
           pruneCompletedRuns();
         }
-        return proposal;
+        return finalProposal;
       })
       .finally(() => {
         for (const [, p] of run.pendingScreenshots) {

@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
 import http from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { getTemplate } from '@breadbox/projects';
 import { LocalFallbackProvider, SequentialProvider, type ModelProvider, type ModelRequest, type ModelResponse } from '@breadbox/agent-sdk';
 import { FallbackModelProvider, parseRunLimits, registerAgentRuntime, resolveAgentProvider } from './index.js';
+import { registerAgentCommandRoutes } from './commands.js';
 
 type TestUser = { id: string; email: string | null; verifiedEmail: boolean };
 
@@ -11,6 +15,8 @@ function makeApp(resolveProvider?: (env: NodeJS.ProcessEnv, requested?: string) 
   const users: Record<string, TestUser> = {
     guest1: { id: 'guest_1', email: null, verifiedEmail: false },
     guest2: { id: 'guest_2', email: null, verifiedEmail: false },
+    guest3: { id: 'guest_3', email: null, verifiedEmail: false },
+    verified1: { id: 'user_1', email: 'verified@example.com', verifiedEmail: true },
   };
   const app = Fastify();
   registerAgentRuntime(app, {
@@ -107,8 +113,11 @@ describe('agent runtime — Arena AI fallback chain', () => {
       env: {
         AGENT_PROVIDER: 'local',
         FIREWORKS_API_KEY: 'fw_test',
+        FIREWORKS_MODEL: 'configured-fireworks-model',
+        FIREWORKS_MODEL_FRONTIER: 'configured-frontier-model',
         ARENA_API_KEY: 'sk-arena-1',
         ARENA_API_KEY_2: 'sk-arena-2',
+        ARENA_MODEL: 'configured-arena-model',
       } as NodeJS.ProcessEnv,
       getUser: () => ({ id: 'guest_1', email: null, verifiedEmail: false }),
     });
@@ -119,28 +128,58 @@ describe('agent runtime — Arena AI fallback chain', () => {
       const body = res.json();
       expect(body.arenaConfigured).toBe(true);
       expect(body.arenaKeys).toBe(2);
-      expect(body.arenaModel).toBe('deepseek-v4p1-flash-1214');
+      expect(body.arenaModel).toBe('configured-arena-model');
+      expect(body.model).toBe('configured-fireworks-model');
+      expect(body.modelFrontier).toBe('configured-frontier-model');
       expect(body.fallbackChain).toEqual(['fireworks', 'arena ×2', 'local']);
+      expect(body.budgets.verified).toEqual({ maxTurns: 32, maxTotalTokens: 300_000, maxCostUsd: 5 });
+      expect(body.budgets.guest).toEqual({ maxTurns: 8, maxTotalTokens: 50_000, maxCostUsd: 0.5 });
     } finally {
       await app.close();
     }
   });
+
+  it('requires model IDs from environment configuration instead of inventing a Fireworks default', () => {
+    expect(resolveAgentProvider({ FIREWORKS_API_KEY: 'fw_test' } as NodeJS.ProcessEnv, 'fireworks')).toBeInstanceOf(LocalFallbackProvider);
+  });
 });
 
 describe('agent runtime security & session ownership', () => {
-  it('has no default turn or cost limits: omitted/0 = unlimited, explicit caps honor ceilings only', () => {
-    expect(parseRunLimits({})).toEqual({ maxTurns: Number.POSITIVE_INFINITY, maxCostUsd: Number.POSITIVE_INFINITY });
-    expect(parseRunLimits({ maxTurns: 0, maxCostUsd: 0 })).toEqual({ maxTurns: Number.POSITIVE_INFINITY, maxCostUsd: Number.POSITIVE_INFINITY });
-    expect(parseRunLimits({ maxTurns: null, maxCostUsd: null })).toEqual({ maxTurns: Number.POSITIVE_INFINITY, maxCostUsd: Number.POSITIVE_INFINITY });
-    expect(parseRunLimits({ maxTurns: -3, maxCostUsd: -1 })).toEqual({ maxTurns: Number.POSITIVE_INFINITY, maxCostUsd: Number.POSITIVE_INFINITY });
-    // Previously clamped to 32 turns / $5 — explicit larger caps are now honored.
-    expect(parseRunLimits({ maxTurns: 200, maxCostUsd: 25 })).toEqual({ maxTurns: 200, maxCostUsd: 25 });
-    expect(parseRunLimits({ maxTurns: 1e9, maxCostUsd: 1e9 })).toEqual({ maxTurns: 100_000, maxCostUsd: 1_000 });
-    // Fractional turn caps must never floor to 0 (which would skip the run entirely).
-    expect(parseRunLimits({ maxTurns: 0.5 }).maxTurns).toBe(1);
+  it('restores finite configurable turn/token/cost budgets with tighter guest ceilings', () => {
+    expect(parseRunLimits({})).toEqual({ maxTurns: 32, maxTotalTokens: 300_000, maxCostUsd: 5 });
+    expect(parseRunLimits({}, { guest: true })).toEqual({ maxTurns: 8, maxTotalTokens: 50_000, maxCostUsd: 0.5 });
+    // Invalid, non-positive, and non-finite values cannot select unlimited execution.
+    for (const value of [0, null, -3, Number.POSITIVE_INFINITY, Number.NaN, 'not-a-number']) {
+      const limits = parseRunLimits({ maxTurns: value, maxTotalTokens: value, maxCostUsd: value });
+      expect(limits).toEqual({ maxTurns: 32, maxTotalTokens: 300_000, maxCostUsd: 5 });
+      expect(Object.values(limits).every(Number.isFinite)).toBe(true);
+    }
+    // Clients may lower a budget, but cannot raise the server/role ceiling.
+    expect(parseRunLimits({ maxTurns: 4, maxTotalTokens: 1_000, maxCostUsd: 0.25 }, { guest: true })).toEqual({
+      maxTurns: 4,
+      maxTotalTokens: 1_000,
+      maxCostUsd: 0.25,
+    });
+    expect(parseRunLimits({ maxTurns: 200, maxTotalTokens: 1e9, maxCostUsd: 25 }, { guest: true })).toEqual({
+      maxTurns: 8,
+      maxTotalTokens: 50_000,
+      maxCostUsd: 0.5,
+    });
+    const env = {
+      AGENT_MAX_TURNS: '64',
+      AGENT_MAX_TOTAL_TOKENS: '400000',
+      AGENT_MAX_COST_USD: '6',
+      AGENT_GUEST_MAX_TURNS: '3',
+      AGENT_GUEST_MAX_TOTAL_TOKENS: '20000',
+      AGENT_GUEST_MAX_COST_USD: '0.1',
+    } as NodeJS.ProcessEnv;
+    expect(parseRunLimits({}, { env })).toEqual({ maxTurns: 64, maxTotalTokens: 400_000, maxCostUsd: 6 });
+    expect(parseRunLimits({ maxTurns: 20 }, { env, guest: true })).toEqual({ maxTurns: 3, maxTotalTokens: 20_000, maxCostUsd: 0.1 });
+    // Fractional integer budgets must never floor to 0 (which would skip the run entirely).
+    expect(parseRunLimits({ maxTurns: 0.5, maxTotalTokens: 0.5 })).toMatchObject({ maxTurns: 1, maxTotalTokens: 1 });
   });
 
-  it('requires a session for skill install/remove routes', async () => {
+  it('blocks anonymous guests from every server-wide skill mutation', async () => {
     const app = makeApp();
     await app.ready();
     try {
@@ -152,10 +191,155 @@ describe('agent runtime security & session ownership', () => {
       expect(install.statusCode).toBe(401);
       const remove = await app.inject({ method: 'DELETE', url: '/api/agent/skills/installed/foo' });
       expect(remove.statusCode).toBe(401);
+
+      for (const request of [
+        { method: 'POST' as const, url: '/api/agent/skills/install', payload: { url: 'https://raw.githubusercontent.com/o/r/main/s.md' } },
+        { method: 'POST' as const, url: '/api/agent/skills/custom', payload: { content: '{}' } },
+        { method: 'DELETE' as const, url: '/api/agent/skills/installed/foo' },
+        { method: 'DELETE' as const, url: '/api/agent/skills/foo' },
+      ]) {
+        const response = await app.inject({ ...request, headers: { 'x-user': 'guest1' } });
+        expect(response.statusCode).toBe(403);
+        expect(response.json().code).toBe('EMAIL_VERIFIED_REQUIRED');
+      }
     } finally {
       await app.close();
     }
   });
+
+  it('preserves custom skill create/delete for verified users', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'breadbox-agent-skills-'));
+    const app = Fastify();
+    registerAgentCommandRoutes(app, {
+      dataDir,
+      getUser: () => ({ id: 'user_1', email: 'verified@example.com', verifiedEmail: true, isAnonymous: false }),
+    });
+    await app.ready();
+    const id = `verified-custom-${Date.now()}`;
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/agent/skills/custom',
+        payload: {
+          id,
+          format: 'json',
+          content: JSON.stringify({
+            id,
+            name: 'Verified custom test skill',
+            description: 'Regression test for verified skill management',
+            playbook: 'Inspect the project and report findings.',
+            tools: ['get_project_summary'],
+          }),
+        },
+      });
+      expect(created.statusCode).toBe(200);
+      expect(created.json().skill.id).toBe(id);
+      const removed = await app.inject({ method: 'DELETE', url: `/api/agent/skills/installed/${id}` });
+      expect(removed.statusCode).toBe(200);
+      expect(removed.json().removed).toBe(id);
+    } finally {
+      await app.close();
+      await rm(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces the cumulative token budget even when the model keeps requesting tools', async () => {
+    let calls = 0;
+    const scripted: ModelProvider = {
+      name: 'scripted',
+      async complete(): Promise<ModelResponse> {
+        calls++;
+        return {
+          model: 'scripted',
+          content: '',
+          finishReason: 'tool_calls',
+          toolCalls: [{ id: `token_${calls}`, type: 'function', function: { name: 'get_project_summary', arguments: '{}' } }],
+          usage: { promptTokens: 20, completionTokens: 10, totalTokens: 30, costUsd: 0 },
+        };
+      },
+    };
+    const app = makeApp(() => scripted);
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: 'POST',
+        url: '/api/agent/run',
+        headers: { 'x-user': 'verified1' },
+        payload: {
+          prompt: 'inspect repeatedly',
+          snapshot: { doc: weatherDoc() },
+          stream: false,
+          maxTurns: 10,
+          maxTotalTokens: 50,
+          sessionId: 'sess_token_budget',
+        },
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().proposal.stopReason).toBe('token_budget');
+      expect(res.json().proposal.usage.totalTokens).toBe(60);
+      expect(res.json().events.some((event: any) => event.type === 'guard' && event.kind === 'budget' && /50/.test(event.message))).toBe(true);
+      expect(calls).toBe(2);
+    } finally {
+      await app.close();
+    }
+  }, 20_000);
+
+  it('applies a shared per-IP concurrency cap across churned guest identities', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started = 0;
+    let bothStarted!: () => void;
+    const bothStartedPromise = new Promise<void>((resolve) => {
+      bothStarted = resolve;
+    });
+    const blockingProvider: ModelProvider = {
+      name: 'blocking',
+      async complete(): Promise<ModelResponse> {
+        started++;
+        if (started === 2) bothStarted();
+        await gate;
+        return {
+          model: 'blocking',
+          content: 'Done.',
+          finishReason: 'stop',
+          toolCalls: [],
+          usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2, costUsd: 0 },
+        };
+      },
+    };
+    const app = makeApp(() => blockingProvider);
+    await app.ready();
+    const run = (user: string, sessionId: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/agent/run',
+        headers: { 'x-user': user },
+        payload: { prompt: 'wait', snapshot: { doc: weatherDoc() }, stream: false, sessionId },
+      });
+    try {
+      const first = run('guest1', 'sess_guest_ip_1');
+      const second = run('guest2', 'sess_guest_ip_2');
+      // light-my-request dispatches lazily when a then handler is attached.
+      void first.then(() => {});
+      void second.then(() => {});
+      await bothStartedPromise;
+      const thirdPromise = run('guest3', 'sess_guest_ip_3');
+      void thirdPromise.then(() => {});
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      release();
+      const third = await thirdPromise;
+      expect(third.statusCode).toBe(429);
+      expect(third.json().code).toBe('TOO_MANY_ACTIVE_RUNS');
+      const [firstResponse, secondResponse] = await Promise.all([first, second]);
+      expect(firstResponse.statusCode).toBe(200);
+      expect(secondResponse.statusCode).toBe(200);
+    } finally {
+      release();
+      await app.close();
+    }
+  }, 20_000);
 
   it('rejects runs without a session (401)', async () => {
     const app = makeApp();

@@ -1,26 +1,35 @@
 """Breadbox RL Engine — FastAPI service for detached, uninterrupted RL training."""
 from __future__ import annotations
 
+import hmac
 import json
 import os
+import re
+import shutil
+import signal
 import subprocess
 import sys
 import time
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
-from fastapi import FastAPI, HTTPException, WebSocket
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from . import __version__
 from .export import list_artifacts
 from .schemas import JobSubmit, RewardPromptRequest
-from .store import JobStore
+from .store import DEFAULT_OWNER_ID, JobStateError, JobStore, WorkerCapacityError
 from .stream import stream_job
 from .tasks import TASK_PRESETS, make_task_config, prompt_to_reward
 
 BACKEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+INTERNAL_TOKEN_HEADER = "x-rl-internal-token"
+OWNER_ID_HEADER = "x-rl-owner-id"
+DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
+_OWNER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}")
 
 
 def _default_hyperparams(body_hp: dict[str, Any]) -> dict[str, Any]:
@@ -68,23 +77,127 @@ def _validate_manifest(manifest: Any) -> None:
 
 def _public_job(job: dict[str, Any]) -> dict[str, Any]:
     d = dict(job)
+    d.pop("owner_id", None)
     manifest = d.pop("manifest", None)
     d["manifest_name"] = (manifest or {}).get("meta", {}).get("name") if isinstance(manifest, dict) else None
     d["has_manifest"] = manifest is not None
     return d
 
 
+def _cors_origins() -> list[str]:
+    raw = os.environ.get("RL_CORS_ORIGINS", os.environ.get("RL_ALLOWED_ORIGINS"))
+    if raw is None:
+        return list(DEFAULT_CORS_ORIGINS)
+    origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    if "*" in origins:
+        raise ValueError("RL_CORS_ORIGINS must be an explicit origin allowlist; '*' is not allowed")
+    return origins
+
+
+def _max_workers() -> int:
+    try:
+        value = int(os.environ.get("RL_MAX_WORKERS", "2"))
+    except ValueError as e:
+        raise ValueError("RL_MAX_WORKERS must be an integer") from e
+    if not 1 <= value <= 64:
+        raise ValueError("RL_MAX_WORKERS must be between 1 and 64")
+    return value
+
+
+def _stop_grace_seconds() -> float:
+    try:
+        value = float(os.environ.get("RL_STOP_GRACE_SECONDS", "10"))
+    except ValueError as e:
+        raise ValueError("RL_STOP_GRACE_SECONDS must be numeric") from e
+    return max(0.0, min(60.0, value))
+
+
+def _owner_from_headers(headers: Mapping[str, str], internal_token: str | None) -> str:
+    """Authenticate the internal caller and return its validated tenant ID.
+
+    Loopback-only development remains frictionless when RL_INTERNAL_TOKEN is unset. Once
+    configured, every non-health HTTP route and WebSocket must present the shared secret.
+    """
+    if internal_token:
+        supplied = headers.get(INTERNAL_TOKEN_HEADER) or headers.get("x-internal-token")
+        if not supplied or not hmac.compare_digest(supplied.encode("utf-8"), internal_token.encode("utf-8")):
+            raise HTTPException(status_code=401, detail="Valid RL internal token required")
+    owner = headers.get(OWNER_ID_HEADER) or headers.get("x-owner-id") or DEFAULT_OWNER_ID
+    owner = owner.strip()
+    if not _OWNER_RE.fullmatch(owner):
+        raise HTTPException(status_code=400, detail=f"{OWNER_ID_HEADER} must be 1-128 safe characters")
+    return owner
+
+
+def _pid_alive(pid: int | None) -> bool:
+    if not pid or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    # kill(pid, 0) also succeeds for an unreaped zombie. Treat it as exited so a
+    # stopped/completed worker never consumes capacity or blocks process cleanup.
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        if stat.rsplit(")", 1)[-1].strip().split()[0] == "Z":
+            return False
+    except (OSError, IndexError):
+        pass
+    return True
+
+
+def _read_rollout(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeError, json.JSONDecodeError) as e:
+        raise HTTPException(status_code=422, detail="Rollout is unavailable: corrupt or incomplete JSON") from e
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="Rollout is unavailable: expected a JSON object")
+    return value
+
+
 def create_app(data_dir: str | None = None) -> FastAPI:
-    app = FastAPI(title="Breadbox RL Engine", version=__version__)
+    store = JobStore(data_dir)
+    internal_token = os.environ.get("RL_INTERNAL_TOKEN") or None
+    max_workers = _max_workers()
+    stop_grace_seconds = _stop_grace_seconds()
+    worker_processes: dict[int, subprocess.Popen[bytes]] = {}
+
+    def reap_stale_workers() -> None:
+        """Fail orphaned active rows without disturbing live detached workers."""
+        for job in store.list_jobs(1000):
+            if job["status"] not in ("queued", "running") or _pid_alive(job.get("worker_pid")):
+                continue
+            message = "Detached worker is no longer running; job can be resumed"
+            store.update_job(
+                job["id"], status="failed", error=message, finished_at=time.time(), worker_pid=None, stop_requested=False
+            )
+            store.add_log(job["id"], f"startup reaper: {message}")
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        reap_stale_workers()
+        try:
+            yield
+        finally:
+            # Workers deliberately outlive the API; only the API's SQLite handle closes.
+            store.close()
+
+    app = FastAPI(title="Breadbox RL Engine", version=__version__, lifespan=lifespan)
+    origins = _cors_origins()
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=origins,
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "X-RL-Internal-Token", "X-RL-Owner-ID"],
     )
-    store = JobStore(data_dir)
     app.state.store = store
+    app.state.max_workers = max_workers
+    app.state.worker_processes = worker_processes
 
     def spawn_worker(job_id: str, resume: bool = False) -> int:
         env = os.environ.copy()
@@ -92,24 +205,82 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         env.setdefault("OMP_NUM_THREADS", "1")
         env.setdefault("MKL_NUM_THREADS", "1")
         log_path = store.log_path(job_id)
-        logf = open(log_path, "ab")
         cmd = [sys.executable, "-m", "rl_engine.worker", "--job-id", job_id, "--data-dir", str(store.data_dir)]
         if resume:
             cmd.append("--resume")
-        proc = subprocess.Popen(
-            cmd,
-            cwd=BACKEND_DIR,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=logf,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        logf.close()
+        # The parent must close its copy even when Popen raises; the child inherits
+        # only its own stdout/stderr descriptor.
+        with open(log_path, "ab") as logf:
+            proc = subprocess.Popen(
+                cmd,
+                cwd=BACKEND_DIR,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=logf,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+            )
+        worker_processes[proc.pid] = proc
         store.update_job(job_id, worker_pid=proc.pid)
         return proc.pid
 
     app.state.spawn_worker = spawn_worker
+
+    def owner_for(request: Request) -> str:
+        return _owner_from_headers(request.headers, internal_token)
+
+    def owned_job(job_id: str, owner_id: str, include_manifest: bool = False) -> dict[str, Any]:
+        job = store.get_job(job_id, include_manifest=include_manifest, owner_id=owner_id)
+        if not job:
+            # Deliberately use 404 for another tenant's IDs to avoid existence leaks.
+            raise HTTPException(status_code=404, detail="Job not found")
+        return job
+
+    def wait_for_worker(pid: int, timeout: float) -> bool:
+        proc = worker_processes.get(pid)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if proc is not None:
+                if proc.poll() is not None:
+                    return True
+            elif not _pid_alive(pid):
+                return True
+            time.sleep(0.05)
+        if proc is not None:
+            return proc.poll() is not None
+        return not _pid_alive(pid)
+
+    def signal_worker(pid: int, sig: int) -> None:
+        try:
+            # Workers are spawned with start_new_session=True, so their PID is also
+            # the process-group ID and MuJoCo/vector-env children receive the signal.
+            os.killpg(pid, sig)
+        except ProcessLookupError:
+            return
+        except (AttributeError, PermissionError):
+            try:
+                os.kill(pid, sig)
+            except (ProcessLookupError, PermissionError):
+                return
+
+    def stop_worker_process(job_id: str, pid: int | None) -> None:
+        if not _pid_alive(pid):
+            if pid is not None:
+                worker_processes.pop(pid, None)
+            return
+        assert pid is not None
+        if wait_for_worker(pid, stop_grace_seconds):
+            worker_processes.pop(pid, None)
+            return
+        signal_worker(pid, signal.SIGTERM)
+        if not wait_for_worker(pid, 2.0):
+            signal_worker(pid, signal.SIGKILL)
+            wait_for_worker(pid, 2.0)
+        worker_processes.pop(pid, None)
+        job = store.get_job(job_id, include_manifest=False)
+        if job and job["status"] in ("queued", "running"):
+            store.update_job(job_id, status="paused", finished_at=time.time(), error=None)
+            store.add_log(job_id, "worker process terminated after the graceful-stop deadline")
 
     # ── health / meta ────────────────────────────────────────────────────────
 
@@ -140,6 +311,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             "versions": versions,
             "active_jobs": sum(1 for j in jobs if j["status"] == "running"),
             "queued_jobs": sum(1 for j in jobs if j["status"] == "queued"),
+            "max_workers": max_workers,
             "data_dir": str(store.data_dir),
             "tasks": [{"id": t["id"], "name": t["name"], "description": t["description"]} for t in TASK_PRESETS.values()],
         }
@@ -148,13 +320,15 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.get("/api/rl/health")(_health)
 
     @app.get("/api/rl/tasks")
-    def list_tasks() -> dict[str, Any]:
+    def list_tasks(request: Request) -> dict[str, Any]:
+        owner_for(request)
         return {"tasks": [{"id": t["id"], "name": t["name"], "description": t["description"], "goal": t["goal"], "weights": t["weights"], "obs": t["obs"]} for t in TASK_PRESETS.values()]}
 
     # ── jobs ─────────────────────────────────────────────────────────────────
 
     @app.post("/api/rl/jobs", status_code=201)
-    def submit_job(body: JobSubmit) -> dict[str, Any]:
+    def submit_job(body: JobSubmit, request: Request) -> dict[str, Any]:
+        owner_id = owner_for(request)
         _validate_manifest(body.manifest)
         task_in = body.task or {}
         preset = str(task_in.get("preset") or task_in.get("task") or "obstacle_avoidance")
@@ -185,28 +359,37 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             cfg["prompt_summary"] = summary
         hp = _default_hyperparams(body.hyperparams or {})
         name = (body.name or f"{cfg['name']} · {time.strftime('%H:%M')}").strip()[:120]
-        job = store.create_job(name, cfg, hp, body.manifest, prompt=str(prompt) if prompt else None)
-        pid = spawn_worker(job["id"])
+        try:
+            job = store.create_job(
+                name, cfg, hp, body.manifest, prompt=str(prompt) if prompt else None, owner_id=owner_id, max_workers=max_workers
+            )
+        except WorkerCapacityError as e:
+            raise HTTPException(status_code=429, detail=str(e)) from e
+        try:
+            pid = app.state.spawn_worker(job["id"])
+        except Exception as e:  # noqa: BLE001
+            store.update_job(job["id"], status="failed", error=f"Could not start worker: {e}", finished_at=time.time())
+            raise HTTPException(status_code=503, detail="Could not start RL worker") from e
         store.add_log(job["id"], f"job submitted; detached worker pid {pid}")
-        job = store.get_job(job["id"])
+        job = store.get_job(job["id"], owner_id=owner_id)
         return {"job_id": job["id"], "job": _public_job(job)}  # type: ignore[index]
 
     @app.get("/api/rl/jobs")
-    def jobs(limit: int = 50) -> dict[str, Any]:
-        return {"jobs": [_public_job(j) for j in store.list_jobs(max(1, min(200, limit)))]}
+    def jobs(request: Request, limit: int = 50) -> dict[str, Any]:
+        owner_id = owner_for(request)
+        return {"jobs": [_public_job(j) for j in store.list_jobs(max(1, min(200, limit)), owner_id=owner_id)]}
 
     @app.get("/api/rl/jobs/{job_id}")
-    def get_job(job_id: str) -> dict[str, Any]:
-        job = store.get_job(job_id, include_manifest=False)
-        if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+    def get_job(job_id: str, request: Request) -> dict[str, Any]:
+        owner_id = owner_for(request)
+        job = owned_job(job_id, owner_id)
         metrics = store.get_metrics(job_id, after_id=0, limit=5000)
         rollout_meta = None
         rp = store.rollout_path(job_id)
         if rp.exists():
             try:
-                rollout_meta = json.loads(rp.read_text(encoding="utf-8")).get("meta")
-            except Exception:  # noqa: BLE001
+                rollout_meta = _read_rollout(rp).get("meta")
+            except HTTPException:
                 rollout_meta = None
         return {
             "job": _public_job(job),
@@ -218,52 +401,73 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         }
 
     @app.post("/api/rl/jobs/{job_id}/stop")
-    def stop_job(job_id: str) -> dict[str, Any]:
-        job = store.request_stop(job_id)
+    def stop_job(job_id: str, request: Request) -> dict[str, Any]:
+        owner_id = owner_for(request)
+        before = owned_job(job_id, owner_id)
+        job = store.request_stop(job_id, owner_id=owner_id)
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
-        return {"ok": True, "job": _public_job(job)}
+        if before["status"] in ("queued", "running"):
+            stop_worker_process(job_id, before.get("worker_pid"))
+            job = store.get_job(job_id, include_manifest=False, owner_id=owner_id)
+        return {"ok": True, "job": _public_job(job)}  # type: ignore[arg-type]
 
     @app.post("/api/rl/jobs/{job_id}/resume")
-    def resume_job(job_id: str) -> dict[str, Any]:
-        job = store.get_job(job_id, include_manifest=False)
+    def resume_job(job_id: str, request: Request) -> dict[str, Any]:
+        owner_id = owner_for(request)
+        owned_job(job_id, owner_id)
+        try:
+            job = store.prepare_resume(job_id, owner_id, max_workers=max_workers)
+        except WorkerCapacityError as e:
+            raise HTTPException(status_code=429, detail=str(e)) from e
+        except JobStateError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
         if not job:
             raise HTTPException(status_code=404, detail="Job not found")
-        if job["status"] not in ("paused", "failed"):
-            raise HTTPException(status_code=409, detail=f"Job is {job['status']}; only paused/failed jobs can be resumed")
-        store.reset_stop(job_id)
-        store.update_job(job_id, status="queued", error=None, finished_at=None)
-        pid = spawn_worker(job_id, resume=True)
+        try:
+            pid = app.state.spawn_worker(job_id, resume=True)
+        except Exception as e:  # noqa: BLE001
+            store.update_job(job_id, status="failed", error=f"Could not start worker: {e}", finished_at=time.time())
+            raise HTTPException(status_code=503, detail="Could not start RL worker") from e
         store.add_log(job_id, f"resume requested; detached worker pid {pid}")
-        return {"ok": True, "job": _public_job(store.get_job(job_id, include_manifest=False))}  # type: ignore[arg-type]
+        return {"ok": True, "job": _public_job(store.get_job(job_id, include_manifest=False, owner_id=owner_id))}  # type: ignore[arg-type]
+
+    @app.delete("/api/rl/jobs/{job_id}")
+    def delete_job(job_id: str, request: Request) -> dict[str, Any]:
+        owner_id = owner_for(request)
+        job = owned_job(job_id, owner_id)
+        if job["status"] in ("queued", "running"):
+            store.request_stop(job_id, owner_id=owner_id)
+        stop_worker_process(job_id, job.get("worker_pid"))
+        if not store.delete_job(job_id, owner_id=owner_id):
+            raise HTTPException(status_code=404, detail="Job not found")
+        shutil.rmtree(store.data_dir / "jobs" / job_id, ignore_errors=True)
+        return {"ok": True, "job_id": job_id}
 
     @app.get("/api/rl/jobs/{job_id}/rollout")
-    def get_rollout(job_id: str) -> dict[str, Any]:
-        job = store.get_job(job_id, include_manifest=False)
-        if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+    def get_rollout(job_id: str, request: Request) -> dict[str, Any]:
+        owner_id = owner_for(request)
+        owned_job(job_id, owner_id)
         rp = store.rollout_path(job_id)
         if not rp.exists():
             raise HTTPException(status_code=404, detail="No rollout yet")
-        return json.loads(rp.read_text(encoding="utf-8"))
+        return _read_rollout(rp)
 
     # ── artifacts ────────────────────────────────────────────────────────────
 
     @app.get("/api/rl/jobs/{job_id}/artifacts")
-    def artifacts(job_id: str) -> dict[str, Any]:
-        job = store.get_job(job_id, include_manifest=False)
-        if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+    def artifacts(job_id: str, request: Request) -> dict[str, Any]:
+        owner_id = owner_for(request)
+        owned_job(job_id, owner_id)
         items = list_artifacts(str(store.artifacts_dir(job_id)))
         for it in items:
             it["url"] = f"/api/rl/jobs/{job_id}/artifacts/{it['name']}"
         return {"job_id": job_id, "artifacts": items}
 
     @app.get("/api/rl/jobs/{job_id}/artifacts/{name}")
-    def download_artifact(job_id: str, name: str) -> FileResponse:
-        job = store.get_job(job_id, include_manifest=False)
-        if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
+    def download_artifact(job_id: str, name: str, request: Request) -> FileResponse:
+        owner_id = owner_for(request)
+        owned_job(job_id, owner_id)
         safe = os.path.basename(name)
         if safe != name or not safe:
             raise HTTPException(status_code=400, detail="Invalid artifact name")
@@ -286,7 +490,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     # ── prompt-to-reward ─────────────────────────────────────────────────────
 
     @app.post("/api/rl/reward-prompt")
-    def reward_prompt(body: RewardPromptRequest) -> dict[str, Any]:
+    def reward_prompt(body: RewardPromptRequest, request: Request) -> dict[str, Any]:
+        owner_for(request)
         try:
             return prompt_to_reward(body.prompt, body.preset)
         except Exception as e:  # noqa: BLE001
@@ -296,7 +501,12 @@ def create_app(data_dir: str | None = None) -> FastAPI:
 
     @app.websocket("/api/rl/jobs/{job_id}/stream")
     async def job_stream(websocket: WebSocket, job_id: str) -> None:
-        await stream_job(websocket, job_id, store)
+        try:
+            owner_id = _owner_from_headers(websocket.headers, internal_token)
+        except HTTPException as e:
+            await websocket.close(code=4401 if e.status_code == 401 else 4400, reason=str(e.detail))
+            return
+        await stream_job(websocket, job_id, store, owner_id=owner_id)
 
     return app
 

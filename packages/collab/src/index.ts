@@ -10,6 +10,8 @@ export interface CollabMaps {
   firmware: Y.Map<any>;
   files: Y.Map<string>;
   fileTexts: Y.Map<Y.Text>;
+  build: Y.Map<any>;
+  simulation: Y.Map<any>;
 }
 
 export function getCollabMaps(ydoc: Y.Doc): CollabMaps {
@@ -22,6 +24,8 @@ export function getCollabMaps(ydoc: Y.Doc): CollabMaps {
     firmware: ydoc.getMap('firmware'),
     files: ydoc.getMap('firmwareFiles'),
     fileTexts: ydoc.getMap('fileTexts'),
+    build: ydoc.getMap('build'),
+    simulation: ydoc.getMap('simulation'),
   };
 }
 
@@ -47,12 +51,21 @@ function setIfChanged(map: Y.Map<any>, key: string, value: unknown): boolean {
   return true;
 }
 
+function readOptional<T>(map: Y.Map<any>, key: string, fallback: T | undefined): T | undefined {
+  const value = map.get(key) as T | null | undefined;
+  // Null is an explicit tombstone: an initialized peer must not resurrect a
+  // removed optional value from its (possibly stale) base ProjectDoc.
+  if (value === undefined) return fallback;
+  return value ?? undefined;
+}
+
 function writeComponent(map: Y.Map<any>, c: ComponentInstance): void {
   setIfChanged(map, 'id', c.id);
   setIfChanged(map, 'partId', c.partId);
   setIfChanged(map, 'label', c.label);
   setIfChanged(map, 'position', c.transform.position);
   setIfChanged(map, 'rotation', c.transform.rotation);
+  setIfChanged(map, 'layout2D', c.layout2D);
   setIfChanged(map, 'locked', c.locked);
   setIfChanged(map, 'config', c.config);
 }
@@ -88,6 +101,8 @@ export function docToYDoc(doc: ProjectDoc, ydoc: Y.Doc = new Y.Doc()): Y.Doc {
     setIfChanged(m.meta, 'name', doc.meta.name);
     setIfChanged(m.meta, 'description', doc.meta.description);
     setIfChanged(m.meta, 'updatedAt', doc.meta.updatedAt);
+    setIfChanged(m.build, 'value', doc.build ?? null);
+    setIfChanged(m.simulation, 'value', doc.simulation ?? null);
     for (const [id, c] of Object.entries(doc.components)) {
       const cm = new Y.Map<any>();
       writeComponent(cm, c);
@@ -109,8 +124,12 @@ export function docToYDoc(doc: ProjectDoc, ydoc: Y.Doc = new Y.Doc()): Y.Doc {
       m.mates.set(id, mm);
     }
     setIfChanged(m.firmware, 'board', doc.firmware.board);
+    setIfChanged(m.firmware, 'framework', doc.firmware.framework);
     setIfChanged(m.firmware, 'entry', doc.firmware.entry);
     setIfChanged(m.firmware, 'libraries', doc.firmware.libraries);
+    setIfChanged(m.firmware, 'vfs', doc.firmware.vfs ?? null);
+    setIfChanged(m.firmware, 'language', doc.firmware.language ?? null);
+    setIfChanged(m.firmware, 'activeBoardId', doc.firmware.activeBoardId ?? null);
     for (const [name, src] of Object.entries(doc.firmware.files)) {
       m.files.set(name, src);
       syncFileText(ydoc, m.fileTexts, name, src);
@@ -127,6 +146,12 @@ export function applyDocDiff(ydoc: Y.Doc, before: ProjectDoc, after: ProjectDoc,
     if (before.meta.name !== after.meta.name) changed = setIfChanged(m.meta, 'name', after.meta.name) || changed;
     if (before.meta.description !== after.meta.description) changed = setIfChanged(m.meta, 'description', after.meta.description) || changed;
     if (before.meta.updatedAt !== after.meta.updatedAt) changed = setIfChanged(m.meta, 'updatedAt', after.meta.updatedAt) || changed;
+    if (JSON.stringify(before.build) !== JSON.stringify(after.build)) {
+      changed = setIfChanged(m.build, 'value', after.build ?? null) || changed;
+    }
+    if (JSON.stringify(before.simulation) !== JSON.stringify(after.simulation)) {
+      changed = setIfChanged(m.simulation, 'value', after.simulation ?? null) || changed;
+    }
 
     // Components
     for (const id of Object.keys(before.components)) {
@@ -230,9 +255,19 @@ export function applyDocDiff(ydoc: Y.Doc, before: ProjectDoc, after: ProjectDoc,
 
     // Firmware
     if (before.firmware.board !== after.firmware.board) changed = setIfChanged(m.firmware, 'board', after.firmware.board) || changed;
+    if (before.firmware.framework !== after.firmware.framework) {
+      changed = setIfChanged(m.firmware, 'framework', after.firmware.framework) || changed;
+    }
     if (before.firmware.entry !== after.firmware.entry) changed = setIfChanged(m.firmware, 'entry', after.firmware.entry) || changed;
     if (JSON.stringify(before.firmware.libraries) !== JSON.stringify(after.firmware.libraries)) {
       changed = setIfChanged(m.firmware, 'libraries', after.firmware.libraries) || changed;
+    }
+    if (before.firmware.vfs !== after.firmware.vfs) changed = setIfChanged(m.firmware, 'vfs', after.firmware.vfs ?? null) || changed;
+    if (before.firmware.language !== after.firmware.language) {
+      changed = setIfChanged(m.firmware, 'language', after.firmware.language ?? null) || changed;
+    }
+    if (before.firmware.activeBoardId !== after.firmware.activeBoardId) {
+      changed = setIfChanged(m.firmware, 'activeBoardId', after.firmware.activeBoardId ?? null) || changed;
     }
     for (const name of Object.keys(before.firmware.files)) {
       if (!(name in after.firmware.files)) {
@@ -262,6 +297,7 @@ export function yDocToDoc(ydoc: Y.Doc, base: ProjectDoc): ProjectDoc {
     const position = (cm.get('position') ?? [0, 0, 0]) as [number, number, number];
     const rotation = (cm.get('rotation') ?? [0, 0, 0, 1]) as [number, number, number, number];
     const label = cm.get('label');
+    const layout2D = cm.get('layout2D');
     const locked = cm.get('locked');
     const config = cm.get('config');
     components[id] = {
@@ -269,6 +305,7 @@ export function yDocToDoc(ydoc: Y.Doc, base: ProjectDoc): ProjectDoc {
       partId,
       ...(label !== undefined ? { label } : {}),
       transform: { position, rotation },
+      ...(layout2D !== undefined ? { layout2D } : {}),
       ...(locked !== undefined ? { locked } : {}),
       ...(config !== undefined ? { config } : {}),
     };
@@ -321,26 +358,28 @@ export function yDocToDoc(ydoc: Y.Doc, base: ProjectDoc): ProjectDoc {
       files[name] = src;
     });
   }
-  const entry = m.firmware.get('entry') ?? base.firmware.entry;
-  if (!(entry in files) && Object.keys(files).length === 0) {
-    // keep base firmware if the Y.Doc has not been initialized yet
-    return {
-      ...base,
-      meta: {
-        ...base.meta,
-        name: m.meta.get('name') ?? base.meta.name,
-        description: m.meta.get('description') ?? base.meta.description,
-        updatedAt: m.meta.get('updatedAt') ?? base.meta.updatedAt,
-      },
-      components,
-      nets,
-      wires,
-      mates,
-    };
-  }
+  const build = readOptional<ProjectDoc['build']>(m.build, 'value', base.build);
+  const simulation = readOptional<ProjectDoc['simulation']>(m.simulation, 'value', base.simulation);
+  const vfs = readOptional<boolean>(m.firmware, 'vfs', base.firmware.vfs);
+  const language = readOptional<'cpp' | 'python'>(m.firmware, 'language', base.firmware.language);
+  const activeBoardId = readOptional<string>(m.firmware, 'activeBoardId', base.firmware.activeBoardId);
+  const hasFirmwareState = m.firmware.size > 0 || m.files.size > 0 || m.fileTexts.size > 0;
+  const firmware = hasFirmwareState
+    ? {
+        board: m.firmware.get('board') ?? base.firmware.board,
+        framework: m.firmware.get('framework') ?? base.firmware.framework,
+        entry: m.firmware.get('entry') ?? base.firmware.entry,
+        libraries: m.firmware.get('libraries') ?? base.firmware.libraries,
+        files,
+        ...(vfs !== undefined ? { vfs } : {}),
+        ...(language !== undefined ? { language } : {}),
+        ...(activeBoardId !== undefined ? { activeBoardId } : {}),
+      }
+    : base.firmware;
 
+  const { build: _baseBuild, simulation: _baseSimulation, ...baseWithoutFidelitySections } = base;
   return {
-    ...base,
+    ...baseWithoutFidelitySections,
     meta: {
       ...base.meta,
       name: m.meta.get('name') ?? base.meta.name,
@@ -351,13 +390,9 @@ export function yDocToDoc(ydoc: Y.Doc, base: ProjectDoc): ProjectDoc {
     nets,
     wires,
     mates,
-    firmware: {
-      board: m.firmware.get('board') ?? base.firmware.board,
-      framework: 'arduino',
-      entry,
-      libraries: m.firmware.get('libraries') ?? base.firmware.libraries,
-      files,
-    },
+    ...(build !== undefined ? { build } : {}),
+    ...(simulation !== undefined ? { simulation } : {}),
+    firmware,
   };
 }
 

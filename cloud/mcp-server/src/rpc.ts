@@ -52,10 +52,12 @@ export async function handleRpc(msg: any, state: McpState, ctx: RpcContext): Pro
           })),
         });
       case 'tools/call': {
-        const name = params?.name;
-        const tool = ctx.toolMap[name];
+        if (!params || typeof params !== 'object' || Array.isArray(params)) return fail(-32602, 'Invalid params: expected an object with "name"');
+        const name = params.name;
+        if (typeof name !== 'string' || !name.trim()) return fail(-32602, 'Invalid params: "name" must be a non-empty string');
+        const tool = Object.hasOwn(ctx.toolMap, name) ? ctx.toolMap[name] : undefined;
         if (!tool) return fail(-32602, `Unknown tool "${name}"`);
-        const args = params?.arguments ?? {};
+        const args = params.arguments ?? {};
         let result;
         try {
           result = await tool.handler({ doc: state.doc, catalog: state.catalog }, args);

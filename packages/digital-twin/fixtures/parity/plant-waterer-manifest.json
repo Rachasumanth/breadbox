@@ -30,15 +30,15 @@
     "massKg": 0.193,
     "inertial": {
      "pos": [
-      -0.0059,
-      -0.026,
-      0.0282
+      0.0101,
+      -0.0278,
+      0.0119
      ],
      "massKg": 0.193,
      "diagInertia": [
-      0.000276,
-      0.00059,
-      0.000846
+      0.000444,
+      0.000415,
+      0.000839
      ]
     },
     "geoms": [
@@ -46,8 +46,8 @@
       "name": "chassis_plate",
       "type": "box",
       "pos": [
-       0,
-       0,
+       -0.0047,
+       -0.0337,
        0.02
       ],
       "quat": [
@@ -57,8 +57,8 @@
        0
       ],
       "size": [
-       0.11,
-       0.085,
+       0.0877,
+       0.0872,
        0.002
       ],
       "friction": 0.6,
@@ -72,9 +72,9 @@
       "name": "comp_uno",
       "type": "box",
       "pos": [
-       -0.0717,
-       -0.0543,
-       0.0295
+       0,
+       0,
+       0.0075
       ],
       "quat": [
        1,
@@ -97,9 +97,9 @@
       "name": "comp_soil",
       "type": "box",
       "pos": [
-       -0.0226,
-       -0.0136,
-       0.0271
+       -0.055,
+       -0.045,
+       0.0051
       ],
       "quat": [
        1,
@@ -122,9 +122,9 @@
       "name": "comp_relay",
       "type": "box",
       "pos": [
-       -0.081,
-       -0.0106,
-       0.0315
+       0.05,
+       -0.045,
+       0.0095
       ],
       "quat": [
        1,
@@ -147,9 +147,9 @@
       "name": "comp_pump",
       "type": "box",
       "pos": [
-       0.0299,
-       -0.011,
-       0.0343
+       0.055,
+       0.015,
+       0.0123
       ],
       "quat": [
        1,
@@ -172,9 +172,9 @@
       "name": "comp_lcd",
       "type": "box",
       "pos": [
-       0.0066,
-       -0.063,
-       0.028
+       0,
+       -0.095,
+       0.006
       ],
       "quat": [
        1,
@@ -197,9 +197,9 @@
       "name": "comp_button",
       "type": "box",
       "pos": [
-       0.0584,
-       -0.0181,
-       0.0258
+       -0.055,
+       0.04,
+       0.0038
       ],
       "quat": [
        1,
@@ -222,9 +222,9 @@
       "name": "comp_pump-psu",
       "type": "box",
       "pos": [
-       0.0686,
-       -0.0625,
-       0.0349
+       -0.065,
+       0.015,
+       0.0129
       ],
       "quat": [
        1,
@@ -258,9 +258,9 @@
     "partId": "arduino-uno-r3",
     "bodyId": "chassis",
     "pos": [
-     -0.0717,
-     -0.0543,
-     0.0295
+     0,
+     0,
+     0.0075
     ],
     "quat": [
      1,
@@ -281,9 +281,9 @@
     "partId": "soil-moisture-sensor",
     "bodyId": "chassis",
     "pos": [
-     -0.0226,
-     -0.0136,
-     0.0271
+     -0.055,
+     -0.045,
+     0.0051
     ],
     "quat": [
      1,
@@ -304,9 +304,9 @@
     "partId": "relay-module-5v",
     "bodyId": "chassis",
     "pos": [
-     -0.081,
-     -0.0106,
-     0.0315
+     0.05,
+     -0.045,
+     0.0095
     ],
     "quat": [
      1,
@@ -327,9 +327,9 @@
     "partId": "pump-5v-mini",
     "bodyId": "chassis",
     "pos": [
-     0.0299,
-     -0.011,
-     0.0343
+     0.055,
+     0.015,
+     0.0123
     ],
     "quat": [
      1,
@@ -350,9 +350,9 @@
     "partId": "lcd-16x2-i2c",
     "bodyId": "chassis",
     "pos": [
-     0.0066,
-     -0.063,
-     0.028
+     0,
+     -0.095,
+     0.006
     ],
     "quat": [
      1,
@@ -373,9 +373,9 @@
     "partId": "push-button",
     "bodyId": "chassis",
     "pos": [
-     0.0584,
-     -0.0181,
-     0.0258
+     -0.055,
+     0.04,
+     0.0038
     ],
     "quat": [
      1,
@@ -396,9 +396,9 @@
     "partId": "usb-power-5v",
     "bodyId": "chassis",
     "pos": [
-     0.0686,
-     -0.0625,
-     0.0349
+     -0.065,
+     0.015,
+     0.0129
     ],
     "quat": [
      1,
@@ -417,9 +417,9 @@
   },
   "totalMassKg": 0.193,
   "com": [
-   -0.0059,
-   -0.026,
-   0.0282
+   0.0101,
+   -0.0278,
+   0.0119
   ],
   "spawnZ": 0
  },
@@ -431,9 +431,9 @@
    "bodyId": "chassis",
    "siteName": "site_env_soil",
    "pos": [
-    -0.0226,
-    -0.0136,
-    0.0271
+    -0.055,
+    -0.045,
+    0.0051
    ],
    "quat": [
     1,
@@ -1121,6 +1121,7 @@
     ],
     "yaw": 0,
     "tilt": 0,
+    "roll": 0,
     "friction": 0.6,
     "color": "#D9D4C7",
     "label": "Wall"
@@ -1140,6 +1141,7 @@
     ],
     "yaw": 0,
     "tilt": 0,
+    "roll": 0,
     "friction": 0.6,
     "color": "#F2B36B",
     "label": "Box"
@@ -1159,6 +1161,7 @@
     ],
     "yaw": 0,
     "tilt": 0,
+    "roll": 0,
     "friction": 0.6,
     "color": "#7FA8C9",
     "label": "Cylinder"
@@ -1178,6 +1181,7 @@
     ],
     "yaw": 0,
     "tilt": 0.20943951023931953,
+    "roll": 0,
     "friction": 0.75,
     "color": "#B9C4A8",
     "label": "Ramp 12°"
@@ -1197,6 +1201,7 @@
     ],
     "yaw": 0,
     "tilt": 0,
+    "roll": 0,
     "friction": 0.6,
     "color": "#D9D4C7",
     "label": "Far wall"
@@ -1237,8 +1242,8 @@
    }
   ]
  },
- "mjcf": "<mujoco model=\"breadbox_smart_plant_waterer\">\n  <compiler angle=\"radian\" autolimits=\"true\"/>\n  <option timestep=\"0.0041666667\" gravity=\"0 0 -9.81\" integrator=\"implicitfast\" iterations=\"20\" solver=\"Newton\" cone=\"pyramidal\"/>\n  <default>\n    <geom contype=\"2\" conaffinity=\"1\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    <joint damping=\"0.0005\" frictionloss=\"0.002\"/>\n  </default>\n  <worldbody>\n    <geom name=\"floor\" type=\"plane\" size=\"8 8 0.1\" priority=\"1\" friction=\"0.7 0.005 0.0001\" rgba=\"0.92549 0.92549 0.905882 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-carpet\" type=\"box\" pos=\"0.35 -0.45 0.0002\" quat=\"1 0 0 0\" size=\"0.17 0.17 0.0002\" priority=\"2\" friction=\"0.95 0.005 0.0001\" rgba=\"0.788235 0.733333 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-gravel\" type=\"box\" pos=\"1 0.5 0.0002\" quat=\"1 0 0 0\" size=\"0.18 0.15 0.0002\" priority=\"2\" friction=\"0.45 0.005 0.0001\" rgba=\"0.721569 0.698039 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-ahead\" type=\"box\" pos=\"0.95 0 0.16\" quat=\"1 0 0 0\" size=\"0.03 0.45 0.16\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_box-right\" type=\"box\" pos=\"0.55 0.42 0.09\" quat=\"1 0 0 0\" size=\"0.09 0.09 0.09\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.94902 0.701961 0.419608 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_cylinder-left\" type=\"cylinder\" pos=\"0.38 -0.4 0.11\" quat=\"1 0 0 0\" size=\"0.07 0.11\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.498039 0.658824 0.788235 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_ramp\" type=\"box\" pos=\"1.5925 -0.45 0.0618\" quat=\"0.994522 0 -0.104528 0\" size=\"0.25 0.18 0.01\" priority=\"1\" friction=\"0.75 0.005 0.0001\" rgba=\"0.72549 0.768627 0.658824 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-far\" type=\"box\" pos=\"2.15 0 0.175\" quat=\"1 0 0 0\" size=\"0.03 1.1 0.175\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <body name=\"chassis\" pos=\"0 0 0\" quat=\"1 0 0 0\">\n      <inertial pos=\"-0.0059 -0.026 0.0282\" mass=\"0.193\" diaginertia=\"0.000276 0.00059 0.000846\"/>\n      <geom name=\"chassis_plate\" type=\"box\" pos=\"0 0 0.02\" quat=\"1 0 0 0\" size=\"0.11 0.085 0.002\" friction=\"0.6 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_uno\" type=\"box\" pos=\"-0.0717 -0.0543 0.0295\" quat=\"1 0 0 0\" size=\"0.0343 0.0267 0.0075\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_soil\" type=\"box\" pos=\"-0.0226 -0.0136 0.0271\" quat=\"1 0 0 0\" size=\"0.0294 0.01 0.0051\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_relay\" type=\"box\" pos=\"-0.081 -0.0106 0.0315\" quat=\"1 0 0 0\" size=\"0.025 0.013 0.0095\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_pump\" type=\"box\" pos=\"0.0299 -0.011 0.0343\" quat=\"1 0 0 0\" size=\"0.0191 0.0126 0.0123\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_lcd\" type=\"box\" pos=\"0.0066 -0.063 0.028\" quat=\"1 0 0 0\" size=\"0.04 0.018 0.006\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_button\" type=\"box\" pos=\"0.0584 -0.0181 0.0258\" quat=\"1 0 0 0\" size=\"0.0055 0.0055 0.0038\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_pump-psu\" type=\"box\" pos=\"0.0686 -0.0625 0.0349\" quat=\"1 0 0 0\" size=\"0.018 0.0185 0.0129\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    </body>\n  </worldbody>\n  <actuator>\n  </actuator>\n</mujoco>\n",
- "urdf": "<?xml version=\"1.0\"?>\n<robot name=\"breadbox_smart_plant_waterer\">\n  <link name=\"chassis\">\n    <inertial>\n      <origin xyz=\"-0.0059 -0.026 0.0282\" rpy=\"0 0 0\"/>\n      <mass value=\"0.193\"/>\n      <inertia ixx=\"0.000276\" ixy=\"0\" ixz=\"0\" iyy=\"0.00059\" iyz=\"0\" izz=\"0.000846\"/>\n    </inertial>\n    <visual name=\"chassis_plate\">\n      <origin xyz=\"0 0 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.22 0.17 0.004\"/></geometry>\n    </visual>\n    <visual name=\"comp_uno\">\n      <origin xyz=\"-0.0717 -0.0543 0.0295\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </visual>\n    <visual name=\"comp_soil\">\n      <origin xyz=\"-0.0226 -0.0136 0.0271\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0588 0.02 0.0102\"/></geometry>\n    </visual>\n    <visual name=\"comp_relay\">\n      <origin xyz=\"-0.081 -0.0106 0.0315\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.05 0.026 0.019\"/></geometry>\n    </visual>\n    <visual name=\"comp_pump\">\n      <origin xyz=\"0.0299 -0.011 0.0343\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0382 0.0252 0.0246\"/></geometry>\n    </visual>\n    <visual name=\"comp_lcd\">\n      <origin xyz=\"0.0066 -0.063 0.028\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.08 0.036 0.012\"/></geometry>\n    </visual>\n    <visual name=\"comp_button\">\n      <origin xyz=\"0.0584 -0.0181 0.0258\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.011 0.011 0.0076\"/></geometry>\n    </visual>\n    <visual name=\"comp_pump-psu\">\n      <origin xyz=\"0.0686 -0.0625 0.0349\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.036 0.037 0.0258\"/></geometry>\n    </visual>\n    <collision name=\"chassis_plate\">\n      <origin xyz=\"0 0 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.22 0.17 0.004\"/></geometry>\n    </collision>\n    <collision name=\"comp_uno\">\n      <origin xyz=\"-0.0717 -0.0543 0.0295\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </collision>\n    <collision name=\"comp_soil\">\n      <origin xyz=\"-0.0226 -0.0136 0.0271\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0588 0.02 0.0102\"/></geometry>\n    </collision>\n    <collision name=\"comp_relay\">\n      <origin xyz=\"-0.081 -0.0106 0.0315\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.05 0.026 0.019\"/></geometry>\n    </collision>\n    <collision name=\"comp_pump\">\n      <origin xyz=\"0.0299 -0.011 0.0343\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0382 0.0252 0.0246\"/></geometry>\n    </collision>\n    <collision name=\"comp_lcd\">\n      <origin xyz=\"0.0066 -0.063 0.028\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.08 0.036 0.012\"/></geometry>\n    </collision>\n    <collision name=\"comp_button\">\n      <origin xyz=\"0.0584 -0.0181 0.0258\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.011 0.011 0.0076\"/></geometry>\n    </collision>\n    <collision name=\"comp_pump-psu\">\n      <origin xyz=\"0.0686 -0.0625 0.0349\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.036 0.037 0.0258\"/></geometry>\n    </collision>\n  </link>\n</robot>\n",
+ "mjcf": "<mujoco model=\"breadbox_smart_plant_waterer\">\n  <compiler angle=\"radian\" autolimits=\"true\"/>\n  <option timestep=\"0.0041666667\" gravity=\"0 0 -9.81\" integrator=\"implicitfast\" iterations=\"20\" solver=\"Newton\" cone=\"pyramidal\"/>\n  <default>\n    <geom contype=\"2\" conaffinity=\"1\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    <joint damping=\"0.0005\" frictionloss=\"0.002\"/>\n  </default>\n  <worldbody>\n    <geom name=\"floor\" type=\"plane\" size=\"8 8 0.1\" priority=\"1\" friction=\"0.7 0.005 0.0001\" rgba=\"0.92549 0.92549 0.905882 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-carpet\" type=\"box\" pos=\"0.35 -0.45 0.0002\" quat=\"1 0 0 0\" size=\"0.17 0.17 0.0002\" priority=\"2\" friction=\"0.95 0.005 0.0001\" rgba=\"0.788235 0.733333 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"patch_patch-gravel\" type=\"box\" pos=\"1 0.5 0.0002\" quat=\"1 0 0 0\" size=\"0.18 0.15 0.0002\" priority=\"2\" friction=\"0.45 0.005 0.0001\" rgba=\"0.721569 0.698039 0.65098 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-ahead\" type=\"box\" pos=\"0.95 0 0.16\" quat=\"1 0 0 0\" size=\"0.03 0.45 0.16\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_box-right\" type=\"box\" pos=\"0.55 0.42 0.09\" quat=\"1 0 0 0\" size=\"0.09 0.09 0.09\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.94902 0.701961 0.419608 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_cylinder-left\" type=\"cylinder\" pos=\"0.38 -0.4 0.11\" quat=\"1 0 0 0\" size=\"0.07 0.11\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.498039 0.658824 0.788235 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_ramp\" type=\"box\" pos=\"1.5925 -0.45 0.0618\" quat=\"0.994522 0 -0.104528 0\" size=\"0.25 0.18 0.01\" priority=\"1\" friction=\"0.75 0.005 0.0001\" rgba=\"0.72549 0.768627 0.658824 1\" contype=\"1\" conaffinity=\"3\"/>\n    <geom name=\"obs_wall-far\" type=\"box\" pos=\"2.15 0 0.175\" quat=\"1 0 0 0\" size=\"0.03 1.1 0.175\" priority=\"1\" friction=\"0.6 0.005 0.0001\" rgba=\"0.85098 0.831373 0.780392 1\" contype=\"1\" conaffinity=\"3\"/>\n    <body name=\"chassis\" pos=\"0 0 0\" quat=\"1 0 0 0\">\n      <inertial pos=\"0.0101 -0.0278 0.0119\" mass=\"0.193\" diaginertia=\"0.000444 0.000415 0.000839\"/>\n      <geom name=\"chassis_plate\" type=\"box\" pos=\"-0.0047 -0.0337 0.02\" quat=\"1 0 0 0\" size=\"0.0877 0.0872 0.002\" friction=\"0.6 0.005 0.0001\" priority=\"0\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_uno\" type=\"box\" pos=\"0 0 0.0075\" quat=\"1 0 0 0\" size=\"0.0343 0.0267 0.0075\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_soil\" type=\"box\" pos=\"-0.055 -0.045 0.0051\" quat=\"1 0 0 0\" size=\"0.0294 0.01 0.0051\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_relay\" type=\"box\" pos=\"0.05 -0.045 0.0095\" quat=\"1 0 0 0\" size=\"0.025 0.013 0.0095\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_pump\" type=\"box\" pos=\"0.055 0.015 0.0123\" quat=\"1 0 0 0\" size=\"0.0191 0.0126 0.0123\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_lcd\" type=\"box\" pos=\"0 -0.095 0.006\" quat=\"1 0 0 0\" size=\"0.04 0.018 0.006\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_button\" type=\"box\" pos=\"-0.055 0.04 0.0038\" quat=\"1 0 0 0\" size=\"0.0055 0.0055 0.0038\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n      <geom name=\"comp_pump-psu\" type=\"box\" pos=\"-0.065 0.015 0.0129\" quat=\"1 0 0 0\" size=\"0.018 0.0185 0.0129\" contype=\"2\" conaffinity=\"1\" group=\"3\" condim=\"3\" solimp=\"0.9 0.95 0.001\" solref=\"0.02 1\"/>\n    </body>\n  </worldbody>\n  <actuator>\n  </actuator>\n</mujoco>\n",
+ "urdf": "<?xml version=\"1.0\"?>\n<robot name=\"breadbox_smart_plant_waterer\">\n  <link name=\"chassis\">\n    <inertial>\n      <origin xyz=\"0.0101 -0.0278 0.0119\" rpy=\"0 0 0\"/>\n      <mass value=\"0.193\"/>\n      <inertia ixx=\"0.000444\" ixy=\"0\" ixz=\"0\" iyy=\"0.000415\" iyz=\"0\" izz=\"0.000839\"/>\n    </inertial>\n    <visual name=\"chassis_plate\">\n      <origin xyz=\"-0.0047 -0.0337 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.1754 0.1744 0.004\"/></geometry>\n    </visual>\n    <visual name=\"comp_uno\">\n      <origin xyz=\"0 0 0.0075\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </visual>\n    <visual name=\"comp_soil\">\n      <origin xyz=\"-0.055 -0.045 0.0051\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0588 0.02 0.0102\"/></geometry>\n    </visual>\n    <visual name=\"comp_relay\">\n      <origin xyz=\"0.05 -0.045 0.0095\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.05 0.026 0.019\"/></geometry>\n    </visual>\n    <visual name=\"comp_pump\">\n      <origin xyz=\"0.055 0.015 0.0123\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0382 0.0252 0.0246\"/></geometry>\n    </visual>\n    <visual name=\"comp_lcd\">\n      <origin xyz=\"0 -0.095 0.006\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.08 0.036 0.012\"/></geometry>\n    </visual>\n    <visual name=\"comp_button\">\n      <origin xyz=\"-0.055 0.04 0.0038\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.011 0.011 0.0076\"/></geometry>\n    </visual>\n    <visual name=\"comp_pump-psu\">\n      <origin xyz=\"-0.065 0.015 0.0129\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.036 0.037 0.0258\"/></geometry>\n    </visual>\n    <collision name=\"chassis_plate\">\n      <origin xyz=\"-0.0047 -0.0337 0.02\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.1754 0.1744 0.004\"/></geometry>\n    </collision>\n    <collision name=\"comp_uno\">\n      <origin xyz=\"0 0 0.0075\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0686 0.0534 0.015\"/></geometry>\n    </collision>\n    <collision name=\"comp_soil\">\n      <origin xyz=\"-0.055 -0.045 0.0051\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0588 0.02 0.0102\"/></geometry>\n    </collision>\n    <collision name=\"comp_relay\">\n      <origin xyz=\"0.05 -0.045 0.0095\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.05 0.026 0.019\"/></geometry>\n    </collision>\n    <collision name=\"comp_pump\">\n      <origin xyz=\"0.055 0.015 0.0123\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.0382 0.0252 0.0246\"/></geometry>\n    </collision>\n    <collision name=\"comp_lcd\">\n      <origin xyz=\"0 -0.095 0.006\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.08 0.036 0.012\"/></geometry>\n    </collision>\n    <collision name=\"comp_button\">\n      <origin xyz=\"-0.055 0.04 0.0038\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.011 0.011 0.0076\"/></geometry>\n    </collision>\n    <collision name=\"comp_pump-psu\">\n      <origin xyz=\"-0.065 0.015 0.0129\" rpy=\"0 0 0\"/>\n      <geometry><box size=\"0.036 0.037 0.0258\"/></geometry>\n    </collision>\n  </link>\n</robot>\n",
  "capabilities": {
   "firmwareLoop": true,
   "rl": false,

@@ -74,7 +74,6 @@ TASK_PRESETS: dict[str, dict[str, Any]] = {
         "success_mode": "goal",
         "success_radius": 0.32,
         "terminate_on_collision": True,
-        "terminate_on_collision": True,
         "terminate_on_brownout": True,
         "weights": {
             "progress": 3.0,
@@ -142,13 +141,14 @@ def _read_fireworks_env() -> dict[str, str]:
         # fall back to repo .env (never committed)
         env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
         if os.path.exists(env_path):
-            for line in open(env_path, encoding="utf-8"):
-                line = line.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                if k in ("FIREWORKS_API_KEY", "FIREWORKS_BASE_URL", "FIREWORKS_MODEL") and not os.environ.get(k):
-                    out[k] = v.strip()
+            with open(env_path, encoding="utf-8") as env_file:
+                for line in env_file:
+                    line = line.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    if k in ("FIREWORKS_API_KEY", "FIREWORKS_BASE_URL", "FIREWORKS_MODEL") and not os.environ.get(k):
+                        out[k] = v.strip()
     return out
 
 
@@ -158,7 +158,9 @@ def prompt_to_reward(prompt: str, preset: str = "obstacle_avoidance") -> dict[st
     if not env.get("FIREWORKS_API_KEY"):
         raise RuntimeError("FIREWORKS_API_KEY is not configured on the RL backend")
     base_url = env.get("FIREWORKS_BASE_URL", "https://api.fireworks.ai/inference/v1").rstrip("/")
-    model = env.get("FIREWORKS_MODEL", "accounts/fireworks/models/deepseek-v4p1-flash-1214")
+    model = env.get("FIREWORKS_MODEL")
+    if not model:
+        raise RuntimeError("FIREWORKS_MODEL is not configured on the RL backend")
     base = TASK_PRESETS.get(preset, TASK_PRESETS["obstacle_avoidance"])
     system = (
         "You design reward-shaping weights for a small differential-drive student robot trained with PPO in MuJoCo. "
@@ -178,8 +180,8 @@ def prompt_to_reward(prompt: str, preset: str = "obstacle_avoidance") -> dict[st
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
         "temperature": 0.2,
         "max_tokens": 900,
-        # The default Fireworks model is a reasoning model; without this it can spend the
-        # whole completion budget on reasoning and return empty/truncated JSON.
+        # Avoid spending the whole completion budget on reasoning when a reasoning
+        # model is configured; reward shaping needs the JSON response itself.
         "reasoning_effort": "none",
         "response_format": {"type": "json_object"},
     }).encode("utf-8")

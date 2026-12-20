@@ -504,7 +504,10 @@ export class AvrSimulator {
         const echoPin = b.boardPins.echo;
         if (!echoPin) continue;
         const dist = Math.max(2, Math.min(400, b.distanceCm ?? 100));
-        const startDelay = Math.round(10 * (F_CPU / 1_000_000));
+        // The HC-SR04 emits its eight-cycle 40 kHz burst before driving ECHO high.
+        // Keep that ~250 us analog front-end delay so pulseIn() is already waiting
+        // for the rising edge; a zero-delay echo can be missed after TRIG goes low.
+        const startDelay = Math.round(250 * (F_CPU / 1_000_000));
         const echoWidth = Math.round(58 * dist * (F_CPU / 1_000_000));
         this.schedule(cycle + startDelay, () => this.driveBoardInput(echoPin, 1));
         this.schedule(cycle + startDelay + echoWidth, () => this.driveBoardInput(echoPin, 0));

@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Diagnostic, ProjectDoc, PartLookup } from '@breadbox/schema';
@@ -13,6 +13,8 @@ export interface CoSimOptions {
   /** Optional mechanical block time: after this time wheel torque is removed (wheel locked). */
   blockAfterS?: number;
   mechanical?: boolean;
+  /** Worker wall-clock limit. Defaults to 120 seconds. */
+  timeoutMs?: number;
 }
 
 export interface CoSimElectrical {
@@ -121,7 +123,7 @@ export function buildCoSimRequest(doc: ProjectDoc, catalog: PartLookup, opts: Co
     const kind = part?.behavioral?.kind;
     if (!part || !kind) continue;
     if (kind === 'capacitor') {
-      const uf = part.behavioral?.params.capacitanceUf ?? part.behavioral?.params.capacitanceUf;
+      const uf = part.behavioral?.params.capacitanceUf;
       if (typeof uf === 'number') capacitorUf += uf;
       continue;
     }
@@ -158,7 +160,10 @@ export function buildCoSimRequest(doc: ProjectDoc, catalog: PartLookup, opts: Co
   };
 }
 
-export function runCoSim(doc: ProjectDoc, catalog: PartLookup, opts: CoSimOptions = {}): CoSimResult {
+const MAX_COSIM_OUTPUT_BYTES = 32 * 1024 * 1024;
+
+/** Run the Python worker without blocking the API server's event loop. */
+export async function runCoSim(doc: ProjectDoc, catalog: PartLookup, opts: CoSimOptions = {}): Promise<CoSimResult> {
   const python = process.env.BREADBOX_PYTHON ?? 'python3';
   let script: string;
   try {
@@ -167,34 +172,91 @@ export function runCoSim(doc: ProjectDoc, catalog: PartLookup, opts: CoSimOption
     return { ok: false, error: (e as Error).message, diagnostics: [] };
   }
   const req = buildCoSimRequest(doc, catalog, opts);
-  const res = spawnSync(python, [script], {
-    input: JSON.stringify(req),
-    encoding: 'utf8',
-    timeout: 120_000,
-    maxBuffer: 32 * 1024 * 1024,
+  const timeoutMs = opts.timeoutMs ?? 120_000;
+
+  return new Promise<CoSimResult>((resolveResult) => {
+    let stdout = '';
+    let stderr = '';
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let child: ReturnType<typeof spawn> | undefined;
+
+    const finish = (result: CoSimResult) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      resolveResult(result);
+    };
+    const kill = () => {
+      try {
+        child?.kill('SIGKILL');
+      } catch {
+        /* process may already have exited */
+      }
+    };
+    const fail = (error: string) => {
+      kill();
+      finish({ ok: false, error, diagnostics: [] });
+    };
+
+    try {
+      child = spawn(python, [script], { stdio: ['pipe', 'pipe', 'pipe'] });
+    } catch (e) {
+      finish({ ok: false, error: `Co-sim worker failed to start: ${(e as Error).message}`, diagnostics: [] });
+      return;
+    }
+    const { stdout: childStdout, stderr: childStderr, stdin: childStdin } = child;
+    if (!childStdout || !childStderr || !childStdin) {
+      fail('Co-sim worker failed to open stdio pipes');
+      return;
+    }
+
+    const append = (chunk: Buffer | string, stream: 'stdout' | 'stderr') => {
+      const text = String(chunk);
+      if (stream === 'stdout') stdout += text;
+      else stderr += text;
+      if (Buffer.byteLength(stdout) + Buffer.byteLength(stderr) > MAX_COSIM_OUTPUT_BYTES) {
+        fail(`Co-sim worker exceeded the ${MAX_COSIM_OUTPUT_BYTES}-byte output limit`);
+      }
+    };
+    childStdout.on('data', (chunk: Buffer | string) => append(chunk, 'stdout'));
+    childStderr.on('data', (chunk: Buffer | string) => append(chunk, 'stderr'));
+    child.on('error', (e) => finish({ ok: false, error: `Co-sim worker failed to start: ${e.message}`, diagnostics: [] }));
+    childStdin.on('error', (e) => fail(`Co-sim worker input failed: ${e.message}`));
+    child.on('close', (status) => {
+      if (settled) return;
+      if (status !== 0) {
+        finish({ ok: false, error: `Co-sim worker exited with ${status}: ${stderr.slice(-400)}`, diagnostics: [] });
+        return;
+      }
+      let parsed: any;
+      try {
+        parsed = JSON.parse(stdout);
+      } catch (e) {
+        finish({ ok: false, error: `Co-sim worker returned invalid JSON: ${(e as Error).message}`, diagnostics: [] });
+        return;
+      }
+      const diagnostics: Diagnostic[] = (parsed.diagnostics ?? []).map((d: any) => ({
+        code: d.code,
+        severity: d.severity,
+        title: d.title,
+        message: d.message,
+        ...(d.why ? { why: d.why } : {}),
+        anchors: [],
+        ...(d.data ? { data: d.data } : {}),
+      }));
+      finish({
+        ok: !!parsed.ok,
+        ...(parsed.error ? { error: parsed.error } : {}),
+        electrical: parsed.electrical,
+        mechanical: parsed.mechanical ?? null,
+        diagnostics,
+      });
+    });
+
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => fail(`Co-sim worker timed out after ${timeoutMs} ms`), timeoutMs);
+    }
+    childStdin.end(JSON.stringify(req));
   });
-  if (res.error) return { ok: false, error: `Co-sim worker failed to start: ${res.error.message}`, diagnostics: [] };
-  if (res.status !== 0) return { ok: false, error: `Co-sim worker exited with ${res.status}: ${(res.stderr || '').slice(-400)}`, diagnostics: [] };
-  let parsed: any;
-  try {
-    parsed = JSON.parse(res.stdout);
-  } catch (e) {
-    return { ok: false, error: `Co-sim worker returned invalid JSON: ${(e as Error).message}`, diagnostics: [] };
-  }
-  const diagnostics: Diagnostic[] = (parsed.diagnostics ?? []).map((d: any) => ({
-    code: d.code,
-    severity: d.severity,
-    title: d.title,
-    message: d.message,
-    ...(d.why ? { why: d.why } : {}),
-    anchors: [],
-    ...(d.data ? { data: d.data } : {}),
-  }));
-  return {
-    ok: !!parsed.ok,
-    ...(parsed.error ? { error: parsed.error } : {}),
-    electrical: parsed.electrical,
-    mechanical: parsed.mechanical ?? null,
-    diagnostics,
-  };
 }

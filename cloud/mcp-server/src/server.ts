@@ -10,12 +10,13 @@
  *   npx tsx cloud/mcp-server/src/server.ts --project project.json
  */
 import { createInterface } from 'node:readline';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { catalog } from '@breadbox/catalog';
 import { TEMPLATES } from '@breadbox/projects';
 import { validateProjectDoc, type ProjectDoc } from '@breadbox/schema';
 import { TOOLS, TOOL_MAP } from '@breadbox/tool-registry';
 import { handleRpc } from './rpc.js';
+import { writeFileAtomic } from './io.js';
 
 const args = process.argv.slice(2);
 const getArg = (name: string) => {
@@ -44,13 +45,14 @@ rl.on('line', async (line) => {
   try {
     msg = JSON.parse(trimmed);
   } catch {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }) + '\n');
     return;
   }
   const response = await handleRpc(msg, state, {
     onMutate: () => {
       if (!savePath) return;
       const check = validateProjectDoc(state.doc, catalog.get);
-      if (check.ok) writeFileSync(savePath, JSON.stringify(state.doc, null, 2));
+      if (check.ok) writeFileAtomic(savePath, JSON.stringify(state.doc, null, 2));
     },
     tools: TOOLS,
     toolMap: TOOL_MAP,

@@ -51,6 +51,9 @@ describe('manifold-3d watertight CAD engine', () => {
       const zip = Buffer.from(res.threeMfBase64!, 'base64');
       expect(zip.subarray(0, 2).toString()).toBe('PK');
       expect(zip.includes(Buffer.from('3D/3dmodel.model'))).toBe(true);
+      expect(res.stepBase64).toBeUndefined();
+      expect(res.stepUnavailableReason).toContain('Exact STEP (B-rep) export is unavailable');
+      expect(res.diagnostics.some((d) => d.code === 'STEP_UNAVAILABLE')).toBe(true);
     },
   );
 

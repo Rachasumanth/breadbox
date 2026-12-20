@@ -30,6 +30,7 @@ import {
   listProjectMembers,
   removeProjectMember,
   revokeProjectInvite,
+  type DbChatMessage,
   type DbUser,
 } from './db.js';
 
@@ -290,6 +291,29 @@ function sanitizeText(text: string, max = 2000): string {
   return text.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '').trim().slice(0, max);
 }
 
+function userDisplayName(user: DbUser): string {
+  return user.name?.trim() || user.email?.split('@')[0] || (user.isAnonymous ? 'Guest' : 'Member');
+}
+
+/** project_commits.author_email is NOT NULL; use a stable, reserved-domain identity for guests. */
+function commitAuthorEmail(user: DbUser): string {
+  return user.email ?? `${user.id}@guest.invalid`;
+}
+
+function publicChatMessage(message: DbChatMessage) {
+  return {
+    id: message.id,
+    projectId: message.project_id,
+    userId: message.user_id,
+    authorEmail: message.author_email,
+    authorName: message.author_name,
+    kind: message.kind,
+    text: message.text,
+    refs: message.ref_json ? JSON.parse(message.ref_json) : null,
+    createdAt: message.created_at,
+  };
+}
+
 export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): void {
   // ── Invite link validation (public — join page shows project info before sign-in) ──
   app.get('/api/invites/:token', async (req, reply) => {
@@ -333,7 +357,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
         author_email: null,
         author_name: 'Breadbox',
         kind: 'system',
-        text: `${user.email} joined via invite link`,
+        text: `${userDisplayName(user)} joined via invite link`,
         ref_json: null,
       });
       hooks.hub.broadcastEvent(invite.project_id, { type: 'chat', message: systemMsg });
@@ -347,10 +371,26 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
     const { id } = req.params as { id: string };
     const access = checkAccess(req, reply, id, 'editor');
     if (!access) return;
-    const body = (req.body ?? {}) as { role?: 'editor' | 'viewer'; expiresInDays?: number | null; maxUses?: number | null };
+    const body = (req.body ?? {}) as { role?: unknown; expiresInDays?: unknown; maxUses?: unknown };
+    if (body.role !== undefined && body.role !== 'editor' && body.role !== 'viewer') {
+      return reply.code(400).send({ error: 'Role must be editor or viewer' });
+    }
     const role = body.role === 'viewer' ? 'viewer' : 'editor';
-    const expiresInDays = body.expiresInDays === null || body.expiresInDays === undefined ? null : Math.max(1, Math.min(365, Number(body.expiresInDays)));
-    const created = createProjectInvite({ projectId: id, createdBy: access.user.id, role, expiresInDays, maxUses: body.maxUses ?? null });
+    let expiresInDays: number | null = null;
+    if (body.expiresInDays !== undefined && body.expiresInDays !== null) {
+      if (typeof body.expiresInDays !== 'number' || !Number.isFinite(body.expiresInDays) || body.expiresInDays <= 0 || body.expiresInDays > 365) {
+        return reply.code(400).send({ error: 'expiresInDays must be a finite number greater than 0 and at most 365' });
+      }
+      expiresInDays = body.expiresInDays;
+    }
+    let maxUses: number | null = null;
+    if (body.maxUses !== undefined && body.maxUses !== null) {
+      if (typeof body.maxUses !== 'number' || !Number.isSafeInteger(body.maxUses) || body.maxUses < 1 || body.maxUses > 100_000) {
+        return reply.code(400).send({ error: 'maxUses must be an integer between 1 and 100000' });
+      }
+      maxUses = body.maxUses;
+    }
+    const created = createProjectInvite({ projectId: id, createdBy: access.user.id, role, expiresInDays, maxUses });
     return {
       invite: {
         id: created.id,
@@ -426,17 +466,7 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
     const { id } = req.params as { id: string };
     if (!checkAccess(req, reply, id, 'viewer')) return;
     return {
-      messages: listChatMessages(id).map((m) => ({
-        id: m.id,
-        projectId: m.project_id,
-        userId: m.user_id,
-        authorEmail: m.author_email,
-        authorName: m.author_name,
-        kind: m.kind,
-        text: m.text,
-        refs: m.ref_json ? JSON.parse(m.ref_json) : null,
-        createdAt: m.created_at,
-      })),
+      messages: listChatMessages(id).map(publicChatMessage),
       commits: listCommits(id).map(publicCommit),
     };
   });
@@ -445,29 +475,31 @@ export function registerSocialRoutes(app: FastifyInstance, hooks: SocialHooks): 
     const { id } = req.params as { id: string };
     const access = checkAccess(req, reply, id, 'editor');
     if (!access) return;
-    const body = (req.body ?? {}) as { text?: string; refs?: unknown };
-    const text = sanitizeText(String(body.text ?? ''), 2000);
+    const body = (req.body ?? {}) as { text?: unknown; refs?: unknown };
+    if (typeof body.text !== 'string') return reply.code(400).send({ error: 'Message text must be a string' });
+    const text = sanitizeText(body.text, 2000);
     if (!text) return reply.code(400).send({ error: 'Message text is required' });
+    let refJson: string | null = null;
+    if (body.refs !== undefined && body.refs !== null) {
+      try {
+        refJson = JSON.stringify(body.refs);
+      } catch {
+        return reply.code(400).send({ error: 'refs must be JSON serializable' });
+      }
+      if (refJson === undefined || Buffer.byteLength(refJson) > 4000) {
+        return reply.code(400).send({ error: 'refs must be JSON serializable and at most 4000 bytes' });
+      }
+    }
     const message = addChatMessage({
       project_id: id,
       user_id: access.user.id,
       author_email: access.user.email,
-      author_name: access.user.name ?? access.user.email?.split('@')[0] ?? 'Member',
+      author_name: userDisplayName(access.user),
       kind: 'chat',
       text,
-      ref_json: body.refs ? JSON.stringify(body.refs).slice(0, 4000) : null,
+      ref_json: refJson,
     });
-    const publicMsg = {
-      id: message.id,
-      projectId: message.project_id,
-      userId: message.user_id,
-      authorEmail: message.author_email,
-      authorName: message.author_name,
-      kind: message.kind,
-      text: message.text,
-      refs: message.ref_json ? JSON.parse(message.ref_json) : null,
-      createdAt: message.created_at,
-    };
+    const publicMsg = publicChatMessage(message);
     hooks.hub.broadcastEvent(id, { type: 'chat', message: publicMsg });
     return { message: publicMsg };
   });

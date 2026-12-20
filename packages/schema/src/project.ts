@@ -62,10 +62,13 @@ export type Wire = z.infer<typeof wireSchema>;
 
 export const firmwareSchema = z.object({
   board: z.string().min(1),
-  framework: z.literal('arduino'),
+  framework: z.enum(['arduino', 'micropython', 'circuitpython', 'esp-idf']).default('arduino'),
   files: z.record(z.string(), z.string()),
   entry: z.string().min(1),
   libraries: z.array(z.string()).default([]),
+  vfs: z.boolean().optional(),
+  language: z.enum(['cpp', 'python']).optional(),
+  activeBoardId: z.string().min(1).optional(),
 });
 export type Firmware = z.infer<typeof firmwareSchema>;
 

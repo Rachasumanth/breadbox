@@ -6,6 +6,8 @@ import { runManifoldCad, type EngineComponent, type EngineOptions } from './mani
 import type { CadPrimitive, CustomCadSpec } from './custom.js';
 
 export type { CadPrimitive, CustomCadSpec, CadPrimitiveType, CadBooleanOperation } from './custom.js';
+export { MAX_CUSTOM_PRIMITIVE_DIMENSION_MM, MAX_CUSTOM_PRIMITIVE_SEGMENTS } from './custom.js';
+export { STEP_EXPORT_UNAVAILABLE_REASON } from './manifoldEngine.js';
 export {
   analyzeMeshDfm,
   analyzeStlDfm,
@@ -96,6 +98,8 @@ export interface CadResult {
   kind?: CadKind;
   stlBase64?: string;
   stepBase64?: string;
+  /** Explanation for an omitted STEP payload; STL and 3MF may still be available. */
+  stepUnavailableReason?: string;
   threeMfBase64?: string;
   printability?: {
     watertight: boolean;
@@ -214,6 +218,7 @@ export function runCad(request: CadRequest, opts: { python?: string; timeoutMs?:
     kind: parsed.kind,
     stlBase64: parsed.stlBase64,
     stepBase64: parsed.stepBase64,
+    stepUnavailableReason: parsed.stepUnavailableReason,
     dfm: parsed.dfm,
     extra: parsed.extra,
     diagnostics,
@@ -248,6 +253,7 @@ export function generateCad(doc: ProjectDoc, catalog: PartLookup, kind: CadKind,
     kind: result.kind as CadKind,
     stlBase64: result.stlBase64,
     stepBase64: result.stepBase64,
+    stepUnavailableReason: result.stepUnavailableReason,
     threeMfBase64: result.threeMfBase64,
     dfm: result.dfm,
     printability: result.printability,

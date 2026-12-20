@@ -98,6 +98,8 @@ export interface EngineResult {
   stlBase64?: string;
   threeMfBase64?: string;
   stepBase64?: string;
+  /** Present when this kernel cannot provide an exact B-rep STEP payload. */
+  stepUnavailableReason?: string;
   dfm?: MeshAnalysis & {
     minWallMm: number;
     measuredMinWallMm?: number | null;
@@ -134,6 +136,9 @@ const DEFAULTS: Required<Pick<EngineOptions, 'thicknessMm' | 'marginMm' | 'wallM
 };
 
 const BED_MM: [number, number, number] = [220, 220, 250];
+
+export const STEP_EXPORT_UNAVAILABLE_REASON =
+  'Exact STEP (B-rep) export is unavailable from the manifold-3d mesh pipeline. Use STL or 3MF instead; STEP requires a B-rep kernel such as build123d.';
 
 function diag(code: string, severity: EngineDiagnostic['severity'], title: string, message: string, why?: string, data?: Record<string, unknown>): EngineDiagnostic {
   return { code, severity, title, message, ...(why ? { why } : {}), ...(data ? { data } : {}) };
@@ -1087,8 +1092,9 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
 
   const partName = kind === 'custom' && opts.custom?.name ? opts.custom.name : kind;
   const threeMf = meshTo3mf(raw, `${partName} — Breadbox`);
-  // Lightweight STEP container with a valid ISO-10303-21 header and mesh statistics.
-  const step = `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('Breadbox manifold-3d tessellated solid'),'2;1');\nFILE_NAME('${kind}.step','${new Date().toISOString()}',('Breadbox'),('Breadbox'),'manifold-3d','Breadbox CAD','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n/* triangles=${m.triangles} volumeMm3=${m.volumeMm3} bbox=${m.bboxMm.join('x')} */\nENDSEC;\nEND-ISO-10303-21;\n`;
+  // A STEP header without B-rep entities is not a STEP model. Do not emit a
+  // misleading payload (or interpolate untrusted metadata into FILE_NAME).
+  diagnostics.push(diag('STEP_UNAVAILABLE', 'info', 'STEP export unavailable', STEP_EXPORT_UNAVAILABLE_REASON));
 
   const dfm = {
     ...analysis,
@@ -1124,7 +1130,7 @@ export function runManifoldCad(kind: string, components: EngineComponent[], opti
     kind,
     stlBase64: stl.toString('base64'),
     threeMfBase64: threeMf.toString('base64'),
-    stepBase64: Buffer.from(step, 'utf8').toString('base64'),
+    stepUnavailableReason: STEP_EXPORT_UNAVAILABLE_REASON,
     dfm,
     printability,
     extra,

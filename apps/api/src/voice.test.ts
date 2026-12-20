@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { createServer, type Server } from 'node:http';
+import { SESSION_COOKIE } from './auth.js';
+import { createGuestUser, createSession, deleteSession, run } from './db.js';
 import { registerVoiceRoutes } from './voice.js';
 
 const ENV_KEYS = [
@@ -39,6 +41,22 @@ async function makeApp(): Promise<FastifyInstance> {
   return app;
 }
 
+const createdGuestIds: string[] = [];
+const createdTokens: string[] = [];
+
+function guestCookieHeader(): string {
+  const user = createGuestUser();
+  const session = createSession(user.id);
+  createdGuestIds.push(user.id);
+  createdTokens.push(session.token);
+  return `${SESSION_COOKIE}=${encodeURIComponent(session.token)}`;
+}
+
+afterEach(() => {
+  for (const token of createdTokens.splice(0)) deleteSession(token);
+  for (const id of createdGuestIds.splice(0)) run('DELETE FROM users WHERE id = ?', [id]);
+});
+
 function stubTranscribeServer(text: string): Promise<{ server: Server; url: string; requests: Array<{ contentType: string; body: string }> }> {
   const requests: Array<{ contentType: string; body: string }> = [];
   return new Promise((resolve) => {
@@ -59,11 +77,22 @@ function stubTranscribeServer(text: string): Promise<{ server: Server; url: stri
 }
 
 describe('voice transcription routes', () => {
+  it('rejects unauthenticated requests with 401', async () => {
+    const app = await makeApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/agent/transcribe',
+      payload: { audioBase64: Buffer.alloc(1024, 1).toString('base64'), mime: 'audio/webm' },
+    });
+    expect(res.statusCode).toBe(401);
+  });
+
   it('rejects invalid base64 payloads with 400', async () => {
     const app = await makeApp();
     const res = await app.inject({
       method: 'POST',
       url: '/api/agent/transcribe',
+      headers: { cookie: guestCookieHeader() },
       payload: { audioBase64: 'not!!valid@@base64!!!', mime: 'audio/webm' },
     });
     expect(res.statusCode).toBe(400);
@@ -78,6 +107,7 @@ describe('voice transcription routes', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/agent/transcribe',
+      headers: { cookie: guestCookieHeader() },
       payload: { audioBase64: Buffer.alloc(1024, 1).toString('base64'), mime: 'text/html' },
     });
     expect(res.statusCode).toBe(400);
@@ -90,6 +120,7 @@ describe('voice transcription routes', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/agent/transcribe',
+      headers: { cookie: guestCookieHeader() },
       payload: { audioBase64: Buffer.alloc(1024, 1).toString('base64'), mime: 'audio/webm' },
     });
     expect(res.statusCode).toBe(503);
@@ -108,6 +139,7 @@ describe('voice transcription routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/agent/transcribe',
+        headers: { cookie: guestCookieHeader() },
         payload: { audioBase64: Buffer.alloc(2048, 7).toString('base64'), mime: 'audio/webm;codecs=opus' },
       });
       expect(res.statusCode).toBe(200);
@@ -145,6 +177,7 @@ describe('voice transcription routes', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/agent/transcribe',
+        headers: { cookie: guestCookieHeader() },
         payload: { audioBase64: Buffer.alloc(2048, 7).toString('base64'), mime: 'audio/webm' },
       });
       expect(res.statusCode).toBe(502);

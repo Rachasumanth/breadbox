@@ -466,9 +466,6 @@ const writeFirmware: ToolDefinition = {
   },
 };
 
-// Cache compiled firmware across tool calls within the agent session
-const simCache = new Map<string, string>();
-
 const compileFirmwareTool: ToolDefinition = {
   name: 'compile_firmware',
   description: 'Compile the current firmware with the real arduino-cli toolchain. Returns success, size and structured compile errors.',
@@ -481,7 +478,6 @@ const compileFirmwareTool: ToolDefinition = {
       entry: ctx.doc.firmware.entry,
       libraries: ctx.doc.firmware.libraries,
     });
-    if (res.success && res.hexBase64) simCache.set(ctx.doc.id + ':' + JSON.stringify(ctx.doc.firmware.files), res.hexBase64);
     return {
       ok: true,
       data: {
@@ -776,7 +772,7 @@ const runSimulationTool: ToolDefinition = {
         const rt = new Esp32QemuRuntime({ flashImage, qemuBin: qemu.binary });
         try {
           rt.start();
-          const booted = await rt.waitForSerial(/ESP32 ready|ESP32 weather station ready|WiFi offline/, 12000);
+          const booted = await rt.waitForBoot(12000);
           const early = rt.readSerial();
           if (early.includes('Guru Meditation Error')) {
             return {
@@ -792,7 +788,7 @@ const runSimulationTool: ToolDefinition = {
           if (!booted) {
             return {
               ok: false,
-              error: 'ESP32 firmware did not reach its boot banner within 12 s under QEMU.',
+              error: 'ESP32 firmware did not produce ROM/bootloader output within 12 s under QEMU.',
               data: { runtime: 'esp32-qemu', serial: serial.slice(-1200), qemu },
             };
           }

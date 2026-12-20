@@ -23,6 +23,30 @@ NGSPICE_CANDIDATES = [
     os.path.expanduser("~/.local/opt/ngspice/bin/ngspice"),
     shutil.which("ngspice"),
 ]
+MIN_DURATION_S = 0.001
+MAX_DURATION_S = 30.0
+MAX_MOTORS = 8
+
+
+def bounded_duration(value):
+    """Keep transient and mechanical workloads finite and within their CPU budget."""
+    try:
+        duration = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(duration):
+        return 1.0
+    return min(MAX_DURATION_S, max(MIN_DURATION_S, duration))
+
+
+def bounded_motors(req):
+    motors = req.get("motors", [])
+    if not isinstance(motors, list):
+        motors = []
+    motors = motors[:MAX_MOTORS]
+    if not motors:
+        motors = [{"id": "motor", "resistanceOhm": 7.5, "inductanceH": 0.001, "nominalV": 6.0}]
+    return motors
 
 
 def find_ngspice():
@@ -49,14 +73,15 @@ def run_ngspice(req):
     battery = req.get("battery", {})
     voc = float(battery.get("vocV", 8.4))
     rint = float(battery.get("rintOhm", 0.15))
-    motors = req.get("motors", [])
-    if not motors:
-        motors = [{"id": "motor", "resistanceOhm": 7.5, "inductanceH": 0.001, "nominalV": 6.0}]
+    motors = bounded_motors(req)
     driver_drop = float(req.get("driverDropV", 0.0))
     base_a = max(0.0, float(req.get("baseLoadA", 0.05)))
     cap_uf = float(req.get("capacitorUf", 0.0))
-    duration = float(req.get("durationS", 1.0))
+    duration = bounded_duration(req.get("durationS", 1.0))
     stall_at = float(req.get("stallAtS", duration * 0.5))
+    if not math.isfinite(stall_at):
+        stall_at = duration * 0.5
+    stall_at = min(duration, max(0.0, stall_at))
     drive_v = float(req.get("driveVoltageV", 4.0))
     r_base = voc / base_a if base_a > 1e-6 else 1e9
 
@@ -90,18 +115,20 @@ def run_ngspice(req):
         lines.append(".endc")
         lines.append(".end")
         cir_path = os.path.join(tmp, "circuit.cir")
-        open(cir_path, "w").write("\n".join(lines) + "\n")
+        with open(cir_path, "w", encoding="utf-8") as circuit:
+            circuit.write("\n".join(lines) + "\n")
         res = subprocess.run([ngspice, "-b", cir_path], capture_output=True, text=True, timeout=60)
         if res.returncode != 0 or not os.path.exists(out_file):
             return None, [diag("NGSPICE_FAILED", "error", "ngspice transient failed", (res.stderr or res.stdout)[-400:])]
         rows = []
-        for line in open(out_file):
-            parts = line.split()
-            if len(parts) >= 4:
-                try:
-                    rows.append([float(x) for x in parts[:4]])
-                except ValueError:
-                    pass
+        with open(out_file, encoding="utf-8") as waveform:
+            for line in waveform:
+                parts = line.split()
+                if len(parts) >= 4:
+                    try:
+                        rows.append([float(x) for x in parts[:4]])
+                    except ValueError:
+                        pass
     if not rows:
         return None, [diag("NGSPICE_FAILED", "error", "ngspice produced no waveform", "Empty wrdata output")]
 
@@ -162,11 +189,11 @@ def run_mujoco(req, ng_rows):
         return None, [diag("MUJOCO_UNAVAILABLE", "error", "MuJoCo not installed", f"pip install mujoco failed or missing: {e}")]
 
     mech = req.get("mechanical", {})
-    duration = float(mech.get("durationS", req.get("durationS", 1.0)))
+    duration = bounded_duration(mech.get("durationS", req.get("durationS", 1.0)))
     kt = float(mech.get("wheelTorquePerAmp", 0.095))
     wheel_r = float(mech.get("wheelRadiusM", 0.0325))
     mass = float(mech.get("massKg", 0.35))
-    n_motors = max(1, len(req.get("motors", [])))
+    n_motors = len(bounded_motors(req))
     base_a = max(0.0, float(req.get("baseLoadA", 0.05)))
     stalled_after = mech.get("blockAfterS", None)
 

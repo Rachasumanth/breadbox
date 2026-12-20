@@ -54,26 +54,53 @@ function makeDoc(
   nets: Array<[string, string, string, string, string]>,
 ): ProjectDoc {
   const netMap: ProjectDoc['nets'] = {};
+  const wireMap: ProjectDoc['wires'] = {};
   for (const [id, c1, p1, c2, p2] of nets) {
+    const from = { componentId: c1, pinId: p1 };
+    const to = { componentId: c2, pinId: p2 };
     netMap[id] = {
+      id,
       name: id,
-      connections: [
-        { componentId: c1, pinId: p1 },
-        { componentId: c2, pinId: p2 },
-      ],
+      kind: p1 === 'GND' || p2 === 'GND' ? 'ground' : 'signal',
+      connections: [from, to],
     };
+    wireMap[id] = { id, netId: id, from, to };
   }
   return {
     schemaVersion: '0.1',
-    meta: { name: 'IoT Device Test', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' },
+    id: 'iot-device-test',
+    meta: {
+      name: 'IoT Device Test',
+      ownerId: 'local',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:00:00Z',
+      rev: 0,
+    },
+    catalogVersion: catalog.version,
     components,
+    mates: {},
     nets: netMap,
-    firmware: { board: 'arduino-uno-r3', entry: 'sketch.ino', files: { 'sketch.ino': '' }, libraries: [] },
-  } as ProjectDoc;
+    wires: wireMap,
+    firmware: {
+      board: 'arduino-uno-r3',
+      framework: 'arduino',
+      entry: 'sketch.ino',
+      files: { 'sketch.ino': '' },
+      libraries: [],
+    },
+    simulation: { environment: 'workbench' },
+  };
 }
 
-function baseComp(partId: string, x = 0) {
-  return { partId, transform: { position: [x, 0, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] } };
+function baseComp(id: string, partId: string, x = 0) {
+  return {
+    id,
+    partId,
+    transform: {
+      position: [x, 0, 0] as [number, number, number],
+      rotation: [0, 0, 0, 1] as [number, number, number, number],
+    },
+  };
 }
 
 function wire(id: string, c1: string, p1: string, c2: string, p2: string): [string, string, string, string, string] {
@@ -257,8 +284,8 @@ describe('AvrSimulator catalog, RGB LEDs, motor drivers, sensors & faults', () =
   it('measures RGB LED PWM duties and respects open/short_gnd faults', () => {
     const doc = makeDoc(
       {
-        uno: baseComp('arduino-uno-r3', 0),
-        lamp: baseComp('rgb-led-module', 40),
+        uno: baseComp('uno', 'arduino-uno-r3', 0),
+        lamp: baseComp('lamp', 'rgb-led-module', 40),
       },
       [
         wire('w1', 'uno', 'D3', 'lamp', 'R'),
@@ -293,9 +320,9 @@ describe('AvrSimulator catalog, RGB LEDs, motor drivers, sensors & faults', () =
   it('supports DRV8833 & L9110S PWM-on-input motor drivers and stall fault', () => {
     const doc = makeDoc(
       {
-        uno: baseComp('arduino-uno-r3', 0),
-        drv: baseComp('drv8833-motor-driver', 40),
-        m1: baseComp('tt-gear-motor', 80),
+        uno: baseComp('uno', 'arduino-uno-r3', 0),
+        drv: baseComp('drv', 'drv8833-motor-driver', 40),
+        m1: baseComp('m1', 'tt-gear-motor', 80),
       },
       [
         wire('w1', 'uno', 'D5', 'drv', 'AIN1'),
@@ -320,12 +347,12 @@ describe('AvrSimulator catalog, RGB LEDs, motor drivers, sensors & faults', () =
   it('wires I2C sensors & fault injection (stuck, open, short_gnd, rail_sag) into AvrSimulator', () => {
     const doc = makeDoc(
       {
-        uno: baseComp('arduino-uno-r3', 0),
-        imu: baseComp('mpu6050-imu', 30),
-        lux: baseComp('bh1750-light', 60),
-        env: baseComp('bme280-environmental', 90),
-        tof: baseComp('vl53l0x-tof', 120),
-        ldr: baseComp('ldr-module', 150),
+        uno: baseComp('uno', 'arduino-uno-r3', 0),
+        imu: baseComp('imu', 'mpu6050-imu', 30),
+        lux: baseComp('lux', 'bh1750-light', 60),
+        env: baseComp('env', 'bme280-environmental', 90),
+        tof: baseComp('tof', 'vl53l0x-tof', 120),
+        ldr: baseComp('ldr', 'ldr-module', 150),
       },
       [
         wire('w1', 'uno', 'A4', 'imu', 'SDA'),
@@ -341,16 +368,24 @@ describe('AvrSimulator catalog, RGB LEDs, motor drivers, sensors & faults', () =
     expect(sim.setSensorPhysical('pressureHpa', 1005)).toBe(true);
     expect(sim.setSensorPhysical('distanceM', 0.85)).toBe(true);
 
-    const bh = sim.getI2CDevice(0x23)!;
+    const bh = sim.getI2CDevice(0x23);
+    expect(bh).toBeDefined();
+    expect(bh?.start).toBeTypeOf('function');
+    expect(bh?.readByte).toBeTypeOf('function');
+    if (!bh?.start || !bh.readByte) throw new Error('BH1750 must support I2C start and readByte');
     bh.writeByte(0x10);
     bh.start();
-    expect(readU16BE(bh)).toBe(300); // 250 * 1.2
+    expect(readU16BE({ readByte: bh.readByte.bind(bh) })).toBe(300); // 250 * 1.2
 
-    const vl = sim.getI2CDevice(0x29)!;
+    const vl = sim.getI2CDevice(0x29);
+    expect(vl).toBeDefined();
+    expect(vl?.start).toBeTypeOf('function');
+    expect(vl?.readByte).toBeTypeOf('function');
+    if (!vl?.start || !vl.readByte) throw new Error('VL53L0X must support I2C start and readByte');
     vl.start();
     vl.writeByte(0x1e);
     vl.start();
-    expect(readU16BE(vl)).toBe(850);
+    expect(readU16BE({ readByte: vl.readByte.bind(vl) })).toBe(850);
 
     // Stuck fault freezes LDR reading
     expect(sim.setEnvironmentValue('ldr', 0.8)).toBe(true);

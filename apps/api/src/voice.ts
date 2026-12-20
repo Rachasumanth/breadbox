@@ -16,6 +16,7 @@ import { execFile, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { requireSession } from './auth.js';
 
 /** Max base64 payload size (~7.5 MB of audio). */
 const MAX_BASE64_CHARS = 10 * 1024 * 1024;
@@ -70,12 +71,21 @@ async function transcribeRemote(url: string, apiKey: string | undefined, model: 
   return text.trim();
 }
 
+// `which` spawns a process and used to run for every unauthenticated/remote-miss
+// request. Cache both positive and negative lookups for the process lifetime;
+// the disable switch remains dynamic for tests and controlled deployments.
+let cachedLocalWhisper: string | null | undefined;
 function findLocalWhisper(): string | null {
   if (process.env.TRANSCRIBE_DISABLE_LOCAL === '1') return null;
+  if (cachedLocalWhisper !== undefined) return cachedLocalWhisper;
   const probe = spawnSync(process.platform === 'win32' ? 'where' : 'which', ['whisper'], { encoding: 'utf8', timeout: 5000 });
-  if (probe.status !== 0) return null;
+  if (probe.status !== 0) {
+    cachedLocalWhisper = null;
+    return null;
+  }
   const first = (probe.stdout ?? '').split(/\r?\n/).map((s) => s.trim()).find(Boolean);
-  return first ?? null;
+  cachedLocalWhisper = first ?? null;
+  return cachedLocalWhisper;
 }
 
 async function transcribeLocalWhisper(cliPath: string, bytes: Buffer, mime: string): Promise<string> {
@@ -105,6 +115,9 @@ async function transcribeLocalWhisper(cliPath: string, bytes: Buffer, mime: stri
 
 export function registerVoiceRoutes(app: FastifyInstance): void {
   app.post('/api/agent/transcribe', async (req, reply) => {
+    // Audio upload + transcription is a costly compute operation. Guest sessions
+    // are supported, but completely anonymous requests are not.
+    if (!requireSession(req, reply)) return;
     const body = (req.body ?? {}) as TranscribeBody;
     const audioBase64Raw = typeof body.audioBase64 === 'string' ? body.audioBase64 : '';
     const audioBase64 = audioBase64Raw.replace(/\s+/g, '');

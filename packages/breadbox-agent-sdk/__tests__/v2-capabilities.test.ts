@@ -102,19 +102,27 @@ describe('V2 capabilities across all 7 focus areas', () => {
     expect(l1!.x !== l2!.x || l1!.y !== l2!.y).toBe(true);
   });
 
-  it('run_external_tool checks host toolchains and runs isolated python_calc scripts', async () => {
+  it('run_external_tool checks host toolchains and runs isolated python_calc scripts for an opted-in verified user', async () => {
+    const previous = process.env.AGENT_ALLOW_EXTERNAL_TOOLS;
+    process.env.AGENT_ALLOW_EXTERNAL_TOOLS = 'true';
     const ctx = makeCtx();
-    const tc = await TOOL_BY_NAME.run_external_tool.handler(ctx, { tool: 'check_toolchains' });
-    expect(tc.ok).toBe(true);
-    expect((tc.data as any).toolchains.node).toBeTruthy();
-    expect((tc.data as any).toolchains.python3).toBeTruthy();
+    ctx.user = { id: 'verified-user', email: 'verified@example.com', verifiedEmail: true };
+    try {
+      const tc = await TOOL_BY_NAME.run_external_tool.handler(ctx, { tool: 'check_toolchains' });
+      expect(tc.ok).toBe(true);
+      expect((tc.data as any).toolchains.node).toBeTruthy();
+      expect((tc.data as any).toolchains.python3).toBeTruthy();
 
-    const py = await TOOL_BY_NAME.run_external_tool.handler(ctx, {
-      tool: 'python_calc',
-      code: 'thrust = 4 * 0.45\nweight = 0.8\nprint(f"TWR={thrust/weight:.2f}")',
-    });
-    expect(py.ok).toBe(true);
-    expect((py.data as any).stdout).toBe('TWR=2.25');
+      const py = await TOOL_BY_NAME.run_external_tool.handler(ctx, {
+        tool: 'python_calc',
+        code: 'thrust = 4 * 0.45\nweight = 0.8\nprint(f"TWR={thrust/weight:.2f}")',
+      });
+      expect(py.ok).toBe(true);
+      expect((py.data as any).stdout).toBe('TWR=2.25');
+    } finally {
+      if (previous === undefined) delete process.env.AGENT_ALLOW_EXTERNAL_TOOLS;
+      else process.env.AGENT_ALLOW_EXTERNAL_TOOLS = previous;
+    }
   });
 
   it('routes dynamic user-installed skills and honors pinnedSkills in AgentRunner', async () => {

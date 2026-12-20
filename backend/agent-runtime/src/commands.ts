@@ -107,21 +107,38 @@ export async function listAgentSkills(dataDir?: string): Promise<SkillApiEntry[]
   return [...builtin, ...dynamic.filter((s) => !seen.has(s.id))];
 }
 
+export interface AgentCommandUser {
+  id?: string;
+  email?: string | null;
+  verifiedEmail?: boolean;
+  isAnonymous?: boolean;
+}
+
 export interface AgentCommandRoutesOptions {
   /** Data directory holding skills-library.json (usually `<repo>/.data`). */
   dataDir?: string;
-  /** Session resolver — install/remove mutate the persisted skill store and require a session. */
-  getUser?: (req: any) => unknown;
+  /** Session resolver for the server-wide skill store. */
+  getUser?: (req: any) => AgentCommandUser | null;
+  /** Optional deployment-specific authorization override (for example, an admin role check). */
+  canManageSkills?: (user: AgentCommandUser, req: any) => boolean;
 }
 
 /** Register skill-library list/install/remove routes. */
 export function registerAgentCommandRoutes(app: FastifyInstance, opts: AgentCommandRoutesOptions = {}): void {
   const dataDir = opts.dataDir;
   const getUser = opts.getUser ?? (() => null);
-  const requireSession = (req: any, reply: any): boolean => {
-    if (getUser(req)) return true;
-    reply.code(401).send({ error: 'A session is required to manage skills', code: 'AUTH_REQUIRED' });
-    return false;
+  const canManageSkills = opts.canManageSkills ?? ((user: AgentCommandUser) => user.verifiedEmail === true && user.isAnonymous !== true);
+  const requireSkillManager = (req: any, reply: any): boolean => {
+    const user = getUser(req);
+    if (!user) {
+      reply.code(401).send({ error: 'A session is required to manage skills', code: 'AUTH_REQUIRED' });
+      return false;
+    }
+    if (!canManageSkills(user, req)) {
+      reply.code(403).send({ error: 'Verify your email to manage the shared agent skill library', code: 'EMAIL_VERIFIED_REQUIRED' });
+      return false;
+    }
+    return true;
   };
 
   // Best-effort startup load of bundled + installed skills (non-fatal).
@@ -150,7 +167,7 @@ export function registerAgentCommandRoutes(app: FastifyInstance, opts: AgentComm
   });
 
   app.post('/api/agent/skills/install', async (req, reply) => {
-    if (!requireSession(req, reply)) return;
+    if (!requireSkillManager(req, reply)) return;
     const body = (req.body ?? {}) as { url?: unknown };
     if (typeof body.url !== 'string' || !body.url.trim()) {
       return reply.code(400).send({ error: 'Missing "url" for skill install', code: 'INVALID_REQUEST' });
@@ -165,7 +182,7 @@ export function registerAgentCommandRoutes(app: FastifyInstance, opts: AgentComm
   });
 
   app.post('/api/agent/skills/custom', async (req, reply) => {
-    if (!requireSession(req, reply)) return;
+    if (!requireSkillManager(req, reply)) return;
     const body = (req.body ?? {}) as { content?: unknown; format?: 'markdown' | 'json'; id?: string };
     if (typeof body.content !== 'string' || !body.content.trim()) {
       return reply.code(400).send({ error: 'Missing skill "content" (SKILL.md or JSON).', code: 'INVALID_REQUEST' });
@@ -189,7 +206,7 @@ export function registerAgentCommandRoutes(app: FastifyInstance, opts: AgentComm
   });
 
   const removeHandler = async (req: any, reply: any) => {
-    if (!requireSession(req, reply)) return;
+    if (!requireSkillManager(req, reply)) return;
     const id = String((req.params as { id?: string })?.id ?? '').trim();
     if (!id) return reply.code(400).send({ error: 'Missing skill id', code: 'INVALID_REQUEST' });
     const removed = removeInstalledSkill(id, dataDir);

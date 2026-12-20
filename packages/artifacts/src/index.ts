@@ -78,8 +78,9 @@ export function buildWiringTable(doc: ProjectDoc, catalog: Catalog): WiringRow[]
 }
 
 function csvCell(value: unknown): string {
-  const s = String(value ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  const raw = String(value ?? '');
+  const s = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
 export function wiringToCsv(rows: WiringRow[]): string {
@@ -140,96 +141,11 @@ export function buildGuideMarkdown(doc: ProjectDoc, catalog: Catalog): string {
 }
 
 // ── Pilot scorecard ──────────────────────────────────────────────────────────
+// The pilot-specific scoring rules live in pilot.ts; keep the package root API aligned.
+import type { PilotTeamResult } from './pilot.js';
+export * from './pilot.js';
 
-export interface PilotMismatch {
-  kit: string;
-  behavior: string;
-  sim: string;
-  real: string;
-  cause: string;
-  resolved: boolean;
-}
-
-export interface PilotTeam {
-  team: string;
-  project: string;
-  completed: boolean;
-  timeMinutes: number;
-  mentorInterventions: number;
-  rulesExplained: number;
-  aiProposed: boolean;
-  aiAccepted: boolean;
-  simRealMismatches: PilotMismatch[];
-  safetyIncidents: number;
-}
-
-export interface PilotResults {
-  pilot: string;
-  date: string;
-  notes?: string;
-  teams: PilotTeam[];
-}
-
-export interface PilotScorecard {
-  pilot: string;
-  teams: number;
-  completionRate: number;
-  avgTimeMinutes: number;
-  avgInterventions: number;
-  avgRulesExplained: number;
-  aiAcceptanceRate: number;
-  unresolvedMismatches: number;
-  safetyIncidents: number;
-  checks: Array<{ name: string; value: string; target: string; pass: boolean }>;
-  verdict: 'go' | 'no-go';
-}
-
-export function scorePilot(results: PilotResults): PilotScorecard {
-  const teams = results.teams;
-  const n = Math.max(1, teams.length);
-  const completed = teams.filter((t) => t.completed).length;
-  const completionRate = completed / n;
-  const avgTimeMinutes = teams.reduce((s, t) => s + t.timeMinutes, 0) / n;
-  const avgInterventions = teams.reduce((s, t) => s + t.mentorInterventions, 0) / n;
-  const avgRulesExplained = teams.reduce((s, t) => s + t.rulesExplained, 0) / n;
-  const proposed = teams.filter((t) => t.aiProposed).length;
-  const accepted = teams.filter((t) => t.aiProposed && t.aiAccepted).length;
-  const aiAcceptanceRate = proposed ? accepted / proposed : 0;
-  const unresolvedMismatches = teams.reduce((s, t) => s + (t.simRealMismatches ?? []).filter((m) => !m.resolved).length, 0);
-  const safetyIncidents = teams.reduce((s, t) => s + (t.safetyIncidents ?? 0), 0);
-  const workingWithLowHelp = teams.filter((t) => t.completed && t.mentorInterventions <= 1).length / n;
-
-  const checks = [
-    { name: 'Completion rate', value: `${Math.round(completionRate * 100)}%`, target: '>= 80%', pass: completionRate >= 0.8 },
-    { name: 'Working kit with <= 1 intervention', value: `${Math.round(workingWithLowHelp * 100)}%`, target: '>= 70%', pass: workingWithLowHelp >= 0.7 },
-    { name: 'Avg mentor interventions', value: avgInterventions.toFixed(2), target: '<= 1.0', pass: avgInterventions <= 1.0 },
-    { name: 'Avg time (minutes)', value: avgTimeMinutes.toFixed(1), target: 'informational', pass: true },
-    { name: 'Avg rules explained', value: avgRulesExplained.toFixed(1), target: '>= 3', pass: avgRulesExplained >= 3 },
-    { name: 'AI acceptance rate', value: `${Math.round(aiAcceptanceRate * 100)}%`, target: '>= 60%', pass: aiAcceptanceRate >= 0.6 },
-    { name: 'Unresolved sim/real mismatches', value: String(unresolvedMismatches), target: '0', pass: unresolvedMismatches === 0 },
-    { name: 'Safety incidents', value: String(safetyIncidents), target: '0', pass: safetyIncidents === 0 },
-  ];
-  const verdict: 'go' | 'no-go' = checks.every((c) => c.pass) ? 'go' : 'no-go';
-  return {
-    pilot: results.pilot,
-    teams: teams.length,
-    completionRate,
-    avgTimeMinutes,
-    avgInterventions,
-    avgRulesExplained,
-    aiAcceptanceRate,
-    unresolvedMismatches,
-    safetyIncidents,
-    checks,
-    verdict,
-  };
-}
-
-export function formatScorecard(card: PilotScorecard): string {
-  const lines = [`Breadbox pilot scorecard — ${card.pilot} (${card.teams} teams)`];
-  for (const c of card.checks) {
-    lines.push(`  [${c.pass ? 'PASS' : 'FAIL'}] ${c.name}: ${c.value} (target ${c.target})`);
-  }
-  lines.push(`Verdict: ${card.verdict.toUpperCase()}`);
-  return lines.join('\n');
-}
+/** @deprecated Use PilotTeamResult. */
+export type PilotTeam = PilotTeamResult;
+/** @deprecated Use the mismatch entries on PilotTeamResult. */
+export type PilotMismatch = NonNullable<PilotTeamResult['simRealMismatches']>[number];

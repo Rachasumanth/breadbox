@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { catalog } from '@breadbox/catalog';
 import { getTemplate } from '@breadbox/projects';
-import { generateCad } from './index.js';
+import { generateCad, MAX_CUSTOM_PRIMITIVE_DIMENSION_MM, MAX_CUSTOM_PRIMITIVE_SEGMENTS } from './index.js';
+import { normalizeCustomSpec } from './custom.js';
 
 describe('custom parametric CAD builder', () => {
   const doc = getTemplate('line-follower')!;
@@ -33,8 +34,8 @@ describe('custom parametric CAD builder', () => {
     const stl = Buffer.from(res.stlBase64!, 'base64');
     expect(stl.length).toBeGreaterThan(84);
     expect(stl.readUInt32LE(80)).toBe(res.dfm!.triangles);
-    const step = Buffer.from(res.stepBase64!, 'base64').toString('utf8');
-    expect(step).toContain('ISO-10303-21');
+    expect(res.stepBase64).toBeUndefined();
+    expect(res.stepUnavailableReason).toContain('manifold-3d mesh pipeline');
     const zip = Buffer.from(res.threeMfBase64!, 'base64');
     expect(zip.subarray(0, 2).toString()).toBe('PK');
     expect((res.extra as any).custom).toBe(true);
@@ -80,4 +81,28 @@ describe('custom parametric CAD builder', () => {
     expect(badOp.ok).toBe(false);
     expect(badOp.error).toContain('base solid');
   }, 60_000);
+
+  it.each(['box', 'cylinder', 'sphere', 'cone', 'torus'] as const)('rejects oversized %s dimensions before invoking the kernel', (type) => {
+    const oversized = MAX_CUSTOM_PRIMITIVE_DIMENSION_MM + 1;
+    const size = type === 'box' ? [oversized, 10, 10] : type === 'sphere' ? [oversized] : [oversized, 10];
+    const res = generateCad(doc, catalog, 'custom', {
+      custom: { primitives: [{ type, size }] },
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain(`dimensions must not exceed ${MAX_CUSTOM_PRIMITIVE_DIMENSION_MM} mm`);
+  });
+
+  it('bounds curved-primitive tessellation and accepts the documented limits', () => {
+    const res = generateCad(doc, catalog, 'custom', {
+      custom: { primitives: [{ type: 'sphere', size: [5], segments: MAX_CUSTOM_PRIMITIVE_SEGMENTS + 1 }] },
+    });
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain(`between 6 and ${MAX_CUSTOM_PRIMITIVE_SEGMENTS}`);
+
+    const normalized = normalizeCustomSpec({
+      primitives: [{ type: 'sphere', size: [MAX_CUSTOM_PRIMITIVE_DIMENSION_MM], segments: MAX_CUSTOM_PRIMITIVE_SEGMENTS }],
+    });
+    expect(normalized.primitives[0].size).toEqual([MAX_CUSTOM_PRIMITIVE_DIMENSION_MM]);
+    expect(normalized.primitives[0].segments).toBe(MAX_CUSTOM_PRIMITIVE_SEGMENTS);
+  });
 });

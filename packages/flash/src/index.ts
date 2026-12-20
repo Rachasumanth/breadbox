@@ -35,23 +35,39 @@ function bytes(...parts: Array<number | number[] | Uint8Array>): Uint8Array {
   return Uint8Array.from(out);
 }
 
-/** Parse Intel HEX into a byte-addressed image (only data records). */
+/** Parse Intel HEX into a byte-addressed image, rejecting malformed records and bad checksums. */
 export function parseIntelHexToMap(hexText: string): Map<number, number> {
   const mem = new Map<number, number>();
   let ext = 0;
-  for (const raw of hexText.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (!line.startsWith(':') || line.length < 11) continue;
+  const lines = hexText.split(/\r?\n/);
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const line = lines[lineIndex].trim();
+    if (!line || !line.startsWith(':')) continue;
+    const lineNumber = lineIndex + 1;
+    if (line.length < 11 || line.length % 2 === 0 || !/^:[0-9a-f]+$/i.test(line)) {
+      throw new Error(`Invalid Intel HEX record on line ${lineNumber}`);
+    }
     const bytesArr: number[] = [];
-    for (let i = 1; i + 1 < line.length; i += 2) bytesArr.push(parseInt(line.slice(i, i + 2), 16));
+    for (let i = 1; i + 1 < line.length; i += 2) bytesArr.push(Number.parseInt(line.slice(i, i + 2), 16));
     const count = bytesArr[0];
+    if (bytesArr.length !== count + 5) {
+      throw new Error(`Intel HEX byte count mismatch on line ${lineNumber}`);
+    }
+    if ((bytesArr.reduce((sum, b) => sum + b, 0) & 0xff) !== 0) {
+      throw new Error(`Intel HEX checksum mismatch on line ${lineNumber}`);
+    }
     const addr = (bytesArr[1] << 8) | bytesArr[2];
     const type = bytesArr[3];
     if (type === 0x00) {
       for (let i = 0; i < count; i++) mem.set(ext + addr + i, bytesArr[4 + i]);
-    } else if (type === 0x01) break;
-    else if (type === 0x02) ext = ((bytesArr[4] << 8) | bytesArr[5]) << 4;
-    else if (type === 0x04) ext = ((bytesArr[4] << 8) | bytesArr[5]) << 16;
+    } else if (type === 0x01) {
+      if (count !== 0) throw new Error(`Invalid Intel HEX EOF record on line ${lineNumber}`);
+      break;
+    } else if (type === 0x02 || type === 0x04) {
+      if (count !== 2) throw new Error(`Invalid Intel HEX extended-address record on line ${lineNumber}`);
+      const segment = (bytesArr[4] << 8) | bytesArr[5];
+      ext = type === 0x02 ? segment << 4 : segment << 16;
+    }
   }
   return mem;
 }

@@ -19,7 +19,7 @@ Browser (RL Studio)                 Fastify :4311                  FastAPI :8000
 cd backend/rl_engine
 python3 -m venv --system-site-packages .venv        # reuse system mujoco / torch when present
 .venv/bin/pip install -r requirements.txt           # (omit torch/mujoco if already installed system-wide)
-.venv/bin/python -m uvicorn rl_engine.main:app --host 0.0.0.0 --port 8000
+.venv/bin/python -m uvicorn rl_engine.main:app --host 127.0.0.1 --port 8000
 ```
 
 Then start (or restart) the Breadbox API (`npm run start:api`, port 4311) — it proxies `/api/rl/*` to
@@ -32,8 +32,17 @@ Environment variables:
 |---|---|---|
 | `BREADBOX_RL_DATA` | `backend/rl_engine/data` | SQLite DB (`jobs.db`) + `jobs/<id>/` (checkpoints, artifacts, rollout, logs) |
 | `RL_ENGINE_URL` (API side) | `http://127.0.0.1:8000` | Where Fastify proxies `/api/rl/*` |
-| `FIREWORKS_API_KEY` / `FIREWORKS_MODEL` | read from repo `.env` | prompt-to-reward (AI Co-Pilot) |
+| `RL_INTERNAL_TOKEN` | unset (loopback development only) | Shared secret required in `X-RL-Internal-Token` on every non-health HTTP route and WebSocket when configured |
+| `RL_CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated explicit browser origin allowlist; wildcard origins are rejected |
+| `RL_MAX_WORKERS` | `2` | Global cap on queued/running detached workers (1–64); submissions/resumes over capacity return 429 |
+| `RL_STOP_GRACE_SECONDS` | `10` | Graceful checkpoint window before a running worker process group receives SIGTERM/SIGKILL |
+| `FIREWORKS_API_KEY` / `FIREWORKS_MODEL` | read from repo `.env` | prompt-to-reward (AI Co-Pilot); both must be explicitly configured, with no built-in model ID |
 | `OMP_NUM_THREADS` / `MKL_NUM_THREADS` | `1` per worker | avoids CPU oversubscription |
+
+The Fastify proxy must identify the authenticated user with `X-RL-Owner-ID` (1–128 letters, digits, or `_.:@-`).
+Job lists and every job/artifact/rollout/stream/stop/resume/delete operation are scoped to that owner. For local
+development without an owner header, jobs use the `local` tenant; existing SQLite rows are migrated to that tenant.
+Cross-owner accesses intentionally return 404. `/health` remains public for service probes.
 
 ### Running on a dedicated Linux VM (systemd)
 
@@ -46,8 +55,10 @@ After=network.target
 [Service]
 WorkingDirectory=/opt/breadbox/backend/rl_engine
 Environment=BREADBOX_RL_DATA=/var/lib/breadbox-rl
+Environment=RL_INTERNAL_TOKEN=replace-with-a-long-random-secret
 Environment=FIREWORKS_API_KEY=...
-ExecStart=/opt/breadbox/backend/rl_engine/.venv/bin/python -m uvicorn rl_engine.main:app --host 0.0.0.0 --port 8000
+Environment=FIREWORKS_MODEL=your-configured-model-id
+ExecStart=/opt/breadbox/backend/rl_engine/.venv/bin/python -m uvicorn rl_engine.main:app --host 127.0.0.1 --port 8000
 Restart=always
 
 [Install]
@@ -72,7 +83,8 @@ MLP policy (MuJoCo stepping dominates runtime), and `/health` reports `cuda: tru
 | GET | `/api/rl/jobs/{id}` | Job + metrics + checkpoints + artifacts + rollout meta + logs |
 | POST | `/api/rl/jobs/{id}/stop` | Gracefully stop (checked in the PPO callback), saves checkpoint + artifacts → status `paused` |
 | POST | `/api/rl/jobs/{id}/resume` | Resume a paused/failed job from its latest checkpoint |
-| WS | `/api/rl/jobs/{id}/stream` | Live `status`, `metrics`, `logs`, `rollout`, `done` messages (auto-reconnect safe) |
+| DELETE | `/api/rl/jobs/{id}` | Stop if needed, then delete the job, metrics, logs, checkpoints and artifact files |
+| WS | `/api/rl/jobs/{id}/stream` | Live `status` (only on change), `metrics`, `logs`, `rollout`, `done` messages (auto-reconnect safe) |
 | GET | `/api/rl/jobs/{id}/rollout` | Latest deterministic evaluation rollout (`qpos` keyframes + meta) |
 | GET | `/api/rl/jobs/{id}/artifacts` | Artifact list with sizes and download URLs |
 | GET | `/api/rl/jobs/{id}/artifacts/{name}` | Download `policy.onnx`, `policy.json`, `policy_weights.h`, `breadbox_policy.h`, `*.ino`, `firmware_bundle.zip` |
