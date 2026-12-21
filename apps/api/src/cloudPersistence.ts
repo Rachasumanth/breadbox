@@ -1,19 +1,36 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Optional Cloudflare D1 snapshot persistence for single-node failover.
- * Files are gzip-compressed and stored as base64 rows in D1 so a replacement
- * instance can restore accounts/projects before opening its local databases.
+ * Optional cloud snapshot persistence for single-node failover.
+ *
+ * Supported backends:
+ *  - AWS S3 (preferred): gzip-compressed snapshots stored under a bucket prefix.
+ *    Works with the EC2 instance profile in both primary and failover accounts.
+ *  - Cloudflare D1 (legacy): base64 rows in a D1 table.
+ *
+ * Select with CLOUD_PERSISTENCE_BACKEND=s3|d1|auto (default auto: S3 if a bucket
+ * is configured, otherwise D1 if D1 credentials are present).
  */
 import { readFileSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { GetObjectCommand, NoSuchKey, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { atomicWriteFileSync } from './persistence.js';
 
-interface CloudPersistenceConfig {
+interface D1Config {
+  backend: 'd1';
   accountId: string;
   databaseId: string;
   apiToken: string;
   apiBase: string;
 }
+
+interface S3Config {
+  backend: 's3';
+  bucket: string;
+  region: string;
+  prefix: string;
+}
+
+type CloudPersistenceConfig = S3Config | D1Config;
 
 interface SyncState {
   lastSyncedAt: number | null;
@@ -31,18 +48,37 @@ interface SyncEntry extends SyncState {
 const entries = new Map<string, SyncEntry>();
 const MAX_ATTEMPTS = 5;
 const WRITE_DEBOUNCE_MS = 1_500;
+let s3ClientCache: { key: string; client: S3Client } | null = null;
 
-function config(): CloudPersistenceConfig | null {
+function s3Config(): S3Config | null {
+  const bucket = (process.env.BREADBOX_S3_BUCKET || process.env.CLOUD_PERSISTENCE_S3_BUCKET || process.env.AWS_S3_BUCKET || '').trim();
+  if (!bucket) return null;
+  const region = (process.env.BREADBOX_S3_REGION || process.env.AWS_REGION || process.env.AWS_DEFAULT_REGION || 'ap-south-1').trim();
+  const prefixRaw = (process.env.BREADBOX_S3_PREFIX || process.env.CLOUD_PERSISTENCE_S3_PREFIX || 'persistence/').trim();
+  const prefix = prefixRaw ? (prefixRaw.endsWith('/') ? prefixRaw : `${prefixRaw}/`) : '';
+  return { backend: 's3', bucket, region, prefix };
+}
+
+function d1Config(): D1Config | null {
   const accountId = process.env.CLOUDFLARE_D1_ACCOUNT_ID?.trim();
   const databaseId = process.env.CLOUDFLARE_D1_DATABASE_ID?.trim();
   const apiToken = process.env.CLOUDFLARE_D1_API_TOKEN?.trim();
   if (!accountId || !databaseId || !apiToken) return null;
   return {
+    backend: 'd1',
     accountId,
     databaseId,
     apiToken,
     apiBase: (process.env.CLOUDFLARE_D1_API_BASE?.trim() || 'https://api.cloudflare.com/client/v4').replace(/\/$/, ''),
   };
+}
+
+function config(): CloudPersistenceConfig | null {
+  const requested = (process.env.CLOUD_PERSISTENCE_BACKEND || 'auto').trim().toLowerCase();
+  if (requested === 's3') return s3Config();
+  if (requested === 'd1') return d1Config();
+  if (requested === 'none' || requested === 'off' || requested === 'disabled') return null;
+  return s3Config() ?? d1Config();
 }
 
 function sleep(ms: number): Promise<void> {
@@ -58,7 +94,45 @@ function decodeSnapshot(payload: string): Buffer {
   return Buffer.from(payload, 'base64');
 }
 
-async function d1Query(cfg: CloudPersistenceConfig, sql: string, params: unknown[] = []): Promise<Array<Record<string, unknown>>> {
+function s3ClientFor(cfg: S3Config): S3Client {
+  const key = cfg.region;
+  if (s3ClientCache?.key === key) return s3ClientCache.client;
+  const client = new S3Client({ region: cfg.region });
+  s3ClientCache = { key, client };
+  return client;
+}
+
+function s3Key(cfg: S3Config, key: string): string {
+  return `${cfg.prefix}${key.replace(/^\/+/, '')}`;
+}
+
+async function s3Read(cfg: S3Config, key: string): Promise<Buffer | null> {
+  try {
+    const res = await s3ClientFor(cfg).send(new GetObjectCommand({ Bucket: cfg.bucket, Key: s3Key(cfg, key) }));
+    if (!res.Body) return null;
+    const bytes = await res.Body.transformToByteArray();
+    return Buffer.from(bytes);
+  } catch (error) {
+    if (error instanceof NoSuchKey || (error as { name?: string })?.name === 'NoSuchKey' || (error as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode === 404) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function s3Write(cfg: S3Config, key: string, body: Buffer): Promise<void> {
+  await s3ClientFor(cfg).send(
+    new PutObjectCommand({
+      Bucket: cfg.bucket,
+      Key: s3Key(cfg, key),
+      Body: body,
+      ContentType: 'application/octet-stream',
+      ServerSideEncryption: 'AES256',
+    }),
+  );
+}
+
+async function d1Query(cfg: D1Config, sql: string, params: unknown[] = []): Promise<Array<Record<string, unknown>>> {
   const url = `${cfg.apiBase}/accounts/${encodeURIComponent(cfg.accountId)}/d1/database/${encodeURIComponent(cfg.databaseId)}/query`;
   const res = await fetch(url, {
     method: 'POST',
@@ -87,23 +161,28 @@ async function d1Query(cfg: CloudPersistenceConfig, sql: string, params: unknown
   return Array.isArray(result?.results) ? result.results : [];
 }
 
-/** Restore a file from D1 before local state is opened. Missing rows start a fresh deployment. */
-export async function restoreCloudFile(localPath: string, key: string): Promise<{ configured: boolean; restored: boolean }> {
+/** Restore a file from the configured cloud backend before local state is opened. Missing rows start a fresh deployment. */
+export async function restoreCloudFile(localPath: string, key: string): Promise<{ configured: boolean; restored: boolean; backend?: 's3' | 'd1' }> {
   const cfg = config();
   if (!cfg) return { configured: false, restored: false };
   let lastError: unknown;
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
-      const rows = await d1Query(cfg, 'SELECT content_b64 FROM snapshots WHERE key = ?', [key]);
-      const encoded = typeof rows[0]?.content_b64 === 'string' ? rows[0].content_b64 : null;
-      if (!encoded) {
-        console.info(`[cloud] no remote snapshot for ${key}; starting fresh`);
-        return { configured: true, restored: false };
+      let content: Buffer | null = null;
+      if (cfg.backend === 's3') {
+        content = await s3Read(cfg, key);
+      } else {
+        const rows = await d1Query(cfg, 'SELECT content_b64 FROM snapshots WHERE key = ?', [key]);
+        const encoded = typeof rows[0]?.content_b64 === 'string' ? rows[0].content_b64 : null;
+        content = encoded ? decodeSnapshot(encoded) : null;
       }
-      const content = decodeSnapshot(encoded);
+      if (!content) {
+        console.info(`[cloud] no remote snapshot for ${key} in ${cfg.backend}; starting fresh`);
+        return { configured: true, restored: false, backend: cfg.backend };
+      }
       atomicWriteFileSync(localPath, content, { mode: 0o600 });
-      console.info(`[cloud] restored ${key} from Cloudflare D1 (${content.length} bytes)`);
-      return { configured: true, restored: true };
+      console.info(`[cloud] restored ${key} from ${cfg.backend.toUpperCase()} (${content.length} bytes)`);
+      return { configured: true, restored: true, backend: cfg.backend };
     } catch (error) {
       lastError = error;
       if (attempt < MAX_ATTEMPTS) await sleep(400 * 2 ** (attempt - 1));
@@ -111,10 +190,10 @@ export async function restoreCloudFile(localPath: string, key: string): Promise<
   }
   const message = lastError instanceof Error ? lastError.message : String(lastError);
   if (process.env.NODE_ENV === 'production') {
-    throw new Error(`Could not restore ${key} from Cloudflare D1; refusing to start with empty user data: ${message}`);
+    throw new Error(`Could not restore ${key} from ${cfg.backend.toUpperCase()}; refusing to start with empty user data: ${message}`);
   }
   console.error(`[cloud] restore failed for ${key}; continuing in development: ${message}`);
-  return { configured: true, restored: false };
+  return { configured: true, restored: false, backend: cfg.backend };
 }
 
 async function syncEntry(key: string, entry: SyncEntry): Promise<void> {
@@ -134,11 +213,15 @@ async function syncEntry(key: string, entry: SyncEntry): Promise<void> {
       let lastError: unknown;
       for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
         try {
-          await d1Query(
-            cfg,
-            'INSERT INTO snapshots (key, content_b64, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET content_b64 = excluded.content_b64, updated_at = excluded.updated_at',
-            [key, encoded, new Date().toISOString()],
-          );
+          if (cfg.backend === 's3') {
+            await s3Write(cfg, key, content);
+          } else {
+            await d1Query(
+              cfg,
+              'INSERT INTO snapshots (key, content_b64, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET content_b64 = excluded.content_b64, updated_at = excluded.updated_at',
+              [key, encoded, new Date().toISOString()],
+            );
+          }
           entry.lastPayloadHash = encoded;
           entry.lastSyncedAt = Date.now();
           entry.lastError = null;
@@ -163,7 +246,7 @@ async function syncEntry(key: string, entry: SyncEntry): Promise<void> {
   }
 }
 
-/** Debounced, retrying D1 upload after a local atomic write. */
+/** Debounced, retrying cloud upload after a local atomic write. */
 export function scheduleCloudFileWrite(localPath: string, key: string): void {
   if (!config()) return;
   let entry = entries.get(key);
@@ -207,8 +290,11 @@ export async function flushCloudWrites(timeoutMs = 5_000): Promise<void> {
 }
 
 export function getCloudPersistenceStatus() {
+  const cfg = config();
   return {
-    configured: !!config(),
+    configured: !!cfg,
+    backend: cfg?.backend ?? null,
+    bucket: cfg?.backend === 's3' ? cfg.bucket : undefined,
     files: Object.fromEntries(
       [...entries.entries()].map(([key, state]) => [
         key,

@@ -14,7 +14,7 @@ function jsonResponse(data, status = 200) {
 }
 
 function maintenanceResponse(reason) {
-  return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Breadbox is switching backends</title><style>body{font:16px system-ui;background:#f4f4f2;color:#1a1a1a;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:460px;background:white;border:1px solid #ddd;border-radius:12px;padding:24px;box-shadow:0 8px 30px #0001}h1{font-size:20px;margin:0 0 10px}p{line-height:1.5;color:#555}</style></head><body><main><h1>Breadbox is switching backends</h1><p>${reason}</p><p>This page retries automatically in 15 seconds. Your projects and account data are stored in Cloudflare D1.</p><script>setTimeout(()=>location.reload(),15000)</script></main></body></html>`, {
+  return new Response(`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Breadbox is switching backends</title><style>body{font:16px system-ui;background:#f4f4f2;color:#1a1a1a;display:grid;place-items:center;min-height:100vh;margin:0}main{max-width:460px;background:white;border:1px solid #ddd;border-radius:12px;padding:24px;box-shadow:0 8px 30px #0001}h1{font-size:20px;margin:0 0 10px}p{line-height:1.5;color:#555}</style></head><body><main><h1>Breadbox is switching backends</h1><p>${reason}</p><p>This page retries automatically in 15 seconds. Your projects and account data are stored in durable cloud storage (AWS S3).</p><script>setTimeout(()=>location.reload(),15000)</script></main></body></html>`, {
     status: 503,
     headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'retry-after': '15' },
   });
@@ -71,7 +71,37 @@ async function readJson(kv, key) {
 }
 
 async function writeJson(kv, key, value) {
-  await kv.put(key, JSON.stringify(value));
+  try {
+    await kv.put(key, JSON.stringify(value));
+    return true;
+  } catch (error) {
+    // KV free-tier write quotas (HTTP 429) must never take the edge offline.
+    // Routing still works from the last readable state or the primary default.
+    console.warn(`KV write skipped for ${key}: ${String(error?.message || error)}`);
+    return false;
+  }
+}
+
+async function safePutString(kv, key, value) {
+  try {
+    await kv.put(key, value);
+  } catch (error) {
+    console.warn(`KV write skipped for ${key}: ${String(error?.message || error)}`);
+  }
+}
+
+async function safeDelete(kv, key) {
+  try {
+    await kv.delete(key);
+  } catch (error) {
+    console.warn(`KV delete skipped for ${key}: ${String(error?.message || error)}`);
+  }
+}
+
+async function recordPrimaryHealth(env, healthy) {
+  const previous = await readJson(env.ROUTING, PRIMARY_HEALTH_KEY);
+  if (previous && previous.healthy === healthy) return;
+  await writeJson(env.ROUTING, PRIMARY_HEALTH_KEY, { healthy, checkedAt: Date.now() });
 }
 
 async function callController(controller, action, body = {}) {
@@ -101,6 +131,8 @@ async function activeOrigin(env) {
 }
 
 async function setActiveOrigin(env, value) {
+  const previous = await readJson(env.ROUTING, ACTIVE_KEY);
+  if (previous && previous.name === value.name && previous.role === value.role && previous.origin === value.origin) return;
   await writeJson(env.ROUTING, ACTIVE_KEY, value);
 }
 
@@ -108,12 +140,12 @@ async function pollPendingBackup(env) {
   const pending = await readJson(env.ROUTING, PENDING_KEY);
   if (!pending) return null;
   if (Date.now() - Number(pending.startedAt || 0) > PENDING_MAX_AGE_MS) {
-    await env.ROUTING.delete(PENDING_KEY);
+    await safeDelete(env.ROUTING, PENDING_KEY);
     return null;
   }
   const controller = parseControllers(env).find((item) => item.name === pending.controllerName);
   if (!controller) {
-    await env.ROUTING.delete(PENDING_KEY);
+    await safeDelete(env.ROUTING, PENDING_KEY);
     return null;
   }
   const status = await callController(controller, 'status', { instanceId: pending.instanceId });
@@ -128,13 +160,13 @@ async function pollPendingBackup(env) {
     };
     if (await probeOrigin(candidate.origin, env)) {
       await setActiveOrigin(env, candidate);
-      await env.ROUTING.delete(PENDING_KEY);
-      await env.ROUTING.put(PRIMARY_HEALTHY_SINCE_KEY, '');
+      await safeDelete(env.ROUTING, PENDING_KEY);
+      await safeDelete(env.ROUTING, PRIMARY_HEALTHY_SINCE_KEY);
       return candidate;
     }
   }
   if (['terminated', 'shutting-down', 'stopped', 'stopping'].includes(String(status.state || '').toLowerCase())) {
-    await env.ROUTING.delete(PENDING_KEY);
+    await safeDelete(env.ROUTING, PENDING_KEY);
   }
   return null;
 }
@@ -149,7 +181,7 @@ async function startNextBackup(env, skipNames = []) {
     if (started.origin && await probeOrigin(started.origin, env)) {
       const active = { name: controller.name, role: 'backup', origin: started.origin, instanceId: started.instanceId, controllerName: controller.name };
       await setActiveOrigin(env, active);
-      await env.ROUTING.delete(PENDING_KEY);
+      await safeDelete(env.ROUTING, PENDING_KEY);
       return active;
     }
     if (started.instanceId) {
@@ -181,14 +213,14 @@ async function triggerFailover(env, skipNames = []) {
 
 async function monitor(env) {
   const primaryHealthy = await probeOrigin(env.PRIMARY_ORIGIN, env);
-  await writeJson(env.ROUTING, PRIMARY_HEALTH_KEY, { healthy: primaryHealthy, checkedAt: Date.now() });
+  // Only write on health transitions: a per-minute health write exhausts the
+  // Workers KV free tier (1,000 puts/day). Reads are cheap and routing state is
+  // already persisted only when it actually changes.
+  await recordPrimaryHealth(env, primaryHealthy);
   let active = await activeOrigin(env);
 
   if (active.role === 'primary') {
-    if (primaryHealthy) {
-      await setActiveOrigin(env, primaryState(env));
-      return;
-    }
+    if (primaryHealthy) return; // already primary; no KV write needed
     await triggerFailover(env);
     return;
   }
@@ -196,25 +228,26 @@ async function monitor(env) {
   const backupHealthy = await probeOrigin(active.origin, env);
   if (backupHealthy) {
     if (!primaryHealthy) {
-      await env.ROUTING.put(PRIMARY_HEALTHY_SINCE_KEY, '');
+      const sinceRaw = await env.ROUTING.get(PRIMARY_HEALTHY_SINCE_KEY);
+      if (sinceRaw) await safeDelete(env.ROUTING, PRIMARY_HEALTHY_SINCE_KEY);
       return;
     }
     const sinceRaw = await env.ROUTING.get(PRIMARY_HEALTHY_SINCE_KEY);
     const since = Number(sinceRaw || 0);
     const failbackAfterMs = Number(env.FAILBACK_AFTER_MS || 300000);
     if (!since) {
-      await env.ROUTING.put(PRIMARY_HEALTHY_SINCE_KEY, String(Date.now()));
+      await safePutString(env.ROUTING, PRIMARY_HEALTHY_SINCE_KEY, String(Date.now()));
       return;
     }
     if (Date.now() - since >= failbackAfterMs) {
       await setActiveOrigin(env, primaryState(env));
-      await env.ROUTING.delete(PRIMARY_HEALTHY_SINCE_KEY);
+      await safeDelete(env.ROUTING, PRIMARY_HEALTHY_SINCE_KEY);
       await stopBackup(env, active);
     }
     return;
   }
 
-  await env.ROUTING.delete(PRIMARY_HEALTHY_SINCE_KEY);
+  await safeDelete(env.ROUTING, PRIMARY_HEALTHY_SINCE_KEY);
   if (primaryHealthy) {
     await setActiveOrigin(env, primaryState(env));
     await stopBackup(env, active);
@@ -258,7 +291,7 @@ async function routeRequest(request, env) {
     throw new Error(`Upstream returned ${response.status}`);
   } catch {
     if (active.role === 'primary') {
-      await writeJson(env.ROUTING, PRIMARY_HEALTH_KEY, { healthy: false, checkedAt: Date.now() });
+      await recordPrimaryHealth(env, false);
       const candidate = await triggerFailover(env);
       if (candidate) {
         try {

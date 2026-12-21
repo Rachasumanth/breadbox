@@ -4,7 +4,7 @@ Breadbox is served through the `breadbox-edge` Worker at:
 
 - `https://breadbox-edge.breadbox-sumanth.workers.dev`
 
-The Worker proxies requests to the healthy AWS backend and checks `/health` every minute. Health state, the active origin, and pending failover state live in the `BREADBOX_ROUTING` Workers KV namespace.
+The Worker proxies requests to the healthy AWS backend and checks `/health` every minute. The `BREADBOX_ROUTING` Workers KV namespace is only a routing hint: health is written on transitions (never every minute), active-origin writes are change-only, and KV write failures (e.g. the free-tier 1,000 puts/day limit) are logged and ignored so the edge keeps serving the primary backend.
 
 ## Failover flow
 
@@ -18,7 +18,7 @@ Origins accept traffic only with the shared `x-api-key` header injected by the W
 
 ## Durable user data
 
-Accounts, sessions, project metadata, commits, comments, invites, and chat live in Cloudflare D1 database `breadbox-user-data`. The API compresses local SQLite/store snapshots, writes them to D1 after mutations, and restores them before opening local state on startup. D1 credentials are stored only in encrypted AWS SSM parameters.
+Accounts, sessions, project metadata, commits, comments, invites, and chat are snapshotted to **AWS S3** (`BREADBOX_S3_BUCKET`, prefix `persistence/`) so primary and failover instances restore the same user data. The API compresses the local SQLite/store snapshot, writes it to S3 after mutations, and restores it before opening local state on startup. Cloudflare D1 remains supported as a legacy fallback (`CLOUD_PERSISTENCE_BACKEND=d1` or when no S3 bucket is configured). Secrets live only in encrypted AWS SSM parameters.
 
 ## Secrets
 
@@ -26,6 +26,13 @@ Worker secrets:
 
 - `ORIGIN_SHARED_SECRET`
 - `BACKUP_CONTROLLERS` — JSON list of `{ "name", "url", "token" }` failover controller endpoints
+
+AWS persistence (SSM `/breadbox/production/env`):
+
+- `CLOUD_PERSISTENCE_BACKEND=s3`
+- `BREADBOX_S3_BUCKET=breadbox-deploy-319368088299-ap-south-1`
+- `BREADBOX_S3_REGION=ap-south-1`
+- `BREADBOX_S3_PREFIX=persistence/`
 
 Lambda environment variables:
 

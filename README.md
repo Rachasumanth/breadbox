@@ -134,6 +134,7 @@ scripts/backup-data.sh [--data-dir .data] [--out-dir .backups] [--keep 14] [--dr
 | `NODE_ENV` / `API_PORT` / `LOG_LEVEL` | Runtime mode (`production` enforces Secure cookies & disables OTP logs), API port (`4311`), Fastify log level |
 | `PUBLIC_ORIGIN` / `COOKIE_SECURE` | App origin and session cookie Secure flag |
 | `FIREBASE_PROJECT_ID` / `FIREBASE_API_KEY` / `FIREBASE_AUTH_DOMAIN` / `FIREBASE_APP_ID` | Google sign-in via Firebase Authentication (public web config + server-side ID-token verification) |
+| `BREADBOX_S3_BUCKET` / `BREADBOX_S3_REGION` / `BREADBOX_S3_PREFIX` / `CLOUD_PERSISTENCE_BACKEND` | Durable cloud snapshots for multi-instance failover (AWS S3 preferred; Cloudflare D1 remains optional legacy fallback) |
 | `FIREWORKS_API_KEY` / `FIREWORKS_PROJECT_ID` / `FIREWORKS_BASE_URL` / `FIREWORKS_MODEL` / `FIREWORKS_MODEL_FRONTIER` / `FIREWORKS_AUDIO_MODEL` | Primary Fireworks / Nexus OpenAI-compatible inference, model routing, and optional audio transcription |
 | `ARENA_API_KEYS` / `ARENA_API_KEY..5` / `ARENA_BASE_URL` / `ARENA_MODEL*` / `AGENT_PROVIDER` | Optional Arena AI fallback chain (`auto`: Fireworks → Arena → deterministic local fallback) |
 | `AGENT_MAX_*` / `AGENT_GUEST_MAX_*` / `AGENT_ALLOW_EXTERNAL_TOOLS` / `ALLOW_LOCAL_SKILL_URLS` | Server-enforced agent turn/token/cost ceilings and security toggles (keep external tools & local skill URLs `false` in prod) |
