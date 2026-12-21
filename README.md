@@ -13,22 +13,6 @@
 
 ---
 
-## Buildathon Submission Snapshot
-
-| Field | Value |
-|---|---|
-| **Project** | Breadbox |
-| **Event** | Fireworks Ultra-fast Buildathon (Dec 14–20, 2026 · Online) |
-| **Track / Model category** | `<Indie or Startup>` · `<Open-weight only or Open + closed>` |
-| **Team / Builder** | `<your name / team members>` |
-| **Coding agent** | `<e.g. OpenCode / Cursor / Claude Code + Fireworks Nexus>` |
-| **Repository** | `https://github.com/Rachasumanth/breadbox` |
-| **Demo video (human voice)** | `<add 4–5 min video URL>` |
-| **Live URL (optional)** | `<add URL or "Run locally — see Quick Start">` |
-| **Nexus Account ID & proofs** | Submitted privately on the Buildathon dashboard (*Analytics → Usage* and *Savings* screenshots, keys/emails redacted) |
-
----
-
 ## Why Breadbox vs Local CLI Agents & Disconnected Tools
 
 | Dimension | Local CLI Agent (Claude Code / Codex) | Disconnected Tools (Fritzing + CAD + Arduino IDE + PyTorch) | Breadbox |
