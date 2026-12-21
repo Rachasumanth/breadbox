@@ -9,6 +9,8 @@ from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 
+from .safejson import sanitize_json
+
 TERMINAL = ("completed", "failed")
 
 
@@ -41,12 +43,19 @@ async def stream_job(websocket: WebSocket, job_id: str, store, owner_id: str | N
         await send({"type": "logs", "lines": logs})
     rollout_path = store.rollout_path(job_id)
     last_rollout_mtime = 0.0
+
+    def read_rollout() -> dict[str, Any] | None:
+        try:
+            # Starlette's send_json allows NaN/Infinity, which browsers reject; sanitise first.
+            return sanitize_json(json.loads(rollout_path.read_text(encoding="utf-8")))
+        except Exception:  # noqa: BLE001
+            return None
+
     if rollout_path.exists():
         last_rollout_mtime = rollout_path.stat().st_mtime
-        try:
-            await send({"type": "rollout", "rollout": json.loads(rollout_path.read_text(encoding="utf-8"))})
-        except Exception:  # noqa: BLE001
-            pass
+        ro = read_rollout()
+        if ro is not None:
+            await send({"type": "rollout", "rollout": ro})
 
     try:
         while True:
@@ -84,10 +93,9 @@ async def stream_job(websocket: WebSocket, job_id: str, store, owner_id: str | N
                 mt = rollout_path.stat().st_mtime
                 if mt != last_rollout_mtime:
                     last_rollout_mtime = mt
-                    try:
-                        await send({"type": "rollout", "rollout": json.loads(rollout_path.read_text(encoding="utf-8"))})
-                    except Exception:  # noqa: BLE001
-                        pass
+                    ro = read_rollout()
+                    if ro is not None:
+                        await send({"type": "rollout", "rollout": ro})
 
             if job["status"] in TERMINAL:
                 # final flush then close so reconnecting clients can just fetch the job
@@ -95,10 +103,12 @@ async def stream_job(websocket: WebSocket, job_id: str, store, owner_id: str | N
                 if new_metrics:
                     await send({"type": "metrics", "points": new_metrics})
                 if rollout_path.exists():
-                    try:
-                        await send({"type": "rollout", "rollout": json.loads(rollout_path.read_text(encoding="utf-8"))})
-                    except Exception:  # noqa: BLE001
-                        pass
+                    mt = rollout_path.stat().st_mtime
+                    if mt != last_rollout_mtime:
+                        last_rollout_mtime = mt
+                        ro = read_rollout()
+                        if ro is not None:
+                            await send({"type": "rollout", "rollout": ro})
                 await send({"type": "done", "job": job})
                 await asyncio.sleep(0.05)
                 break

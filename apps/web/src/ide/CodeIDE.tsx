@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import type { Part, ProjectDoc, Proposal } from '../types';
+import type { Part, ProjectDoc, Proposal, VerifyResponse } from '../types';
+import { verify } from '../api';
 import type { SimEngineClient } from '../sim/SimEngineClient';
 import { Scene3D } from '../Scene3D';
 import { Icon } from '../ui/icons';
@@ -51,6 +52,8 @@ interface Props {
   catalog: Part[];
   readOnly: boolean;
   compileRes: any;
+  /** Optional pre-fetched verify result (ERC + power). When omitted, the IDE verifies the doc itself. */
+  verifyRes?: VerifyResponse | null;
   busy: string | null;
   flashStatus: string | null;
   proposal: Proposal | null;
@@ -99,7 +102,7 @@ interface Stage extends VibecodeResult {
 const EXECUTABLE_RE = /^\s*(?!\/\/|\/\*|\*|#include|#define|#ifndef|#endif|#pragma|$)/;
 
 export function CodeIDE(props: Props) {
-  const { doc, catalog, readOnly, compileRes, busy, flashStatus, proposal, agentLog, agentBusy, agentError, previewProposal, previewing, sceneDoc, simEngine, debugSession, onSetDebugSession, onCompile, onFlash, onDownload, onOpenExport, onAskAi, onAcceptProposal, onRejectProposal, onPreviewProposal, onRunInSim, onToast, onDocChange, collab, onPresenceFile, pendingOpenFile, onPendingOpenFileConsumed } = props;
+  const { doc, catalog, readOnly, compileRes, verifyRes: verifyResProp, busy, flashStatus, proposal, agentLog, agentBusy, agentError, previewProposal, previewing, sceneDoc, simEngine, debugSession, onSetDebugSession, onCompile, onFlash, onDownload, onOpenExport, onAskAi, onAcceptProposal, onRejectProposal, onPreviewProposal, onRunInSim, onToast, onDocChange, collab, onPresenceFile, pendingOpenFile, onPendingOpenFileConsumed } = props;
 
   const boards = useMemo(() => listBoardInstances(doc, catalog), [doc, catalog]);
   const fallbackActive = useMemo(() => activeBoardInstance(doc, catalog), [doc, catalog]);
@@ -150,6 +153,27 @@ export function CodeIDE(props: Props) {
       splitterCleanupRef.current = null;
     };
   }, []);
+
+  // ── Cross-menu verify diagnostics (ERC + power) for the Problems tab ──────
+  // App.tsx already runs /verify for the top-level issue pill; the CODE workspace
+  // is not passed that result, so fetch it here (debounced) unless a caller supplies it.
+  const [localVerifyRes, setLocalVerifyRes] = useState<VerifyResponse | null>(null);
+  const verifyRes = verifyResProp !== undefined ? verifyResProp : localVerifyRes;
+  useEffect(() => {
+    if (verifyResProp !== undefined) return;
+    const controller = new AbortController();
+    const t = setTimeout(() => {
+      verify(doc, { signal: controller.signal })
+        .then((res) => {
+          if (!controller.signal.aborted) setLocalVerifyRes(res);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => {
+      clearTimeout(t);
+      controller.abort();
+    };
+  }, [doc, verifyResProp]);
 
   // Open a file when another tab/drawer requests it (e.g. Team Chat #file chip jump).
   useEffect(() => {
@@ -284,7 +308,29 @@ export function CodeIDE(props: Props) {
     }));
   }, [compileRes]);
 
-  const allDiagnostics: IdeDiagnostic[] = useMemo(() => [...compileDiagnostics, ...syncDiagnostics], [compileDiagnostics, syncDiagnostics]);
+  const verifyDiagnostics: IdeDiagnostic[] = useMemo(() => {
+    if (!verifyRes?.diagnostics) return [];
+    return verifyRes.diagnostics.map((d) => {
+      const data = (d.data ?? {}) as Record<string, unknown>;
+      const file = typeof data.file === 'string' && data.file ? data.file : undefined;
+      const line = typeof data.line === 'number' && Number.isFinite(data.line) ? data.line : 1;
+      const column = typeof data.column === 'number' && Number.isFinite(data.column) ? data.column : 1;
+      return {
+        file,
+        line,
+        column,
+        severity: d.severity === 'warning' ? 'warning' : d.severity === 'info' ? 'info' : 'error',
+        code: d.code ?? 'VERIFY_DIAGNOSTIC',
+        message: d.message,
+        source: 'verify' as const,
+      };
+    });
+  }, [verifyRes]);
+
+  const allDiagnostics: IdeDiagnostic[] = useMemo(
+    () => [...compileDiagnostics, ...verifyDiagnostics, ...syncDiagnostics],
+    [compileDiagnostics, verifyDiagnostics, syncDiagnostics],
+  );
 
   const markers: EditorMarker[] = useMemo(
     () => [

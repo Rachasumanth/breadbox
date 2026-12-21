@@ -10,6 +10,8 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from .safejson import finite_or_none, sanitize_json
+
 DEFAULT_DATA_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data"))
 DEFAULT_OWNER_ID = "local"
 ACTIVE_STATUSES = ("queued", "running")
@@ -107,6 +109,13 @@ def _row_to_job(row: sqlite3.Row, include_manifest: bool = True) -> dict[str, An
             except Exception:  # noqa: BLE001
                 pass
     d["stop_requested"] = bool(d.get("stop_requested"))
+    # Legacy rows (or direct inserts) can contain non-finite REAL values; keep the API JSON-safe.
+    for k in ("latest_reward", "success_rate", "brownout_rate", "collision_rate", "fps"):
+        if k in d and d[k] is not None:
+            d[k] = finite_or_none(d[k])
+    for k in ("progress", "elapsed_s"):
+        if k in d and d[k] is not None and finite_or_none(d[k]) is None:
+            d[k] = 0.0
     if not include_manifest:
         d.pop("manifest", None)
     return d
@@ -252,6 +261,20 @@ class JobStore:
                 row = self._conn.execute("SELECT * FROM jobs WHERE id = ? AND owner_id = ?", (job_id, owner_id)).fetchone()
         return _row_to_job(row, include_manifest) if row else None
 
+    def list_active_jobs(self, limit: int = 1000) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM jobs WHERE status IN ('queued', 'running') ORDER BY created_at ASC LIMIT ?", (limit,)
+            ).fetchall()
+        return [_row_to_job(row, include_manifest=False) for row in rows]
+
+    def active_counts(self) -> dict[str, int]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT status, COUNT(*) AS n FROM jobs WHERE status IN ('queued', 'running') GROUP BY status"
+            ).fetchall()
+        return {str(r["status"]): int(r["n"]) for r in rows}
+
     def list_jobs(self, limit: int = 50, owner_id: str | None = None) -> list[dict[str, Any]]:
         with self._lock:
             if owner_id is None:
@@ -262,13 +285,8 @@ class JobStore:
                 ).fetchall()
         return [_row_to_job(row, include_manifest=False) for row in rows]
 
-    def update_job(self, job_id: str, **fields: Any) -> None:
-        if not fields:
-            return
-        unknown = set(fields) - JOB_FIELDS
-        if unknown:
-            raise ValueError(f"Unknown job fields: {sorted(unknown)}")
-        fields["updated_at"] = time.time()
+    @staticmethod
+    def _encode_fields(fields: dict[str, Any]) -> tuple[list[str], list[Any]]:
         cols = []
         vals = []
         for k, v in fields.items():
@@ -276,11 +294,44 @@ class JobStore:
                 v = json.dumps(v)
             if isinstance(v, bool):
                 v = 1 if v else 0
+            elif isinstance(v, float) and finite_or_none(v) is None:
+                # NaN/Inf would break strict JSON responses and SQLite comparisons.
+                v = None
             cols.append(f"{k} = ?")
             vals.append(v)
+        return cols, vals
+
+    def update_job(self, job_id: str, **fields: Any) -> None:
+        if not fields:
+            return
+        unknown = set(fields) - JOB_FIELDS
+        if unknown:
+            raise ValueError(f"Unknown job fields: {sorted(unknown)}")
+        fields["updated_at"] = time.time()
+        cols, vals = self._encode_fields(fields)
         vals.append(job_id)
         with self._lock, self._conn:
             self._conn.execute(f"UPDATE jobs SET {', '.join(cols)} WHERE id = ?", vals)
+
+    def update_job_if_active(self, job_id: str, **fields: Any) -> bool:
+        """Update a job only while it is still queued/running.
+
+        Used by the stale-worker reaper and stop fallback so a late reaper can never
+        overwrite a terminal status written concurrently by the worker itself.
+        """
+        if not fields:
+            return False
+        unknown = set(fields) - JOB_FIELDS
+        if unknown:
+            raise ValueError(f"Unknown job fields: {sorted(unknown)}")
+        fields["updated_at"] = time.time()
+        cols, vals = self._encode_fields(fields)
+        vals.append(job_id)
+        with self._lock, self._conn:
+            cur = self._conn.execute(
+                f"UPDATE jobs SET {', '.join(cols)} WHERE id = ? AND status IN ('queued', 'running')", vals
+            )
+            return cur.rowcount > 0
 
     def prepare_resume(self, job_id: str, owner_id: str, max_workers: int | None = None) -> dict[str, Any] | None:
         """Atomically validate and reserve capacity for a paused/failed job."""
@@ -316,10 +367,16 @@ class JobStore:
                 return None
             if row["status"] in ACTIVE_STATUSES:
                 now = time.time()
-                self._conn.execute("UPDATE jobs SET stop_requested = 1, updated_at = ? WHERE id = ?", (now, job_id))
                 if row["status"] == "queued":
+                    # Conditional so a concurrently finishing worker's terminal status is never clobbered.
                     self._conn.execute(
-                        "UPDATE jobs SET status = 'paused', finished_at = ?, updated_at = ? WHERE id = ?", (now, now, job_id)
+                        "UPDATE jobs SET stop_requested = 1, status = 'paused', finished_at = ?, updated_at = ? WHERE id = ? AND status = 'queued'",
+                        (now, now, job_id),
+                    )
+                else:
+                    self._conn.execute(
+                        "UPDATE jobs SET stop_requested = 1, updated_at = ? WHERE id = ? AND status = 'running'",
+                        (now, job_id),
                     )
         return self.get_job(job_id, include_manifest=False, owner_id=owner_id)
 
@@ -364,16 +421,16 @@ class JobStore:
                     job_id,
                     int(step),
                     time.time(),
-                    m.get("mean_reward"),
-                    m.get("success_rate"),
-                    m.get("brownout_rate"),
-                    m.get("collision_rate"),
-                    m.get("fps"),
-                    m.get("policy_loss"),
-                    m.get("value_loss"),
-                    m.get("entropy"),
-                    m.get("approx_kl"),
-                    m.get("episode_len"),
+                    finite_or_none(m.get("mean_reward")),
+                    finite_or_none(m.get("success_rate")),
+                    finite_or_none(m.get("brownout_rate")),
+                    finite_or_none(m.get("collision_rate")),
+                    finite_or_none(m.get("fps")),
+                    finite_or_none(m.get("policy_loss")),
+                    finite_or_none(m.get("value_loss")),
+                    finite_or_none(m.get("entropy")),
+                    finite_or_none(m.get("approx_kl")),
+                    finite_or_none(m.get("episode_len")),
                 ),
             )
             return int(cur.lastrowid)
@@ -383,7 +440,7 @@ class JobStore:
             rows = self._conn.execute(
                 "SELECT * FROM metrics WHERE job_id = ? AND id > ? ORDER BY id ASC LIMIT ?", (job_id, after_id, limit)
             ).fetchall()
-        return [dict(r) for r in rows]
+        return [sanitize_json(dict(r)) for r in rows]
 
     # ── checkpoints / logs ───────────────────────────────────────────────────
 

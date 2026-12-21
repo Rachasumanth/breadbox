@@ -88,8 +88,15 @@ export const safeSessionStorageGetJson = <T,>(key: string, fallback: T, validate
   safeStorageGetJson('session', key, fallback, validate);
 export const safeSessionStorageSetJson = (key: string, value: unknown): boolean => safeStorageSetJson('session', key, value);
 
-export function useIsMobile(breakpoint = 768): boolean {
-  const query = breakpoint === 768 ? `(max-width: ${breakpoint - 1}px), (max-height: 500px)` : `(max-width: ${breakpoint - 1}px)`;
+// Viewports below this width use the mobile/tablet shell. The tablet shell is the
+// stable single-column layout; the desktop floating-panel workspace needs >=1100px.
+export const MOBILE_SHELL_BREAKPOINT = 1100;
+
+export function useIsMobile(breakpoint = MOBILE_SHELL_BREAKPOINT): boolean {
+  const includeLandscapePhoneQuery = breakpoint <= MOBILE_SHELL_BREAKPOINT;
+  const query = includeLandscapePhoneQuery
+    ? `(max-width: ${breakpoint - 1}px), (max-height: 500px)`
+    : `(max-width: ${breakpoint - 1}px)`;
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(query).matches : false,
   );

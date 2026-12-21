@@ -245,6 +245,8 @@ function parseInstalledLibrariesText(text: string): Set<string> | undefined {
 }
 
 const VALID_LIBRARY_NAME = /^[A-Za-z0-9][A-Za-z0-9 _.-]{0,127}$/;
+/** Root-level legacy files copied into the sketch dir for backward compatibility. */
+const LEGACY_ROOT_CODE_FILE_RE = /\.(?:h|hpp|hh|hxx|c|cpp|cc|cxx)$/i;
 
 function isValidLibraryName(name: string): boolean {
   const trimmed = name.trim();
@@ -648,8 +650,12 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     const boardPrefix = input.boardInstanceId ? `firmware/${input.boardInstanceId}/` : 'firmware/';
     let mainVfsPath: string | undefined;
     const vfsPathDiagnostics: Diagnostic[] = [];
+    const legacyRootNames = new Set<string>();
     if (isVfs) {
       const vfs = input.files;
+      const legacyRootFiles = new Map<string, string>();
+      const copiedRootNames = new Set<string>();
+      const writtenSketchContents: string[] = [];
       // Main source becomes <sketchName>.ino so arduino-cli recognizes the sketch.
       let mainContent: string | undefined;
       for (const [path, content] of Object.entries(vfs)) {
@@ -663,7 +669,28 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
           if (boardPrefix === 'firmware/' && /^[^/]+\/(include|src|lib)\//.test(rel)) rel = rel.split('/').slice(1).join('/');
         } else if (path.startsWith('firmware/')) rel = path.split('/').slice(2).join('/');
         else if (/^(include|src|lib)\//.test(path)) rel = path;
-        else continue;
+        else if (!path.includes('/')) {
+          // Backward compatibility: legacy docs may keep extra headers/sources at the VFS
+          // root (e.g. policy_weights.h next to rl_robot_spider.ino). Copy them into the
+          // sketch directory so #include "..." resolves.
+          if (path !== input.entry) {
+            const name = basename(path);
+            legacyRootFiles.set(name, content);
+            if (LEGACY_ROOT_CODE_FILE_RE.test(name)) {
+              const safeRel = resolveWorkspacePath(work, path);
+              const target = safeRel ? resolveWorkspacePath(sketchDir, name) : undefined;
+              if (!safeRel || !target) {
+                vfsPathDiagnostics.push(invalidPathDiagnostic(path));
+                continue;
+              }
+              writeFileSync(target, content, 'utf8');
+              copiedRootNames.add(name);
+              legacyRootNames.add(name);
+              writtenSketchContents.push(content);
+            }
+          }
+          continue;
+        } else continue;
         if (/^src\/(main|sketch)\.(cpp|ino|c)$/i.test(rel)) {
           if (!resolveWorkspacePath(work, rel)) {
             vfsPathDiagnostics.push(invalidPathDiagnostic(path));
@@ -682,6 +709,7 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
             continue;
           }
           writeFileSync(target, content, 'utf8');
+          writtenSketchContents.push(content);
         } else if (/^(include|src)\//.test(rel) && /\.(h|hpp)$/i.test(rel)) {
           if (!resolveWorkspacePath(work, rel)) {
             vfsPathDiagnostics.push(invalidPathDiagnostic(path));
@@ -693,6 +721,7 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
             continue;
           }
           writeFileSync(target, content, 'utf8');
+          writtenSketchContents.push(content);
         } else if (/^lib\//.test(rel)) {
           const libRel = rel.slice(4);
           const libName = libRel.split('/')[0];
@@ -713,7 +742,10 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
             writeFileSync(target, content, 'utf8');
             if (/\.h$/i.test(libRel)) {
               const sketchHeader = resolveWorkspacePath(sketchDir, basename(libRel));
-              if (sketchHeader) writeFileSync(sketchHeader, content, 'utf8');
+              if (sketchHeader) {
+                writeFileSync(sketchHeader, content, 'utf8');
+                writtenSketchContents.push(content);
+              }
             }
           }
         }
@@ -743,6 +775,40 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
         /#include\s+"(?:firmware\/[^/"]+\/)?(?:include|src)\/([^"]+)"/g,
         (_m, rel) => `#include "${basename(rel)}"`,
       );
+      // Also copy any remaining root-level legacy files that are #included by the sketch
+      // or by headers flattened into the sketch directory.
+      if (legacyRootFiles.size > 0) {
+        const needed = new Set<string>();
+        const scanIncludes = (text: string) => {
+          const re = /#include\s+"([^"]+)"/g;
+          let m: RegExpExecArray | null;
+          while ((m = re.exec(text))) needed.add(basename(m[1].replace(/\\/g, '/')));
+        };
+        scanIncludes(mainContent);
+        for (const text of writtenSketchContents) scanIncludes(text);
+        for (const [name, content] of legacyRootFiles) {
+          if (copiedRootNames.has(name) || !needed.has(name)) continue;
+          const target = resolveWorkspacePath(sketchDir, name);
+          if (!target) {
+            vfsPathDiagnostics.push(invalidPathDiagnostic(name));
+            continue;
+          }
+          writeFileSync(target, content, 'utf8');
+          copiedRootNames.add(name);
+          legacyRootNames.add(name);
+        }
+        if (vfsPathDiagnostics.length > 0) {
+          return {
+            success: false,
+            diagnostics: vfsPathDiagnostics,
+            stderr: vfsPathDiagnostics.map((d) => d.message).join('\n'),
+            cached: false,
+            durationMs: Date.now() - started,
+            language: 'cpp',
+            framework: input.framework ?? 'arduino',
+          };
+        }
+      }
       writeFileSync(join(sketchDir, `${sketchName}.ino`), mainContent, 'utf8');
     } else {
       for (const [name, content] of Object.entries(input.files)) {
@@ -775,7 +841,7 @@ export async function compileFirmware(input: CompileInput, opts: { useCache?: bo
     const stderr = res.stderr ?? '';
     const diagnostics = parseCompilerOutput(stderr, stdout);
     if (isVfs) {
-      const vfsNames = new Set<string>();
+      const vfsNames = new Set<string>(legacyRootNames);
       for (const p of Object.keys(input.files)) vfsNames.add(basename(p));
       const mainFallback = input.language === 'python' ? 'main.py' : 'main.cpp';
       const mainPath = mainVfsPath ?? mainFallback;

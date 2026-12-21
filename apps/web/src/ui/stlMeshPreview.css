@@ -1,0 +1,103 @@
+/* ── Export Kit 3D STL mesh previews (thumbnails + expanded viewer) ───────── */
+
+.stl-art.has-mesh {
+  padding: 0;
+  background:
+    radial-gradient(circle at 50% 42%, #ffffff 0%, #f6f6f2 62%, #ecece6 100%);
+}
+
+.stl-art.is-expanded.has-mesh {
+  height: 320px;
+}
+
+.stl-card.is-compact .stl-art.has-mesh {
+  height: 128px;
+}
+
+.stl-card.is-compact .stl-art.is-expanded.has-mesh {
+  height: 250px;
+}
+
+.stl-mesh-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.stl-mesh-viewer {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 160px;
+  background:
+    radial-gradient(circle at 50% 42%, #ffffff 0%, #f4f4f0 64%, #e9e9e2 100%);
+  overflow: hidden;
+}
+
+.stl-mesh-canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
+  cursor: grab;
+}
+
+.stl-mesh-canvas:active {
+  cursor: grabbing;
+}
+
+.stl-mesh-hint {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  padding: 2px 8px;
+  border: 1px solid #e3e3dd;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  color: var(--ink-3);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.stl-mesh-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  color: var(--ink-2);
+  font-size: 11px;
+  text-align: center;
+  overflow: hidden;
+}
+
+.stl-card.is-compact .stl-mesh-hint {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .stl-art.is-expanded.has-mesh {
+    height: 280px;
+  }
+
+  .stl-card.is-compact .stl-art.is-expanded.has-mesh {
+    height: 230px;
+  }
+
+  .stl-mesh-hint {
+    font-size: 9px;
+    right: 6px;
+    bottom: 5px;
+  }
+}

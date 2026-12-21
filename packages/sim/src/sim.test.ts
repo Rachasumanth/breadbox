@@ -157,6 +157,59 @@ describe('AVR compile + simulation (T1)', () => {
     expect(res.success, res.diagnostics.map((d) => d.message).join('\n')).toBe(true);
   }, 30_000);
 
+  it('compiles the RL spider template through the VFS branch with root-level policy_weights.h', async () => {
+    clearCompileCache();
+    const doc = structuredClone(getTemplate('rl-robot-spider')!);
+    const res = await compileFirmware({
+      board: doc.firmware.board,
+      entry: doc.firmware.entry,
+      libraries: doc.firmware.libraries,
+      files: doc.firmware.files,
+      vfs: true,
+    });
+    expect(res.success, res.diagnostics.map((d) => d.message).join('\n')).toBe(true);
+  }, 30_000);
+
+  it('compiles the RL spider after ensureVfs migrates main.cpp and include/policy_weights.h', async () => {
+    clearCompileCache();
+    const doc = structuredClone(getTemplate('rl-robot-spider')!);
+    const sketch = doc.firmware.files[doc.firmware.entry];
+    const weights = doc.firmware.files['policy_weights.h'];
+    const res = await compileFirmware({
+      board: doc.firmware.board,
+      boardInstanceId: 'uno',
+      entry: doc.firmware.entry,
+      libraries: doc.firmware.libraries,
+      vfs: true,
+      files: {
+        [doc.firmware.entry]: sketch,
+        'firmware/uno/src/main.cpp': sketch,
+        'firmware/uno/include/policy_weights.h': weights,
+      },
+    });
+    expect(res.success, res.diagnostics.map((d) => d.message).join('\n')).toBe(true);
+  }, 30_000);
+
+  it('copies root-level legacy headers, sources and included files into the sketch dir', async () => {
+    clearCompileCache();
+    const res = await compileFirmware({
+      board: 'arduino-uno-r3',
+      entry: 'sketch.ino',
+      vfs: true,
+      files: {
+        'sketch.ino':
+          '#include "legacy_helper.hpp"\n#include "legacy_impl.tpp"\n#include "legacy_warn.h"\nint extraValue();\nvoid setup() { Serial.begin(9600); Serial.println(legacyValue() + extraValue()); }\nvoid loop() {}\n',
+        'legacy_helper.hpp': '#pragma once\n#include "legacy_impl.tpp"\ninline int legacyValue() { return LEGACY_MAGIC; }\n',
+        'legacy_impl.tpp': '#pragma once\n#define LEGACY_MAGIC 42\n',
+        'legacy_warn.h': '#pragma once\nstatic int unused_legacy_helper() { return 1; }\n',
+        'legacy_extra.cpp': '#include "legacy_helper.hpp"\nint extraValue() { return legacyValue() + 1; }\n',
+      },
+    });
+    expect(res.success, res.diagnostics.map((d) => d.message).join('\n')).toBe(true);
+    // Warnings originating in root-level legacy headers survive VFS diagnostics filtering.
+    expect(res.diagnostics.some((d) => d.severity === 'warning' && (d.data as any)?.file === 'legacy_warn.h')).toBe(true);
+  }, 30_000);
+
   it('reports compile errors with structured diagnostics', async () => {
     clearCompileCache();
     const res = await compileFirmware({

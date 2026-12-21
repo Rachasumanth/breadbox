@@ -414,6 +414,7 @@ export class SimEngineClient {
   // ── Lifecycle / manifest ───────────────────────────────────────────────────
 
   init(manifest: DigitalTwinManifest, doc: any, catalogParts: any[], options: { initialSoc?: number; timeScale?: number; paused?: boolean; randomization?: boolean; lowPower?: boolean } = {}): void {
+    if (this.disposed) this.revive();
     const soc = options.initialSoc ?? this.state.initialSoc;
     const scale = options.timeScale ?? this.state.timeScale;
     const rand = options.randomization ?? this.state.randomization;
@@ -458,6 +459,7 @@ export class SimEngineClient {
   }
 
   loadTwin(manifest: DigitalTwinManifest, doc: any, catalogParts: any[], keepArena: boolean): void {
+    if (this.disposed) this.revive();
     this.logicEdges = {};
     const emptyManual = createEmptyManualControl();
     this.manualControl = emptyManual;
@@ -554,6 +556,27 @@ export class SimEngineClient {
     this.post({ type: 'reset', ...opts });
   }
 
+  /** True after dispose(); init()/loadTwin() can revive the client (e.g. HMR remounts). */
+  isDisposed(): boolean {
+    return this.disposed;
+  }
+
+  /** Recreate the worker after a dispose without losing store subscribers. */
+  revive(): void {
+    if (!this.disposed) return;
+    this.disposed = false;
+    this.worker = null;
+    this.latestFrame = null;
+    this.setState({
+      status: 'idle',
+      error: null,
+      manifest: null,
+      baseManifest: null,
+      firmware: { loaded: false, running: false },
+      policy: { loaded: false },
+    });
+  }
+
   dispose(): void {
     this.disposed = true;
     const w = this.worker;
@@ -568,8 +591,8 @@ export class SimEngineClient {
         /* ignore */
       }
     }
-    this.tickListeners.clear();
-    this.stateListeners.clear();
+    // Keep subscribers attached so a revived client (Vite HMR / error-boundary
+    // retry) continues to notify the same React tree after init()/loadTwin().
   }
 
   // ── Controls ───────────────────────────────────────────────────────────────

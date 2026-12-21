@@ -153,6 +153,40 @@ function pseudoBoardInstance(doc: ProjectDoc, catalog: Part[]): BoardInstance {
   };
 }
 
+const CANONICAL_VFS_PATH_RE = /^(?:firmware|include|src|lib)\//;
+const LEGACY_HEADER_EXT_RE = /\.(?:h|hpp|hh|hxx)$/i;
+const LEGACY_SOURCE_EXT_RE = /\.(?:c|cpp|cc|cxx|ino|py)$/i;
+
+/**
+ * Legacy single-file docs may keep extra headers/sources at the VFS root
+ * (e.g. policy_weights.h next to rl_robot_spider.ino). Migrate them into the
+ * active board's canonical include/ or src/ directory, preserving content, so
+ * the VFS compiler and explorer see them.
+ */
+function migrateLegacyFirmwareFiles(files: Record<string, string>, boardId: string, legacyEntry: string): void {
+  const boardPrefix = `firmware/${boardId}`;
+  for (const path of Object.keys(files)) {
+    if (path === PROJECT_FILE || path === legacyEntry) continue;
+    if (CANONICAL_VFS_PATH_RE.test(path)) continue;
+    const rawName = path.split('/').pop() ?? '';
+    const name = sanitizeVfsSegment(rawName, 'file');
+    let dir: string | undefined;
+    if (LEGACY_HEADER_EXT_RE.test(name)) dir = `${boardPrefix}/include`;
+    else if (LEGACY_SOURCE_EXT_RE.test(name)) dir = `${boardPrefix}/src`;
+    if (!dir) continue;
+    const dest = `${dir}/${name}`;
+    const content = files[path];
+    if (typeof content !== 'string') continue;
+    if (files[dest] === undefined) {
+      files[dest] = content;
+      delete files[path];
+    } else if (files[dest] === content) {
+      // Already migrated previously — drop the stale legacy copy at the root.
+      delete files[path];
+    }
+  }
+}
+
 /** Migrate legacy single-file firmware into the hierarchical multi-board VFS. */
 export function ensureVfs(doc: ProjectDoc, catalog: Part[]): ProjectDoc {
   const next = structuredClone(doc);
@@ -163,8 +197,8 @@ export function ensureVfs(doc: ProjectDoc, catalog: Part[]): ProjectDoc {
   const legacyEntry = next.firmware.entry;
   const legacyContent = next.firmware.files[legacyEntry];
 
-  if (boards.length === 0) {
-    const pseudo = pseudoBoardInstance(next, catalog);
+  const pseudo = boards.length === 0 ? pseudoBoardInstance(next, catalog) : undefined;
+  if (pseudo) {
     const mainPath = mainFilePath(pseudo);
     if (!fw.files[mainPath]) fw.files[mainPath] = legacyContent ?? defaultMainContent(pseudo, next.meta.name);
     const pins = generatePinsHeader(next, catalog, pseudo.id, pseudo.language);
@@ -184,6 +218,11 @@ export function ensureVfs(doc: ProjectDoc, catalog: Part[]): ProjectDoc {
     }
   }
 
+  // Migrate legacy non-entry firmware files (e.g. root policy_weights.h) into the
+  // active board's canonical include/ or src/ directory.
+  const targetBoard = boards.find((b) => b.id === activeId) ?? boards[0] ?? pseudo;
+  if (targetBoard) migrateLegacyFirmwareFiles(fw.files, targetBoard.id, legacyEntry);
+
   // Ensure breadbox.project.json exists and reflects boards/libraries.
   const cfg = buildProjectConfig(next, catalog);
   fw.files[PROJECT_FILE] = JSON.stringify(cfg, null, 2) + '\n';
@@ -200,8 +239,7 @@ export function ensureVfs(doc: ProjectDoc, catalog: Part[]): ProjectDoc {
       next.firmware.framework = active.framework as any;
       (fw as any).language = active.language;
     }
-  } else {
-    const pseudo = pseudoBoardInstance(next, catalog);
+  } else if (pseudo) {
     if (!fw.files[legacyEntry]) fw.files[legacyEntry] = fw.files[mainFilePath(pseudo)];
   }
   return next;

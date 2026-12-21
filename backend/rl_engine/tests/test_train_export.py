@@ -46,6 +46,16 @@ def test_short_ppo_training_produces_real_onnx_and_mcu_artifacts(tmp_path, rover
     assert len(metrics) >= 3
     assert any(m["mean_reward"] is not None for m in metrics)
     assert all(m["step"] <= 1024 for m in metrics)
+    # No duplicate final metric row (callback used to log at the final step and run_job logged again).
+    assert len({m["step"] for m in metrics}) == len(metrics)
+    # SB3 2.x logs train/policy_gradient_loss; policy_loss must not be permanently null.
+    assert any(m["policy_loss"] is not None for m in metrics), "policy_loss should be populated from SB3 logger"
+    # Live metrics are populated from the first log interval (partial episode reward fallback).
+    assert metrics[0]["mean_reward"] is not None
+    # The final checkpoint/export/eval happens once after the final PPO update.
+    logs = [l["line"] for l in store.get_logs(job["id"])]
+    assert sum("checkpoint + export at step 1024" in line for line in logs) == 1
+    assert sum(line.startswith("eval @ 1024") for line in logs) == 1
 
     ckpts = store.get_checkpoints(job["id"])
     assert [c["step"] for c in ckpts] == [512, 1024]
@@ -76,10 +86,13 @@ def test_short_ppo_training_produces_real_onnx_and_mcu_artifacts(tmp_path, rover
     assert out.shape == (4, 2)
     assert np.all(out >= -1.0) and np.all(out <= 1.0)
 
-    # Rollout exists with keyframes
+    # Rollout exists with keyframes spanning the full evaluation episode
     rollout = json.loads(store.rollout_path(job["id"]).read_text())
     assert rollout["frames"] and "q" in rollout["frames"][0]
     assert len(rollout["frames"][0]["q"]) == 10
+    assert len(rollout["frames"]) <= 320
+    assert rollout["frames"][-1]["t"] - rollout["frames"][0]["t"] > 10.0, "frames must cover the whole episode"
+    assert abs(rollout["frames"][-1]["q"][0] - rollout["meta"]["x"]) < 0.05
 
     # Bundle zip contains firmware + policy + README
     with zipfile.ZipFile(art / "firmware_bundle.zip") as zf:

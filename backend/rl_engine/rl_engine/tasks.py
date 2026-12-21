@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import urllib.request
 from typing import Any
@@ -126,8 +127,33 @@ def make_task_config(preset: str, overrides: dict[str, Any] | None = None) -> di
     if overrides:
         for k, v in overrides.items():
             if k == "weights" and isinstance(v, dict):
-                cfg["weights"].update({wk: float(wv) for wk, wv in v.items() if wk in REWARD_KEYS})
-            elif k in ("goal", "max_steps", "success_radius", "success_min_x", "terminate_on_collision", "terminate_on_brownout", "obs", "name"):
+                for wk, wv in v.items():
+                    if wk not in REWARD_KEYS:
+                        continue
+                    try:
+                        fv = float(wv)
+                    except (TypeError, ValueError):
+                        raise ValueError(f"Reward weight '{wk}' must be a finite number")
+                    if not math.isfinite(fv):
+                        raise ValueError(f"Reward weight '{wk}' must be a finite number")
+                    cfg["weights"][wk] = fv
+            elif k == "goal" and isinstance(v, (list, tuple)) and len(v) == 2:
+                try:
+                    gx, gy = float(v[0]), float(v[1])
+                except (TypeError, ValueError):
+                    raise ValueError("goal must contain two finite numbers")
+                if not (math.isfinite(gx) and math.isfinite(gy)):
+                    raise ValueError("goal must contain two finite numbers")
+                cfg["goal"] = [gx, gy]
+            elif k == "max_steps":
+                try:
+                    ms = int(v)
+                except (TypeError, ValueError):
+                    raise ValueError("max_steps must be a positive integer")
+                if ms < 1:
+                    raise ValueError("max_steps must be a positive integer")
+                cfg["max_steps"] = ms
+            elif k in ("success_radius", "success_min_x", "terminate_on_collision", "terminate_on_brownout", "obs", "name"):
                 cfg[k] = v
     return cfg
 

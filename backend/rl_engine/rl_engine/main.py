@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import math
 import os
 import re
 import shutil
@@ -20,6 +21,7 @@ from fastapi.responses import FileResponse
 
 from . import __version__
 from .export import list_artifacts
+from .safejson import finite_or_none, sanitize_json
 from .schemas import JobSubmit, RewardPromptRequest
 from .store import DEFAULT_OWNER_ID, JobStateError, JobStore, WorkerCapacityError
 from .stream import stream_job
@@ -32,33 +34,59 @@ DEFAULT_CORS_ORIGINS = ("http://localhost:5173", "http://127.0.0.1:5173")
 _OWNER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:@-]{0,127}")
 
 
+def _safe_float(value: Any, default: float, lo: float, hi: float) -> float:
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(f):
+        return default
+    return max(lo, min(hi, f))
+
+
+def _safe_int(value: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        i = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return max(lo, min(hi, i))
+
+
 def _default_hyperparams(body_hp: dict[str, Any]) -> dict[str, Any]:
-    total = int(body_hp.get("total_timesteps", 20000))
-    total = max(256, min(2_000_000, total))
-    n_envs = max(1, min(16, int(body_hp.get("n_envs", min(8, os.cpu_count() or 1)))))
-    n_steps = max(16, int(body_hp.get("n_steps", 256)))
+    total = _safe_int(body_hp.get("total_timesteps", 20000), 20000, 256, 2_000_000)
+    n_envs = _safe_int(body_hp.get("n_envs", min(8, os.cpu_count() or 1)), 1, 1, 16)
+    n_steps = _safe_int(body_hp.get("n_steps", 256), 256, 16, 4096)
     # PPO always collects at least one full rollout (n_steps × n_envs) per update; align the
     # effective budget so a tiny requested job reports honest total_steps/step values.
     min_rollout = n_steps * n_envs
     if total < min_rollout:
         total = min_rollout
     total = max(min_rollout, (total // min_rollout) * min_rollout)
-    eval_every = int(body_hp.get("eval_every", max(256, total // 6)))
-    checkpoint_every = int(body_hp.get("checkpoint_every", max(512, total // 4)))
+    # SB3 asserts batch_size > 1 and splits each rollout into minibatches; snap to a divisor
+    # of n_steps × n_envs so the final minibatch is never truncated (and tiny values work).
+    batch_size = _safe_int(body_hp.get("batch_size", 256), 256, 2, min_rollout)
+    if min_rollout % batch_size != 0:
+        for cand in range(batch_size, 1, -1):
+            if min_rollout % cand == 0:
+                batch_size = cand
+                break
+    eval_every = _safe_int(body_hp.get("eval_every", max(256, total // 6)), max(256, total // 6), 64, total)
+    checkpoint_every = _safe_int(body_hp.get("checkpoint_every", max(512, total // 4)), max(512, total // 4), 64, total)
+    log_interval = _safe_int(body_hp.get("log_interval", max(256, min(2048, n_envs * 128))), max(256, min(2048, n_envs * 128)), 16, total)
     hp: dict[str, Any] = {
         "total_timesteps": total,
         "n_envs": n_envs,
-        "learning_rate": float(body_hp.get("learning_rate", 5e-4)),
-        "seed": int(body_hp.get("seed", 0)),
+        "learning_rate": _safe_float(body_hp.get("learning_rate", 5e-4), 5e-4, 1e-6, 1.0),
+        "seed": _safe_int(body_hp.get("seed", 0), 0, 0, 2**31 - 1),
         "n_steps": n_steps,
-        "batch_size": int(body_hp.get("batch_size", 256)),
-        "n_epochs": int(body_hp.get("n_epochs", 4)),
-        "ent_coef": float(body_hp.get("ent_coef", 0.003)),
+        "batch_size": batch_size,
+        "n_epochs": _safe_int(body_hp.get("n_epochs", 4), 4, 1, 64),
+        "ent_coef": _safe_float(body_hp.get("ent_coef", 0.003), 0.003, 0.0, 1.0),
         "checkpoint_every": min(total, max(64, checkpoint_every)),
         "eval_every": min(total, max(64, eval_every)),
-        "log_interval": int(body_hp.get("log_interval", max(256, min(2048, n_envs * 128)))),
+        "log_interval": log_interval,
         "domain_randomization": bool(body_hp.get("domain_randomization", True)),
-        "control_hz": int(body_hp.get("control_hz", 20)),
+        "control_hz": _safe_int(body_hp.get("control_hz", 20), 20, 1, 200),
     }
     return hp
 
@@ -156,7 +184,7 @@ def _read_rollout(path: Path) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="Rollout is unavailable: corrupt or incomplete JSON") from e
     if not isinstance(value, dict):
         raise HTTPException(status_code=422, detail="Rollout is unavailable: expected a JSON object")
-    return value
+    return sanitize_json(value)
 
 
 def create_app(data_dir: str | None = None) -> FastAPI:
@@ -165,17 +193,34 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     max_workers = _max_workers()
     stop_grace_seconds = _stop_grace_seconds()
     worker_processes: dict[int, subprocess.Popen[bytes]] = {}
+    # A freshly queued row has no live pid until spawn_worker/resume has finished; give it a
+    # grace window so a concurrent reaper can never fail a job that is about to start.
+    stale_grace_seconds = _safe_float(os.environ.get("RL_STALE_GRACE_SECONDS", "5"), 5.0, 0.0, 300.0)
+
+    def reap_finished_workers() -> None:
+        """Poll finished Popen handles so completed workers are reaped instead of lingering as zombies."""
+        for pid, proc in list(worker_processes.items()):
+            try:
+                if proc.poll() is not None:
+                    worker_processes.pop(pid, None)
+            except Exception:  # noqa: BLE001
+                worker_processes.pop(pid, None)
 
     def reap_stale_workers() -> None:
         """Fail orphaned active rows without disturbing live detached workers."""
-        for job in store.list_jobs(1000):
-            if job["status"] not in ("queued", "running") or _pid_alive(job.get("worker_pid")):
+        reap_finished_workers()
+        now = time.time()
+        for job in store.list_active_jobs(1000):
+            pid = job.get("worker_pid")
+            if _pid_alive(pid):
+                continue
+            if job["status"] == "queued" and (now - float(job.get("updated_at") or 0.0)) < stale_grace_seconds:
                 continue
             message = "Detached worker is no longer running; job can be resumed"
-            store.update_job(
-                job["id"], status="failed", error=message, finished_at=time.time(), worker_pid=None, stop_requested=False
-            )
-            store.add_log(job["id"], f"startup reaper: {message}")
+            if store.update_job_if_active(
+                job["id"], status="failed", error=message, finished_at=now, worker_pid=None, stop_requested=False
+            ):
+                store.add_log(job["id"], f"reaper: {message}")
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -198,8 +243,10 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     app.state.store = store
     app.state.max_workers = max_workers
     app.state.worker_processes = worker_processes
+    app.state.reap_stale_workers = reap_stale_workers
 
     def spawn_worker(job_id: str, resume: bool = False) -> int:
+        reap_finished_workers()
         env = os.environ.copy()
         env["PYTHONPATH"] = BACKEND_DIR + os.pathsep + env.get("PYTHONPATH", "")
         env.setdefault("OMP_NUM_THREADS", "1")
@@ -267,6 +314,12 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         if not _pid_alive(pid):
             if pid is not None:
                 worker_processes.pop(pid, None)
+            # The worker may have crashed (or been SIGKILLed) before it could write a terminal
+            # state; a stop request must still release the job and its worker slot.
+            if store.update_job_if_active(
+                job_id, status="paused", finished_at=time.time(), error=None, worker_pid=None, stop_requested=False
+            ):
+                store.add_log(job_id, "stop requested, but the worker process was already gone; marked paused")
             return
         assert pid is not None
         if wait_for_worker(pid, stop_grace_seconds):
@@ -277,9 +330,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             signal_worker(pid, signal.SIGKILL)
             wait_for_worker(pid, 2.0)
         worker_processes.pop(pid, None)
-        job = store.get_job(job_id, include_manifest=False)
-        if job and job["status"] in ("queued", "running"):
-            store.update_job(job_id, status="paused", finished_at=time.time(), error=None)
+        if store.update_job_if_active(job_id, status="paused", finished_at=time.time(), error=None, worker_pid=None):
             store.add_log(job_id, "worker process terminated after the graceful-stop deadline")
 
     # ── health / meta ────────────────────────────────────────────────────────
@@ -300,7 +351,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         except Exception as e:  # noqa: BLE001
             versions = {"error": str(e)}
             cuda = False
-        jobs = store.list_jobs(200)
+        reap_stale_workers()
+        counts = store.active_counts()
         return {
             "ok": True,
             "service": "breadbox-rl-engine",
@@ -309,8 +361,8 @@ def create_app(data_dir: str | None = None) -> FastAPI:
             "cuda": cuda,
             "cpu_count": os.cpu_count(),
             "versions": versions,
-            "active_jobs": sum(1 for j in jobs if j["status"] == "running"),
-            "queued_jobs": sum(1 for j in jobs if j["status"] == "queued"),
+            "active_jobs": counts.get("running", 0),
+            "queued_jobs": counts.get("queued", 0),
             "max_workers": max_workers,
             "data_dir": str(store.data_dir),
             "tasks": [{"id": t["id"], "name": t["name"], "description": t["description"]} for t in TASK_PRESETS.values()],
@@ -329,6 +381,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.post("/api/rl/jobs", status_code=201)
     def submit_job(body: JobSubmit, request: Request) -> dict[str, Any]:
         owner_id = owner_for(request)
+        reap_stale_workers()
         _validate_manifest(body.manifest)
         task_in = body.task or {}
         preset = str(task_in.get("preset") or task_in.get("task") or "obstacle_avoidance")
@@ -338,9 +391,21 @@ def create_app(data_dir: str | None = None) -> FastAPI:
         if isinstance(task_in.get("weights"), dict):
             overrides["weights"] = task_in["weights"]
         if isinstance(task_in.get("goal"), (list, tuple)) and len(task_in["goal"]) == 2:
-            overrides["goal"] = [float(task_in["goal"][0]), float(task_in["goal"][1])]
-        if task_in.get("max_steps"):
-            overrides["max_steps"] = int(task_in["max_steps"])
+            try:
+                gx, gy = float(task_in["goal"][0]), float(task_in["goal"][1])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="task.goal must contain two finite numbers")
+            if not (math.isfinite(gx) and math.isfinite(gy)):
+                raise HTTPException(status_code=422, detail="task.goal must contain two finite numbers")
+            overrides["goal"] = [gx, gy]
+        if task_in.get("max_steps") is not None:
+            try:
+                max_steps = int(task_in["max_steps"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail="task.max_steps must be an integer")
+            if not 1 <= max_steps <= 5000:
+                raise HTTPException(status_code=422, detail="task.max_steps must be between 1 and 5000")
+            overrides["max_steps"] = max_steps
         summary = None
         prompt = body.prompt or task_in.get("prompt")
         if prompt and not overrides.get("weights"):
@@ -377,11 +442,13 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.get("/api/rl/jobs")
     def jobs(request: Request, limit: int = 50) -> dict[str, Any]:
         owner_id = owner_for(request)
+        reap_stale_workers()
         return {"jobs": [_public_job(j) for j in store.list_jobs(max(1, min(200, limit)), owner_id=owner_id)]}
 
     @app.get("/api/rl/jobs/{job_id}")
     def get_job(job_id: str, request: Request) -> dict[str, Any]:
         owner_id = owner_for(request)
+        reap_stale_workers()
         job = owned_job(job_id, owner_id)
         metrics = store.get_metrics(job_id, after_id=0, limit=5000)
         rollout_meta = None
@@ -403,6 +470,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.post("/api/rl/jobs/{job_id}/stop")
     def stop_job(job_id: str, request: Request) -> dict[str, Any]:
         owner_id = owner_for(request)
+        reap_stale_workers()
         before = owned_job(job_id, owner_id)
         job = store.request_stop(job_id, owner_id=owner_id)
         if not job:
@@ -415,6 +483,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.post("/api/rl/jobs/{job_id}/resume")
     def resume_job(job_id: str, request: Request) -> dict[str, Any]:
         owner_id = owner_for(request)
+        reap_stale_workers()
         owned_job(job_id, owner_id)
         try:
             job = store.prepare_resume(job_id, owner_id, max_workers=max_workers)
@@ -435,6 +504,7 @@ def create_app(data_dir: str | None = None) -> FastAPI:
     @app.delete("/api/rl/jobs/{job_id}")
     def delete_job(job_id: str, request: Request) -> dict[str, Any]:
         owner_id = owner_for(request)
+        reap_finished_workers()
         job = owned_job(job_id, owner_id)
         if job["status"] in ("queued", "running"):
             store.request_stop(job_id, owner_id=owner_id)

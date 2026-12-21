@@ -80,6 +80,8 @@ class BreadboxRoverEnv(gym.Env):
         self.frame_skip = max(1, int(round(physics_hz / control_hz)))
         self.domain_randomization = domain_randomization
         self.record_rollout = rollout
+        # Rollout playback keeps at most 320 keyframes, sampled evenly across the episode.
+        self.rollout_stride = max(1, int(math.ceil(max(1, self.max_steps) / 320.0)))
         self.obs_names: list[str] = list(self.cfg["obs"])
         self.observation_space = spaces.Box(low=-20.0, high=20.0, shape=(len(self.obs_names),), dtype=np.float32)
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
@@ -435,9 +437,7 @@ class BreadboxRoverEnv(gym.Env):
         new_brownout = False
         elec = self.solver.last
         max_current = 0.0
-        collision_this_step = False
         prev_goal_dist = self.prev_goal_dist
-        x_before = float(data.qpos[0])
 
         for _ in range(self.frame_skip):
             qvel = data.qvel
@@ -473,17 +473,13 @@ class BreadboxRoverEnv(gym.Env):
             self.sim_time += self.tick
             collision_now = self._collision_now()
             if collision_now:
-                collision_this_step = True
-                # count one collision event per contact (1 s cooldown prevents bouncing from spamming events)
-                if not self.prev_collision or (self.sim_time - self.last_collision_event_t) > 1.0:
-                    if not self.prev_collision:
-                        new_collision = True
-                        self.collision_count += 1
-                        self.last_collision_event_t = self.sim_time
+                # Count one collision event per contact with a 1 s cooldown so bouncing
+                # against an obstacle cannot spam events (matters for non-terminating tasks).
+                if not self.prev_collision and (self.sim_time - self.last_collision_event_t) > 1.0:
+                    new_collision = True
+                    self.collision_count += 1
+                    self.last_collision_event_t = self.sim_time
             self.prev_collision = collision_now
-            if self.record_rollout and (self.step_count % 2 == 0) and len(self.rollout_frames) < 320:
-                q = data.qpos
-                self.rollout_frames.append({"t": round(self.sim_time, 3), "q": [round(float(v), 4) for v in q[:10]]})
 
         # after control step
         pos, quat, yaw = self._root_pose()
@@ -509,6 +505,16 @@ class BreadboxRoverEnv(gym.Env):
             truncated = True
             if self.success_mode == "survive" and not terminated and not new_collision and not new_brownout:
                 success = float(pos[0]) >= float(self.cfg.get("success_min_x", 0.0))
+
+        # Record at most one keyframe per control step, strided so the whole episode is
+        # represented (previously frames were appended inside the physics substep loop,
+        # filling the 320-frame budget within the first ~2.6 s of a 20 s episode).
+        if self.record_rollout and len(self.rollout_frames) < 320:
+            if (self.step_count % self.rollout_stride == 0) or terminated or truncated:
+                q = data.qpos
+                frame = [round(float(v), 4) for v in q[:10]]
+                if all(math.isfinite(v) for v in frame):
+                    self.rollout_frames.append({"t": round(self.sim_time, 3), "q": frame})
 
         reward = self._compute_reward(prev_goal_dist, goal_dist, speed_fwd, action, new_collision, new_brownout, max_current, success, elec)
         self.total_reward += reward

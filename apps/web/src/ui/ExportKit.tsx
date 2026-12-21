@@ -7,6 +7,7 @@ import { downloadText } from '../serial';
 import { Icon, type IconName } from './icons';
 import { Spinner } from './controls';
 import { TemplateArt } from './glyphs';
+import { StlMeshThumbnail, StlMeshViewer } from './StlMeshPreview';
 import { useIsMobile } from './hooks';
 import { CadStudio } from './CadStudio';
 import {
@@ -412,6 +413,11 @@ export function ExportKit({
     const toleranceOk = !!dfm && dfm.watertight && dfm.isVolume;
     const expanded = !!meshView[itemKey];
     const hasFailed = item.status === 'error' || (item.status === 'done' && resWithStep?.ok === false);
+    // Only surface the real 3D mesh once CAD finished successfully with an STL payload.
+    const meshBase64 = !hasFailed && item.status === 'done' ? resWithStep?.stlBase64 : undefined;
+    const hasMesh = !!meshBase64;
+    const showMeshViewer = expanded && hasMesh;
+    const glyphSize = compact ? 140 : expanded ? 260 : 200;
     const validStep = isValidStepBase64(resWithStep?.stepBase64);
     const stepDiagReason = resWithStep?.diagnostics?.find((d) => d.code === 'STEP_UNAVAILABLE')?.message;
     const stepReason =
@@ -422,8 +428,25 @@ export function ExportKit({
         : 'Exact STEP (B-rep) export is unavailable for this part — use STL or 3MF instead.');
     return (
       <div key={itemKey} className={`stl-card ${compact ? 'is-compact' : ''}`}>
-        <div className={`stl-art ${expanded ? 'is-expanded' : ''}`}>
-          <TemplateArt kind={artKind} size={compact ? 140 : expanded ? 260 : 200} />
+        <div
+          className={`stl-art ${expanded ? 'is-expanded' : ''} ${hasMesh ? 'has-mesh' : ''}`}
+          data-mesh-view={showMeshViewer ? 'open' : 'closed'}
+        >
+          {showMeshViewer ? (
+            <StlMeshViewer
+              stlBase64={meshBase64!}
+              label={`Interactive 3D mesh preview of ${title}`}
+              fallback={<TemplateArt kind={artKind} size={glyphSize} />}
+            />
+          ) : hasMesh ? (
+            <StlMeshThumbnail
+              stlBase64={meshBase64!}
+              alt={`3D preview of ${title}`}
+              fallback={<TemplateArt kind={artKind} size={glyphSize} />}
+            />
+          ) : (
+            <TemplateArt kind={artKind} size={glyphSize} />
+          )}
           {item.status === 'busy' && (
             <div className="stl-art-overlay">
               <Spinner />
@@ -500,7 +523,14 @@ export function ExportKit({
                     <Icon name="download" size={13} /> {stepBusy === itemKey ? 'Building STEP…' : 'STEP (B-rep)'}
                   </button>
                 )}
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => setMeshView((m) => ({ ...m, [itemKey]: !m[itemKey] }))}>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  aria-expanded={expanded}
+                  disabled={!hasMesh && !expanded}
+                  data-testid={`stl-view-mesh-${itemKey}`}
+                  onClick={() => setMeshView((m) => ({ ...m, [itemKey]: !m[itemKey] }))}
+                >
                   <Icon name="cube" size={13} /> {expanded ? 'Hide Mesh' : 'View Mesh'}
                 </button>
               </div>

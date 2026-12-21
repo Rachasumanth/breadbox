@@ -51,7 +51,27 @@ import { buildExplanation, fixStepsFor, type ChatMessage } from './ui/AIPanel';
 import { AgentPanel } from './ui/AgentPanel';
 import { streamAgentRun, steerAgent, stopAgent, getSkillsLibrary, sendAgentScreenshotResponse } from './agentApi';
 import { buildSkillPrompt, executeSlashCommand, formatSkillDetail, formatSkillsList, formatUsageReport, summarizeConversation, type SlashEffect } from './agentCommands';
-import type { AgentAttachment, AgentEvent, AgentHistoryEntry, AgentMode, AgentProjectSnapshot, AgentSessionRecord, PlanStep, ProjectDiff, StagedProposal } from './agentTypes';
+import {
+  HISTORY_LIMIT,
+  parseHistorySnapshot,
+  projectDocContentHash,
+  pushUndoSnapshot,
+  redoSnapshot,
+  serializeHistorySnapshot,
+  undoSnapshot,
+  withPreservedDocMeta,
+  type AgentAttachment,
+  type AgentEvent,
+  type AgentHistoryEntry,
+  type AgentMode,
+  type AgentProjectSnapshot,
+  type AgentSessionRecord,
+  type AgentUiSnapshot,
+  type HistorySnapshot,
+  type PlanStep,
+  type ProjectDiff,
+  type StagedProposal,
+} from './agentTypes';
 import { MAX_ATTACHMENTS } from './ui/agent/Attachments';
 import { captureAgentScreenshot, dataUrlByteSize } from './agentScreenshots';
 import {
@@ -456,8 +476,20 @@ export default function App() {
   const agentAbortRef = useRef<AbortController | null>(null);
   const agentEventsRef = useRef<AgentEvent[]>([]);
   const agentSessionIdRef = useRef<string | null>(null);
+  // Render-synced refs so history snapshots can capture agent UI state synchronously.
+  const proposalRef = useRef<StagedProposal | null>(null);
+  proposalRef.current = proposal;
+  const agentPlanRef = useRef<PlanStep[]>([]);
+  agentPlanRef.current = agentPlan;
+  const agentSkillsRef = useRef<string[]>([]);
+  agentSkillsRef.current = agentSkills;
+  const agentLogRef = useRef<string | null>(null);
+  agentLogRef.current = agentLog;
+  const agentErrorRef = useRef<string | null>(null);
+  agentErrorRef.current = agentError;
   const agentUndoDocRef = useRef<string | null>(null);
   const agentBaseDocRef = useRef<string | null>(null);
+  const docHashCacheRef = useRef<WeakMap<ProjectDoc, string>>(new WeakMap());
   const agentRunDocMetaRef = useRef<{ docId: string; docRev: number } | null>(null);
   // Anti-loop guard for the agent's `capture_screenshot` client action (auto visual-check runs).
   const autoScreenshotCyclesRef = useRef<{ count: number; firstAt: number }>({ count: 0, firstAt: 0 });
@@ -1061,12 +1093,64 @@ export default function App() {
   const canRedo = futureRef.current.length > 0;
 
   // ── History helpers ────────────────────────────────────────────────────────
+  // Snapshots capture both the ProjectDoc and the AI chat/agent UI state so
+  // Undo/Redo stay coherent across manual edits and agent runs/proposals.
+  const captureAgentUiSnapshot = (): AgentUiSnapshot => ({
+    events: agentEventsRef.current,
+    proposal: proposalRef.current,
+    plan: agentPlanRef.current,
+    skills: agentSkillsRef.current,
+    sessionId: agentSessionIdRef.current,
+    agentLog: agentLogRef.current,
+    agentError: agentErrorRef.current,
+    undoDoc: agentUndoDocRef.current,
+  });
+
+  const serializeCurrentSnapshot = (d: ProjectDoc): string =>
+    serializeHistorySnapshot({ doc: d, agent: captureAgentUiSnapshot() });
+
+  const applyHistorySnapshot = (snap: HistorySnapshot, opts?: { preserveDocMeta?: boolean }) => {
+    const cur = docRef.current;
+    const restoredDoc = opts?.preserveDocMeta ? withPreservedDocMeta(snap.doc, cur) : snap.doc;
+    docRef.current = restoredDoc;
+    setDoc(restoredDoc);
+    collabRef.current?.pushDoc(restoredDoc);
+    if (snap.agent) {
+      const a = snap.agent;
+      agentEventsRef.current = a.events;
+      setAgentEvents(a.events);
+      proposalRef.current = a.proposal;
+      setProposal(a.proposal);
+      agentPlanRef.current = a.plan;
+      setAgentPlan(a.plan);
+      agentSkillsRef.current = a.skills;
+      setAgentSkills(a.skills);
+      agentSessionIdRef.current = a.sessionId;
+      setAgentSessionId(a.sessionId);
+      agentLogRef.current = a.agentLog;
+      setAgentLog(a.agentLog);
+      agentErrorRef.current = a.agentError;
+      setAgentError(a.agentError);
+      agentUndoDocRef.current = a.undoDoc ?? null;
+      // A restored proposal is re-based on the restored document so collaborative
+      // rebase safety keeps working if a teammate edits after the undo.
+      agentBaseDocRef.current = a.proposal ? JSON.stringify(restoredDoc) : null;
+    }
+    setLiveShadow(null);
+    // Keep selection when the restored document still contains it.
+    setSelectedId((prev) => (prev && restoredDoc.components[prev] ? prev : null));
+    setExtraSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((id) => !!restoredDoc.components[id]));
+      return next.size === prev.size ? prev : next;
+    });
+    setPendingPin(null);
+  };
+
   const pushHistory = () => {
     const d = docRef.current;
     if (!d) return;
-    historyRef.current.push(JSON.stringify(d));
-    if (historyRef.current.length > 60) historyRef.current.shift();
-    futureRef.current = [];
+    pushUndoSnapshot(historyRef.current, futureRef.current, serializeCurrentSnapshot(d));
     setHistTick((t) => t + 1);
   };
   const updateDoc = (fn: (d: ProjectDoc) => ProjectDoc) => {
@@ -1094,58 +1178,26 @@ export default function App() {
   };
   const undo = () => {
     if (isReadOnly) return;
-    const prev = historyRef.current.pop();
     const cur = docRef.current;
-    if (!prev || !cur) return;
-    let restored: ProjectDoc;
-    try {
-      restored = JSON.parse(prev) as ProjectDoc;
-    } catch {
+    if (!cur) return;
+    const prev = undoSnapshot(historyRef.current, futureRef.current, serializeCurrentSnapshot(cur));
+    if (!prev) {
       setHistTick((t) => t + 1);
       return;
     }
-    futureRef.current.push(JSON.stringify(cur));
-    restored = {
-      ...restored,
-      meta: {
-        ...restored.meta,
-        rev: cur.meta.rev,
-        ownerId: cur.meta.ownerId,
-        createdAt: cur.meta.createdAt,
-      },
-    };
-    setDoc(restored);
-    collabRef.current?.pushDoc(restored);
-    setSelectedId(null);
-    setPendingPin(null);
+    applyHistorySnapshot(prev, { preserveDocMeta: true });
     setHistTick((t) => t + 1);
   };
   const redo = () => {
     if (isReadOnly) return;
-    const next = futureRef.current.pop();
     const cur = docRef.current;
-    if (!next || !cur) return;
-    let restored: ProjectDoc;
-    try {
-      restored = JSON.parse(next) as ProjectDoc;
-    } catch {
+    if (!cur) return;
+    const next = redoSnapshot(historyRef.current, futureRef.current, serializeCurrentSnapshot(cur));
+    if (!next) {
       setHistTick((t) => t + 1);
       return;
     }
-    historyRef.current.push(JSON.stringify(cur));
-    restored = {
-      ...restored,
-      meta: {
-        ...restored.meta,
-        rev: cur.meta.rev,
-        ownerId: cur.meta.ownerId,
-        createdAt: cur.meta.createdAt,
-      },
-    };
-    setDoc(restored);
-    collabRef.current?.pushDoc(restored);
-    setSelectedId(null);
-    setPendingPin(null);
+    applyHistorySnapshot(next, { preserveDocMeta: true });
     setHistTick((t) => t + 1);
   };
 
@@ -1949,6 +2001,17 @@ export default function App() {
 
   const finishAgentSession = (p: StagedProposal, evs: AgentEvent[]) => {
     const runMeta = agentRunDocMetaRef.current;
+    // Fingerprint the doc the run was staged against so a later rev bump (e.g.
+    // autosave after undoing an Accept & Apply) doesn't falsely mark it stale.
+    let docHash: string | undefined;
+    const baseRaw = agentBaseDocRef.current;
+    if (baseRaw) {
+      try {
+        docHash = projectDocContentHash(JSON.parse(baseRaw) as ProjectDoc);
+      } catch {
+        docHash = undefined;
+      }
+    }
     const record: AgentSessionRecord = {
       id: p.sessionId,
       title: p.prompt.slice(0, 46),
@@ -1960,6 +2023,7 @@ export default function App() {
       provider: p.provider,
       docId: runMeta?.docId ?? p.shadow?.doc?.id,
       docRev: runMeta?.docRev ?? p.shadow?.doc?.meta?.rev ?? 0,
+      ...(docHash ? { docHash } : {}),
     };
     persistAgentSessions((prev) => {
       const existing = prev.find((x) => x.id === record.id);
@@ -2106,12 +2170,26 @@ export default function App() {
     return nextDoc;
   };
 
+  const docContentHash = (d: ProjectDoc): string => {
+    let hash = docHashCacheRef.current.get(d);
+    if (!hash) {
+      hash = projectDocContentHash(d);
+      docHashCacheRef.current.set(d, hash);
+    }
+    return hash;
+  };
+
   const proposalIsStale = (p: StagedProposal | null, cur: ProjectDoc | null): boolean => {
     if (!p || !cur) return false;
     const rec = agentSessions.find((s) => s.id === p.sessionId);
     if (!rec || !rec.docId) return false;
     if (rec.docId !== cur.id) return true;
-    return typeof rec.docRev === 'number' && rec.docRev !== cur.meta.rev;
+    if (typeof rec.docRev !== 'number') return false;
+    if (rec.docRev === cur.meta.rev) return false;
+    // A rev bump (e.g. autosave after undo/redo) is not a real edit when the
+    // document content still matches what the run was staged against.
+    if (rec.docHash && docContentHash(cur) === rec.docHash) return false;
+    return true;
   };
 
   const buildRlManifestFor = (docArg?: ProjectDoc | null): DigitalTwinManifest => {
@@ -2407,20 +2485,45 @@ export default function App() {
   };
 
   const undoAgentRun = () => {
-    const prev = agentUndoDocRef.current;
-    if (!prev) {
+    const cur = docRef.current;
+    if (!cur) return;
+    const prevRaw = agentUndoDocRef.current;
+    if (!prevRaw) {
       undo();
-      setProposal(null);
       return;
     }
+    let prevDoc: ProjectDoc;
     try {
-      replaceDocWithHistory(JSON.parse(prev));
+      prevDoc = JSON.parse(prevRaw) as ProjectDoc;
     } catch {
       undo();
+      return;
     }
+    // Snapshot the applied state so topbar Undo re-applies it and Redo restores it.
+    const appliedRaw = serializeCurrentSnapshot(cur);
+    historyRef.current.push(appliedRaw);
+    if (historyRef.current.length > HISTORY_LIMIT) historyRef.current.shift();
+    futureRef.current = [appliedRaw];
     agentUndoDocRef.current = null;
+    const restored = withPreservedDocMeta(prevDoc, cur);
+    docRef.current = restored;
+    lastSavedRef.current = JSON.stringify(restored);
+    setDoc(restored);
+    collabRef.current?.pushDoc(restored);
+    proposalRef.current = null;
     setProposal(null);
+    agentErrorRef.current = null;
     setAgentError(null);
+    setLiveShadow(null);
+    // Keep selection when the reverted document still contains it.
+    setSelectedId((prev) => (prev && restored.components[prev] ? prev : null));
+    setExtraSelectedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const next = new Set([...prev].filter((id) => !!restored.components[id]));
+      return next.size === prev.size ? prev : next;
+    });
+    setPendingPin(null);
+    setHistTick((t) => t + 1);
     toast('Auto-Pilot run undone.');
   };
 

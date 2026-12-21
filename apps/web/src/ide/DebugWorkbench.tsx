@@ -15,7 +15,7 @@ export interface IdeDiagnostic {
   severity: 'error' | 'warning' | 'info';
   code: string;
   message: string;
-  source: 'compile' | 'sync' | 'drift' | 'sim';
+  source: 'compile' | 'verify' | 'sync' | 'drift' | 'sim';
 }
 
 interface Props {
@@ -142,7 +142,9 @@ export function DebugWorkbench(props: Props) {
   }, [diagnostics, simEngine, simState]);
 
   const errorCount = allDiagnostics.filter((d) => d.severity === 'error').length;
-  const warningCount = allDiagnostics.filter((d) => d.severity === 'warning').length;
+  const warningCount = allDiagnostics.filter((d) => d.severity === 'warning').length + drifts.length;
+  const infoCount = allDiagnostics.filter((d) => d.severity === 'info').length;
+  const problemCount = allDiagnostics.length + drifts.length;
 
   // Serial plotter series
   const plotData = useMemo(() => {
@@ -290,9 +292,10 @@ export function DebugWorkbench(props: Props) {
     <div className="wb-problems">
       <div className="wb-problems-head">
         <b>{errorCount} errors</b> · <span>{warningCount} warnings</span>
-        <span className="muted small">Cross-menu sync diagnostics included</span>
+        {infoCount > 0 && <span className="muted small">· {infoCount} info</span>}
+        <span className="muted small">Compile, verify/power &amp; wiring diagnostics included</span>
       </div>
-      {allDiagnostics.length === 0 && <div className="empty-note">No problems — compile and wiring checks are clean.</div>}
+      {problemCount === 0 && <div className="empty-note">No problems — compile, verify and wiring checks are clean.</div>}
       {allDiagnostics.map((d, i) => (
         <div key={`${d.code}-${i}`} className={`problem-row is-${d.severity}`}>
           <button type="button" className="problem-main" onClick={() => d.file && onJump(d.file, d.line ?? 1, d.column)}>
@@ -638,7 +641,7 @@ export function DebugWorkbench(props: Props) {
         {DEBUG_TABS.map((t) => (
           <button key={t.id} type="button" className={`wb-tab ${tab === t.id ? 'is-active' : ''}`} onClick={() => onTab(t.id)}>
             <Icon name={t.icon} size={12} /> {t.label}
-            {t.id === 'problems' && allDiagnostics.length > 0 && <span className={`wb-badge ${errorCount ? 'is-bad' : ''}`}>{allDiagnostics.length}</span>}
+            {t.id === 'problems' && problemCount > 0 && <span className={`wb-badge ${errorCount ? 'is-bad' : ''}`}>{problemCount}</span>}
           </button>
         ))}
         <span className="wb-tabs-spacer" />

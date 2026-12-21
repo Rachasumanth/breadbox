@@ -64,6 +64,44 @@ describe('CODE mode VFS & pin sync', () => {
     expect(tree.some((n) => n.name === 'breadbox.project.json')).toBe(true);
   });
 
+  it('migrates legacy root headers/sources into canonical board include/src paths', () => {
+    const doc = makeDoc();
+    doc.firmware.entry = 'rl_robot_spider.ino';
+    doc.firmware.files = {
+      'rl_robot_spider.ino': '#include "policy_weights.h"\nvoid setup() {}\nvoid loop() {}\n',
+      'policy_weights.h': '#pragma once\nstatic const float W[2] = {0.1f, 0.2f};\n',
+      'helper.cpp': 'int helper() { return 1; }\n',
+      'firmware/uno/include/existing.h': '#pragma once\n',
+    };
+    const out = ensureVfs(doc, parts);
+    const files = out.firmware.files;
+    expect(files['firmware/uno/include/policy_weights.h']).toBe('#pragma once\nstatic const float W[2] = {0.1f, 0.2f};\n');
+    expect(files['firmware/uno/src/helper.cpp']).toBe('int helper() { return 1; }\n');
+    expect(files['policy_weights.h']).toBeUndefined();
+    expect(files['helper.cpp']).toBeUndefined();
+    // Legacy entry + canonical main are both kept for single-file compatibility.
+    expect(files['rl_robot_spider.ino']).toContain('policy_weights.h');
+    expect(files['firmware/uno/src/main.cpp']).toContain('policy_weights.h');
+    // Already-canonical files are untouched, and re-running ensureVfs is idempotent.
+    expect(files['firmware/uno/include/existing.h']).toBe('#pragma once\n');
+    const again = ensureVfs(out, parts);
+    expect(again.firmware.files['firmware/uno/include/policy_weights.h']).toBe('#pragma once\nstatic const float W[2] = {0.1f, 0.2f};\n');
+    expect(again.firmware.files['firmware/uno/src/helper.cpp']).toBe('int helper() { return 1; }\n');
+    expect(again.firmware.files?.['policy_weights.h']).toBeUndefined();
+  });
+
+  it('does not overwrite a canonical header with a differing legacy root copy', () => {
+    const doc = makeDoc();
+    doc.firmware.files = {
+      'sketch.ino': 'void setup() {}\nvoid loop() {}\n',
+      'policy_weights.h': '// legacy root copy\n',
+      'firmware/uno/include/policy_weights.h': '// canonical copy\n',
+    };
+    const out = ensureVfs(doc, parts);
+    expect(out.firmware.files['firmware/uno/include/policy_weights.h']).toBe('// canonical copy\n');
+    expect(out.firmware.files['policy_weights.h']).toBe('// legacy root copy\n');
+  });
+
   it('regenerates deterministic pins headers when wiring changes', () => {
     let doc = ensureVfs(makeDoc(), parts);
     doc.nets['net-trig'].connections = doc.nets['net-trig'].connections.map((c) => (c.componentId === 'uno' ? { ...c, pinId: 'D9' } : c));
